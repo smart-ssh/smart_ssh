@@ -68,14 +68,15 @@ pub(super) fn merge_target_section(
     merged
 }
 
-/// Issue #2047: brings the model up to the current effective notes. Once a
-/// request has carried the system text, a difference to what the model has
+/// Issue #2047: brings the model up to the current effective notes. Once the
+/// provider has answered a request, a difference to what the model has
 /// been told adds one history entry with the new text (redacted first, then
 /// fenced) and leaves the system text alone. Until then
-/// (`note_snapshot_open`) there is no cached prefix to keep and no older text
-/// the model has seen: the notes replace the snapshot in
-/// `system_context_parts`, which the caller assembles into the system text,
-/// and no entry is added. Returns whether an entry was added.
+/// (`note_snapshot_open`) there is no cached prefix to keep: the notes replace
+/// the snapshot in `system_context_parts`, which the caller assembles into the
+/// system text, and no entry is added. Note entries already in the history
+/// (an update the user confirmed meanwhile) may be older than these notes, so
+/// they are marked as outdated. Returns whether an entry was added.
 ///
 /// `current` reads the stored notes. It is awaited under the lock of
 /// `announced_notes`, which every change of what the model was told holds
@@ -111,6 +112,11 @@ pub async fn announce_note_changes(
     }
     if open {
         session.ai.system_context_parts.lock().await.note_sections = current.clone();
+        let history_len = session.ai.context.lock().await.history.len();
+        session
+            .ai
+            .outdated_note_prefix
+            .store(history_len, std::sync::atomic::Ordering::SeqCst);
         *announced = current;
         return false;
     }

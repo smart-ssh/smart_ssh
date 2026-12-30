@@ -254,8 +254,9 @@ A changed note reaches the model as a history entry (Spec 0064 Part 8, ADR 0185)
 the text of the note update you confirmed, or the current effective notes after
 a change made elsewhere. Unlike the notes in the system prompt, both are redacted
 before they are fenced; both set the untrusted-content flag. A note changed before
-the first request of a session or chat goes into the system prompt instead, as
-written. These entries are
+the provider first answered in a session or chat goes into the system prompt
+instead, as written, and note entries already in the history are then sent without
+their note text. These entries are
 part of the chat, so the redacted, fenced note text is also stored in the
 encrypted chat history like other action results; only an entry inserted in front of the
 last user text (retry, or the follow-up for a message not yet sent) is kept in memory. When a chat is resumed, the note text of

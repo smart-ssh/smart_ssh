@@ -1,10 +1,11 @@
 //! Issue #2047: a compacting chat turn keeps the note snapshot in step with
 //! the system text.
 
+use std::sync::atomic::Ordering;
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
-use ssh_manager_core::ai::AiEvent;
+use ssh_manager_core::ai::{AiError, AiEvent};
 
 use crate::events::TestEmitter;
 
@@ -101,4 +102,66 @@ async fn test_compaction_summarizer_gets_no_note_text() {
     let summarizer = format!("{:?}", sent[0].history);
     assert!(summarizer.contains("<note_change>"), "{summarizer}");
     assert!(!summarizer.contains("ZWISCHEN-NOTIZ"), "{summarizer}");
+}
+
+/// Issue #2047: only an answer of the provider closes the snapshot. After a
+/// request that failed, the next send takes the current notes into the system
+/// text instead of announcing them.
+#[tokio::test]
+async fn test_only_an_answer_of_the_provider_closes_the_note_snapshot() {
+    let failed = || AiEvent::Error(AiError::NetworkError("offline".to_string()));
+    let retrying = AiEvent::Retrying {
+        attempt: 1,
+        max_attempts: 3,
+        delay_secs: 0,
+    };
+    for (events, stays_open) in [
+        (vec![failed()], true),
+        (vec![retrying, failed()], true),
+        (
+            vec![AiEvent::TextDelta("Hallo".to_string()), failed()],
+            false,
+        ),
+        (vec![AiEvent::Done], false),
+    ] {
+        let session = test_session(events.clone(), MockSshTransport::default());
+        session.ai.note_snapshot_open.store(true, Ordering::SeqCst);
+
+        run_chat_turn(
+            &session,
+            Uuid::new_v4(),
+            &TestEmitter::default(),
+            &InMemoryProfileStore::default(),
+            &ConfirmationRegistry::new(),
+        )
+        .await;
+
+        assert_eq!(
+            session.ai.note_snapshot_open.load(Ordering::SeqCst),
+            stays_open,
+            "{events:?}"
+        );
+        let added = crate::orchestration::announce_note_changes(
+            &session,
+            std::future::ready(vec![server_note_section(
+                session.server_id,
+                "web-01",
+                "NEUE-NOTIZ",
+            )]),
+            crate::orchestration::HistoryPlacement::Append { persist: true },
+        )
+        .await;
+        assert_eq!(added, !stays_open, "{events:?}");
+        assert_eq!(
+            !session
+                .ai
+                .system_context_parts
+                .lock()
+                .await
+                .note_sections
+                .is_empty(),
+            stays_open,
+            "{events:?}"
+        );
+    }
 }

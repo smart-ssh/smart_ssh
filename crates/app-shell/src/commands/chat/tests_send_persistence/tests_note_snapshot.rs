@@ -550,10 +550,9 @@ async fn test_stopped_first_send_leaves_the_note_snapshot_open() {
     let app = test_app();
     let handle = app.handle();
     let (session, contexts) = session_connected_with_note("NOTIZ-ALT").await;
-    // The pacing wait before the request is where the stop arrives. A time in
-    // the future makes the wait independent of how long the setup takes.
-    *session.ai.request_paced_at.lock().await =
-        Some(tokio::time::Instant::now() + std::time::Duration::from_secs(60));
+    // The pacing wait before the request is where the stop arrives. Holding its
+    // lock keeps the send there, however long the setup takes.
+    let pacing = session.ai.request_paced_at.lock().await;
 
     let stopped = send_with_notes(handle, &session, &contexts, &["NOTIZ-ALT"]);
     let stop = async {
@@ -568,6 +567,7 @@ async fn test_stopped_first_send_leaves_the_note_snapshot_open() {
     )
     .await
     .expect("the stopped turn must end");
+    drop(pacing);
     assert!(stopped.is_empty(), "the first request must not go out");
 
     let sent = send_with_notes(handle, &session, &contexts, &["NOTIZ-NEU"]).await;

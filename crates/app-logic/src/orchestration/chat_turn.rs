@@ -609,12 +609,6 @@ async fn run_one_round(
         emit_chat_response_cancelled(emitter, session_id);
         return RoundOutcome::StoppedBeforeSend;
     }
-    // Issue #2047: from this request on the provider caches the system text, so
-    // later note changes go into the history.
-    session
-        .ai
-        .note_snapshot_open
-        .store(false, std::sync::atomic::Ordering::SeqCst);
     // Issue #169: geklont, weil ein abgelehnter Request mit Web-Werkzeugen
     // genau einmal mit demselben (bereits kompaktierten und geschwärzten)
     // Kontext wiederholt wird, s. `AiError::WebResearchRejected` unten.
@@ -693,6 +687,16 @@ async fn run_one_round(
             return RoundOutcome::Finished;
         };
         let Some(event) = event else { break };
+        // Issue #2047: the provider answered, so it may cache the system text
+        // and later note changes go into the history. An error or a retry
+        // notice is no answer: the next send then still takes the current
+        // notes into the system text.
+        if !matches!(event, AiEvent::Error(_) | AiEvent::Retrying { .. }) {
+            session
+                .ai
+                .note_snapshot_open
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+        }
         // The flag covers the first event after the wait only.
         let after_user_wait = std::mem::take(&mut trace.stream_may_have_closed);
         if !matches!(

@@ -734,3 +734,55 @@ async fn test_note_reload_reads_the_notes_under_the_record_lock() {
         [server_note_section(session.server_id, "web-1", "NEU")]
     );
 }
+
+/// Issue #2047: while no request is answered yet, the notes taken into the
+/// system text are newer than the entries already in the history (an update
+/// the user confirmed), so those go out without their note text.
+#[tokio::test]
+async fn test_takeover_of_current_notes_leaves_older_note_entries_without_text() {
+    for current in ["NOTIZ-NEU", ""] {
+        let mut session = test_session(Vec::new(), MockSshTransport::default());
+        let provider = MockAiProvider::new(vec![AiEvent::Done]);
+        let contexts = provider.received_contexts_handle();
+        session.set_ai_provider_for_tests(Box::new(provider));
+        let store = store_with_note(&session, "NOTIZ-ALT");
+        session
+            .ai
+            .note_snapshot_open
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        super::record_note_update_for_model(
+            &session,
+            NoteTarget::Server(session.server_id),
+            "NOTIZ-ALT",
+            &store,
+            true,
+        )
+        .await;
+        let sections = if current.is_empty() {
+            Vec::new()
+        } else {
+            vec![server_note_section(session.server_id, "web-01", current)]
+        };
+
+        let added = crate::orchestration::announce_note_changes(
+            &session,
+            std::future::ready(sections),
+            HistoryPlacement::Append { persist: true },
+        )
+        .await;
+        assert!(!added);
+        run_chat_turn(
+            &session,
+            uuid::Uuid::new_v4(),
+            &TestEmitter::default(),
+            &store,
+            &crate::confirmation::ConfirmationRegistry::new(),
+        )
+        .await;
+
+        let sent = contexts.lock().unwrap();
+        let history = format!("{:?}", sent[0].history);
+        assert!(history.contains("<note_update_result>"), "{history}");
+        assert!(!history.contains("NOTIZ-ALT"), "{history}");
+    }
+}
