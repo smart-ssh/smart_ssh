@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::{Lexer, PendingHereDoc, Res};
 use crate::ast::Program;
 use crate::dialect::{readings, DialectSet, Divergence, Reading};
-use crate::token::{LexError, Word};
+use crate::token::{LexError, Token, Word};
 
 /// What reading a nested list at one offset gave, so that reading the text
 /// around it again does not read it again. Failures and splits are kept too:
@@ -76,13 +76,30 @@ impl Lexer<'_> {
     /// [`Lexer::word`]. A word with a part the dialects being followed refuse
     /// is read to its end and then fails as a whole.
     pub(super) fn dialect_word(&mut self) -> Res<Word> {
+        self.unless_refused(Self::word)
+    }
+
+    /// [`Lexer::heredoc_body`], failing like [`Lexer::dialect_word`] when the
+    /// body holds a part the dialects being followed refuse.
+    pub(super) fn dialect_body(
+        &mut self,
+        delimiter: &str,
+        strip_tabs: bool,
+        quoted: bool,
+    ) -> Res<Token> {
+        self.unless_refused(|lexer| lexer.heredoc_body(delimiter, strip_tabs, quoted))
+    }
+
+    /// Runs `read` and fails with [`LexError::DialectSyntax`] after it when it
+    /// met a part the dialects being followed refuse.
+    fn unless_refused<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
         let outer = std::mem::take(&mut self.refused);
-        let word = self.word();
+        let result = read(self);
         if std::mem::replace(&mut self.refused, outer) {
-            word?;
+            result?;
             return Err(LexError::DialectSyntax);
         }
-        word
+        result
     }
 
     pub(crate) fn take_split(&mut self) -> Option<Vec<DialectSet>> {

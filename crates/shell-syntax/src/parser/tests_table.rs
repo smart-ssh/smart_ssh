@@ -579,11 +579,23 @@ fn arithmetic_that_the_shells_read_differently_is_ambiguous() {
 
 #[test]
 fn test_command_with_operators_is_ambiguous() {
-    // dash reads `[[` as a command name and `&&`, `(`, `<` as operators.
-    assert_ambiguous("[[ a && b ]]", &["b ]]"]);
-    assert_ambiguous("[[ a || b ]]", &["b ]]"]);
-    assert_ambiguous("[[ ( a ) ]]", &["]]"]);
-    assert_ambiguous("[[ a < b ]]", &["b ]]"]);
+    // The whole test is one opaque node: nothing in it is read as a command.
+    for input in [
+        "[[ a && b ]]",
+        "[[ a || b ]]",
+        "[[ ( a ) ]]",
+        "[[ a < b ]]",
+        "[[ a =~ x|y ]]",
+        "[[ a; b ]]",
+        "[[ a & b ]]",
+        "[[ a =~ ( ]] ) ]]",
+    ] {
+        assert_ambiguous(input, &[]);
+    }
+    assert_ambiguous("[[ a && b ]]; c", &["c"]);
+    // No `]]` that ends it: the rest is part of the opaque node.
+    assert!(has_opaque("[[ a ); b"));
+    assert_eq!(simple_texts("[[ a ); b"), Vec::<&str>::new());
     assert!(!has_opaque("[[ a == b ]] && c"));
 }
 

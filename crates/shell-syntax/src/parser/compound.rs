@@ -10,7 +10,7 @@ use crate::ast::{
 use crate::dialect::{Divergence, Reading};
 use crate::lexer::Mode;
 use crate::span::Span;
-use crate::token::{hides_arithmetic_code, Operator, PartKind, Token, TokenKind, Word};
+use crate::token::{hides_arithmetic_code, LexError, Operator, PartKind, Token, TokenKind, Word};
 
 impl Parser<'_, '_> {
     /// A compound command with the redirections after it.
@@ -369,38 +369,49 @@ impl Parser<'_, '_> {
         Ok(CompoundKind::Case { subject, clauses })
     }
 
-    /// `[[ … ]]` after the opening: the words up to `]]`. Operators between
-    /// them are words of their own; no command runs in there but through
-    /// substitutions, which the words hold as trees.
+    /// `[[ … ]]` after the opening: the words up to `]]`. No command runs in
+    /// there but through substitutions, which the words hold as trees. A
+    /// condition with anything else between its words (operators, newlines, a
+    /// word a dialect refuses) is kept unread as a whole, up to its `]]`:
+    /// none of it may be read as commands.
     fn test_clause(&mut self) -> Parse<CompoundKind> {
+        let start = self.last_end.saturating_sub(2);
         let mut words: Vec<Word> = Vec::new();
+        let mut parens = 0usize;
+        let mut unread = false;
         loop {
             match self.look(true) {
-                Class::Word(Some("]]")) => {
+                // Within parentheses `]]` can be part of a pattern.
+                Class::Word(Some("]]")) if parens == 0 => {
                     self.bump();
-                    if self.evaluates_subscript(&words) {
-                        let span = Span::new(words[0].span.start, self.last_end);
+                    if unread || self.evaluates_subscript(&words) {
+                        let span = Span::new(start, self.last_end);
                         return Err(Self::ambiguous(span));
                     }
                     return Ok(CompoundKind::Test(words));
                 }
                 Class::Word(_) | Class::Op(Operator::LBrace | Operator::RBrace) => {
                     words.push(self.bump_word());
+                    continue;
                 }
-                // Grouping, combining and comparison operators inside the
-                // brackets. Only dialects with `[[` get here; the text is
-                // kept unread.
-                Class::Op(
-                    Operator::AndIf | Operator::OrIf | Operator::LParen | Operator::RParen,
-                )
-                | Class::Redirect
-                | Class::Newline => {
-                    let span = self.bump().token.span;
-                    return Err(Self::ambiguous(span));
-                }
-                _ => return Err(self.fail()),
+                Class::Eof => return Err(self.fail()),
+                Class::Error if !self.next_is_refused_word() => return Err(self.fail()),
+                Class::Op(Operator::LParen) => parens += 1,
+                Class::Op(Operator::RParen) => parens = parens.saturating_sub(1),
+                _ => {}
             }
+            unread = true;
+            self.bump();
         }
+    }
+
+    /// Whether the next token stands for a word a dialect refuses; the cursor
+    /// stands behind it.
+    fn next_is_refused_word(&self) -> bool {
+        matches!(
+            self.buf.front().map(|tok| &tok.token.kind),
+            Some(TokenKind::Error(LexError::DialectSyntax))
+        )
     }
 
     /// Whether the words hold an operator that evaluates its operands as

@@ -281,7 +281,7 @@ fn groups_that_end_a_nested_list_apart_split_the_element_around_it() {
     assert_eq!(alternatives(&program), [known, others]);
     assert_eq!(
         run_by(input, &program, known),
-        ["x $(case y in y) a ;; esac; [[ b ) ]]) z", "a", "]]", "c"]
+        ["x $(case y in y) a ;; esac; [[ b ) ]]) z", "a", "c"]
     );
     assert_eq!(run_by(input, &program, others), ["z", "c"]);
 }
@@ -661,8 +661,8 @@ fn failures_that_pass_outward_through_substitutions_are_linear() {
 #[test]
 fn failures_that_pass_outward_through_bodies_stay_within_the_bound() {
     for (open, close) in [
-        ("{ a; ", "; [[ b); }"),
-        ("while a; do ", "; b |& [[ c); done"),
+        ("{ a; ", "; [[ b )]]; }"),
+        ("while a; do ", "; b |& [[ c )]]; done"),
         ("{ a |& cat <<E; ", "\nE\n }"),
     ] {
         assert_linear(&format!("{}x &>f y{}", open.repeat(31), close.repeat(31)));
@@ -730,4 +730,24 @@ fn a_here_document_body_read_by_the_groups_keeps_every_reading() {
     for input in ["<<E\n$($[))\nE\nc", "x; <<E\n$($[a))\nE\nc"] {
         assert_read_alike(input);
     }
+}
+
+#[test]
+fn a_refused_part_in_a_here_document_body_refuses_the_branch() {
+    let input = "cat <<E; a\n${ x;}\nE\nb";
+    let program = parse_in(input, ALL);
+    let funsub = set(&[DialectSet::BASH53, DialectSet::KSH93, DialectSet::MKSH]);
+    assert_eq!(run_by(input, &program, funsub), ["cat <<E", "x", "a", "b"]);
+    // The shells without function substitutions refuse the body: an opaque
+    // node in their branch, and nothing of the body.
+    let others = set(&[DialectSet::BASH32, DialectSet::BASH5, DialectSet::POSIX]);
+    assert_eq!(run_by(input, &program, others), ["cat <<E", "a", "b"]);
+    assert!(format!("{program:?}").contains("reason: UnexpectedToken"));
+}
+
+#[test]
+fn a_refused_word_in_a_test_command_keeps_the_whole_test_unread() {
+    let input = "[[ ${ x;} && y ]]; c";
+    let program = parse_in(input, ALL);
+    assert_eq!(run_by(input, &program, DialectSet::BASH5), ["c"]);
 }

@@ -587,7 +587,7 @@ impl<'a> Lexer<'a> {
                 delimiter,
                 strip_tabs,
                 quoted,
-            } => return self.heredoc_body(delimiter, strip_tabs, quoted),
+            } => return self.dialect_body(delimiter, strip_tabs, quoted),
             Mode::Arithmetic => return self.arithmetic_command(),
             Mode::Parameter => return self.parameter_command(),
             Mode::Normal | Mode::CasePattern => {}
@@ -595,7 +595,7 @@ impl<'a> Lexer<'a> {
         if self.heredoc_due {
             if let Some(next) = self.pending.pop_front() {
                 self.heredoc_due = !self.pending.is_empty();
-                return self.heredoc_body(&next.delimiter, next.strip_tabs, next.quoted);
+                return self.dialect_body(&next.delimiter, next.strip_tabs, next.quoted);
             }
             self.heredoc_due = false;
         }
