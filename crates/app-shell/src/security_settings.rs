@@ -137,6 +137,9 @@ pub(crate) fn mark_store_plugin_registered<R: Runtime>(app: &impl Manager<R>) {
 /// opinion, tags and MCP settings report an error) instead of running on
 /// defaults, and no write is overwritten by the retry. The old file is never
 /// used as a source before the marker is set.
+///
+/// `None` is also returned when a later start cannot clean the MCP allow list:
+/// the marker is already set then, so [`get`] and [`set_all`] keep working.
 pub(crate) async fn move_into_database<R: Runtime>(app: &AppHandle<R>) -> Option<Vec<String>> {
     let Ok(db) = store(app) else {
         return None;
@@ -146,7 +149,7 @@ pub(crate) async fn move_into_database<R: Runtime>(app: &AppHandle<R>) -> Option
     {
         Ok(keys) => Some(keys),
         Err(err) => {
-            tracing::error!(error = %err, "the security settings could not be moved into the database; retried at the next start");
+            tracing::error!(error = %err, "moving the security settings or cleaning the MCP allow list failed; retried at the next start");
             None
         }
     }

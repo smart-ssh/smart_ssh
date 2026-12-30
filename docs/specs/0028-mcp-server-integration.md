@@ -124,9 +124,12 @@ keine Verbindung auf und brauchen keine Bestätigung.
   nicht freigegeben, auch nicht unter derselben Kennung; er muss neu
   ausgewählt werden (nur ein Import, dessen eigener Abschnitt der
   Sicherheitseinstellungen ihn nennt, gibt ihn frei, nach Bestätigung der
-  Änderung, Spec 0109, I3a). Lässt sich die Liste nicht aktualisieren (auch
-  solange der Umzug der Sicherheitseinstellungen aussteht), wird nichts
-  gelöscht, importiert oder angewendet und der Fehler angezeigt; scheitert das
+  Änderung, Spec 0109, I3a). Lässt sich die Liste nicht
+  aktualisieren, wird nichts gelöscht, importiert oder angewendet und der
+  Fehler angezeigt. Das gilt auch, solange der Umzug der
+  Sicherheitseinstellungen aussteht, für das Löschen, für einen Import ohne
+  Abschnitt, der Server ersetzt oder hinzufügt, und für einen Änderungssatz,
+  der Server löscht oder hinzufügt; scheitert das
   Aufräumen beim Umzug, bleiben die Sicherheitseinstellungen bis zu einem
   späteren Start nicht verfügbar.
 - **Herkunft sichtbar.** Eine Aktionskarte aus MCP trägt ein

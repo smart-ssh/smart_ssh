@@ -152,7 +152,8 @@ pub struct DatabaseSnapshot {
     pub secrets: Vec<SecretRow>,
     /// The security settings (`security_settings` table, JSON text values).
     /// `None` when the source has no such section (an older backup): an
-    /// import then leaves the local settings as they are.
+    /// import then leaves the local settings as they are, except that MCP
+    /// allow-list entries without a server are dropped.
     pub security_settings: Option<Vec<SecuritySettingRow>>,
 }
 

@@ -232,7 +232,8 @@ pub(crate) fn forget_allowed_server_live(state: &AppState, id: ServerId) {
 
 /// Makes the live allow list follow a committed server change (delete, import,
 /// change set, restore): it is reloaded from the stored list, which those
-/// paths have narrowed in their transaction. A list that cannot be read is
+/// paths have narrowed (the delete before it removes the row, import and
+/// change set in their transaction). A list that cannot be read is
 /// cleared, never kept: nothing is exposed on a stale decision.
 pub(crate) fn refresh_live_allowed_servers<R: Runtime>(app: &AppHandle<R>, mcp: &McpState) {
     if let Err(err) = reload_allowed_servers(app, mcp) {

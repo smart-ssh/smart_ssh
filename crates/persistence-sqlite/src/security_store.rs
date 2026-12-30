@@ -376,7 +376,8 @@ impl SqliteSecurityStore {
         Ok(())
     }
 
-    /// Makes every later insert into `table` fail, after reads still work. For
+    /// Makes every later insert into `table` (for `security_settings` also every
+    /// update) fail, after reads still work. For
     /// tests of a move that fails at the write (a closed pool would already
     /// fail the first read).
     #[cfg(any(test, feature = "test-support"))]
