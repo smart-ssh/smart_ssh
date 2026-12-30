@@ -96,10 +96,9 @@ pub(super) fn dummy_session(server_id: ServerId) -> Session {
             label: "test-provider".to_string(),
             model: "test-model".to_string(),
             system_context_parts: AsyncMutex::new(crate::compaction::SystemContextParts::default()),
-            // Absichtlich riesig: Tests sollen nie versehentlich in die
-            // Etappe-2-Kompaktierung laufen, außer sie setzen diesen Wert
-            // explizit klein (s. `orchestration::tests`, `compaction`-Modul
-            // für die dedizierten Kompaktierungs-Tests).
+            // Absichtlich riesig: Tests sollen nie versehentlich in die Etappe-2-Kompaktierung
+            // laufen, außer sie setzen diesen Wert explizit klein (s. `orchestration::tests`,
+            // `compaction`-Modul für die dedizierten Kompaktierungs-Tests).
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
