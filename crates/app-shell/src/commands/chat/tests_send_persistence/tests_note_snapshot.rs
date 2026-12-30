@@ -483,7 +483,7 @@ fn has_note_entry(context: &SessionContext) -> bool {
 }
 
 /// Issue #2047: a note changed or removed before the first request is only
-/// used in its current state; from that request on the system text is frozen.
+/// used in its current state; once that request is answered, the system text is frozen.
 #[tokio::test]
 async fn test_note_changed_before_the_first_message_is_only_sent_in_its_current_state() {
     let _guard = lock_async().await;

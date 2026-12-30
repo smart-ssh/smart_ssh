@@ -149,8 +149,8 @@ pub async fn start_new_chat(
         None
     };
 
-    // Issue #2047: no request of the new chat has carried the system text yet,
-    // so its first message takes the current notes into the snapshot. The
+    // Issue #2047: no request of the new chat is answered yet, so each message
+    // until then takes the current notes into the snapshot. The
     // record's lock is held across the history change, so no note entry can be
     // recorded in between (see `announce_note_changes`).
     {

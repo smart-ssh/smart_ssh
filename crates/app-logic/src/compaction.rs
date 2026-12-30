@@ -736,7 +736,7 @@ pub struct SystemContextParts {
     /// gekürzt/entfernt, der letzte (server-spezifische) bleibt am
     /// längsten erhalten.
     ///
-    /// Issue #2047: during a chat the sections are a snapshot (first request,
+    /// Issue #2047: during a chat the sections are a snapshot (first answered request,
     /// last compaction or the reload on disconnect), not the live notes; later changes reach the model
     /// as history entries, see `announced_notes`.
     pub note_sections: Vec<NoteSection>,

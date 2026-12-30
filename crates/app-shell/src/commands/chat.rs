@@ -444,7 +444,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
         }
 
         // Issue #2047 (Spec 0064, Part 8): the notes in the system text stay
-        // the snapshot of the first request (or of the last compaction), so
+        // the snapshot of the first answered request (or of the last compaction), so
         // the cached history behind them stays valid. A note that changed
         // since is announced as one history entry before this message.
         let current_notes = async {

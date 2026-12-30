@@ -524,7 +524,7 @@ async fn test_resume_after_a_send_and_a_retry_leaves_no_outdated_note_in_the_con
         content: MessageContent::Text(text.to_string()),
     };
 
-    // As after the session's first request: later changes go into the history.
+    // As after the session's first answered request: later changes go into the history.
     session
         .ai
         .note_snapshot_open
@@ -583,7 +583,7 @@ async fn test_resume_after_a_send_and_a_retry_leaves_no_outdated_note_in_the_con
     assert!(!sent.contains("NOTE-TWO"), "{sent}");
     assert!(!sent.contains("NOTE-OLD-UPDATE"), "{sent}");
     assert!(sent.contains("<note_change>") && sent.contains("<note_update_result>"));
-    // A retry after the resumed session's first request inserts in front of
+    // A retry after the resumed session's first answered request inserts in front of
     // the stored user text; that new entry keeps its text.
     resumed
         .ai

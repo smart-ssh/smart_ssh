@@ -147,7 +147,7 @@ fn session_with_ai_transport_and_server_id(
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
             announced_notes: Default::default(),
-            // As after a first request; tests of the time before set it.
+            // As after a first answered request; tests of the time before set it.
             note_snapshot_open: Default::default(),
             outdated_note_prefix: Default::default(),
             // Issue #2120: armed, so a test of the note suggestion on disconnect
