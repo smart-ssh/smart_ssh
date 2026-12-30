@@ -1,5 +1,6 @@
-# Clippy reads only the nearest clippy.toml, so the workspace settings are
-# repeated here (keep them in step with the root clippy.toml).
+# Clippy reads only the nearest clippy.toml, so the threshold and `allow-*`
+# settings of the root clippy.toml are repeated here (keep them in step). Its
+# dialog bans are left out: this crate has no dependency that provides them.
 allow-unwrap-in-tests = true
 allow-dbg-in-tests = true
 too-many-lines-threshold = 150

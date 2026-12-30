@@ -138,7 +138,7 @@ describe("check-shell-syntax-io", () => {
       expect.stringMatching(/^input that is not a Rust source file of the crate: .*a b\.txt$/),
     ]);
   });
-  // Rust's `split(/\s/)` would cut these into pieces that each name a crate file.
+  // A `split(/\s/)` would cut these into pieces that each name a crate file.
   it.each(["\u00a0", "\u2003", "\u2028", "\t", "\r"])("refuses the path character %j instead of splitting on it", (c) => {
     const own = "crates/shell-syntax/src/own.rs";
     expect(violations(depInfo(`${own}${c}${own}`))).toEqual([
@@ -268,8 +268,8 @@ describe("command line", () => {
     expect(r.stdout).toMatch(/^shell-syntax: \d+ dep-info file\(s\) checked, no environment or file dependency\.$/m);
   }, TIMEOUT);
   it.each([
-    ["release build only", `#[cfg(not(debug_assertions))]\npub const A: &str = ${read};\n`],
-    ["dev build only", `#[cfg(debug_assertions)]\npub const A: &str = ${read};\n`],
+    ["build with debug assertions", `#[cfg(debug_assertions)]\npub const A: &str = ${read};\n`],
+    ["build without debug assertions", `#[cfg(not(debug_assertions))]\npub const A: &str = ${read};\n`],
     ["build with the feature", `#[cfg(feature = "work-counter")]\npub const A: &str = ${read};\n`],
     ["build without the feature", `#[cfg(not(feature = "work-counter"))]\npub const A: &str = ${read};\n`],
     ["test build", `#[cfg(test)]\nconst A: &str = ${read};\n`],
@@ -297,6 +297,24 @@ describe("command line", () => {
     } finally {
       fs.writeFileSync(path.join(work, "Cargo.toml"), rootManifest);
     }
+  }, TIMEOUT);
+  // Only the profile sets the panic strategy, so this cfg tells the two profiles apart.
+  it.each([
+    ["release", "abort"],
+    ["dev", "abort"],
+  ])("exits 1 for a read that exists in the %s profile only", (profile, strategy) => {
+    fs.appendFileSync(path.join(work, "Cargo.toml"), `[profile.${profile}]\npanic = "${strategy}"\n`);
+    try {
+      write("src/lib.rs", `#[cfg(panic = "${strategy}")]\npub const A: &str = ${read};\n`);
+      expectViolation();
+    } finally {
+      fs.writeFileSync(path.join(work, "Cargo.toml"), rootManifest);
+    }
+  }, TIMEOUT);
+  it("fails when there are too many features to combine", () => {
+    fs.writeFileSync(src("Cargo.toml"), manifest.replace("work-counter = []", "work-counter = []\na = []\nb = []\nc = []\nd = []"));
+    lockfile();
+    expectViolation("could not run: more than 4 features");
   }, TIMEOUT);
   it("checks every combination of features", () => {
     fs.writeFileSync(src("Cargo.toml"), manifest.replace("work-counter = []", "work-counter = []\nother = []"));
@@ -352,4 +370,42 @@ describe("command line", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("rustup target add mips64-unknown-linux-muslabi64");
   }, TIMEOUT);
+});
+
+// The step of `scripts/gate.sh` itself, run with a `node` that only records its call.
+describe.skipIf(skipOnWindows)("gate.sh boundary step", () => {
+  const gate = fs.readFileSync(path.resolve(__dirname, "../../../../scripts/gate.sh"), "utf8");
+  const start = gate.indexOf('  step "shell-syntax reads no file or environment variable');
+  const body = gate.slice(start, gate.indexOf("\n}\n", start));
+  const success = "shell-syntax: 3 dep-info file(s) checked, no environment or file dependency.";
+  const runStep = (output: string, status: number) =>
+    spawnSync(
+      "bash",
+      [
+        "-c",
+        `set -euo pipefail\nstep() { :; }\nnode() { echo "called: $*" >&2; printf '%s\\n' "$OUT"; return "$STATUS"; }\n${body}\necho passed`,
+      ],
+      { encoding: "utf8", env: { ...process.env, OUT: output, STATUS: String(status) } },
+    );
+
+  it("runs the script and passes on its success line", () => {
+    const r = runStep(success, 0);
+    expect(r.stderr).toContain("called: scripts/check-shell-syntax-io.mjs");
+    expect(r.stdout).toContain("passed");
+    expect(r.status).toBe(0);
+  });
+  it.each([
+    ["the script fails", success, 1],
+    ["the script prints no success line", "nothing checked", 0],
+  ])("fails when %s", (_name, output, status) => {
+    const r = runStep(output, status);
+    expect(r.stdout).not.toContain("passed");
+    expect(r.status).not.toBe(0);
+  });
+  it("is part of the boundary stage", () => {
+    const stage = gate.indexOf("stage_boundary() {");
+    expect(stage).toBeGreaterThan(-1);
+    expect(start).toBeGreaterThan(stage);
+    expect(gate.slice(stage, start)).not.toContain("\n}\n");
+  });
 });
