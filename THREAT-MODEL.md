@@ -672,8 +672,9 @@ What keeps foreign code out of the webview:
   (the latter also for the library and binary targets alone). A build script
   could change clippy's settings for its own crate through the environment,
   so the test also fails when one sets a variable that configures clippy. It
-  also checks that the root `clippy.toml` is the only one and that every
-  workspace member inherits the workspace lints. The check sees only the
+  also checks that the only clippy config besides the root `clippy.toml` is
+  the one of `shell-syntax`, which repeats every root setting and ban, and
+  that every workspace member inherits the workspace lints. The check sees only the
   workspace members, and of them only what is compiled where it runs, so the
   rest is left to review: crates in the repository that are not workspace
   members (none builds a dialog today), code for other systems (never Android; most

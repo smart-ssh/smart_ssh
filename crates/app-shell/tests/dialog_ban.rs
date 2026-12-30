@@ -254,21 +254,81 @@ fn member_manifests() -> Vec<PathBuf> {
     manifests
 }
 
+/// The one crate with a clippy config of its own (ADR 0176: its I/O bans).
+const NESTED_CONFIG: &str = "crates/shell-syntax/clippy.toml";
+
+/// What of the root clippy config `nested` lacks or changes: every setting has
+/// to be there with the same value, and every entry of a list as it is.
+fn missing_from_nested_config(root: &toml::Table, nested: &toml::Table) -> Vec<String> {
+    let mut missing = Vec::new();
+    for (key, value) in root {
+        match (value, nested.get(key)) {
+            (toml::Value::Array(entries), Some(toml::Value::Array(there))) => missing.extend(
+                entries
+                    .iter()
+                    .filter(|entry| !there.contains(entry))
+                    .map(|entry| format!("{key}: {entry}")),
+            ),
+            (_, there) if there == Some(value) => {}
+            _ => missing.push(format!("{key} = {value}")),
+        }
+    }
+    missing
+}
+
 /// Clippy takes the first `clippy.toml` or `.clippy.toml` from a crate's
-/// directory upwards, so any but the root one would replace the ban there.
+/// directory upwards, so any but the root one replaces the ban there. Only
+/// [`NESTED_CONFIG`] may exist, and it has to repeat the whole root config.
 #[test]
-fn test_the_root_clippy_toml_is_the_only_one() {
+fn test_the_only_nested_clippy_config_repeats_the_root_one() {
     let root = workspace_root().canonicalize().unwrap();
     assert!(root.join("clippy.toml").is_file());
     assert!(!root.join(".clippy.toml").exists());
+    let nested = root.join(NESTED_CONFIG);
     for manifest in member_manifests() {
         let dir = manifest.parent().unwrap().canonicalize().unwrap();
         for ancestor in dir.ancestors().take_while(|a| *a != root) {
             for name in ["clippy.toml", ".clippy.toml"] {
                 let config = ancestor.join(name);
-                assert!(!config.exists(), "{} hides the root one", config.display());
+                assert!(
+                    config == nested || !config.exists(),
+                    "{} hides the root one",
+                    config.display()
+                );
             }
         }
+    }
+    let table = |path: &Path| -> toml::Table {
+        toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    };
+    let missing = missing_from_nested_config(&table(&root.join("clippy.toml")), &table(&nested));
+    assert!(
+        missing.is_empty(),
+        "{NESTED_CONFIG} weakens the root config: {missing:#?}"
+    );
+}
+
+#[test]
+fn test_a_nested_config_that_drops_or_changes_a_root_entry_is_reported() {
+    let table = |text: &str| -> toml::Table { toml::from_str(text).unwrap() };
+    let root = table("limit = 1\nflag = true\nbans = [{ path = \"a\" }, { path = \"b\" }]");
+    let superset = table(
+        "limit = 1\nflag = true\nextra = 2\nbans = [{ path = \"c\" }, { path = \"b\" }, { path = \"a\" }]",
+    );
+    assert!(missing_from_nested_config(&root, &superset).is_empty());
+    for (nested, lacking) in [
+        ("limit = 2\nflag = true\nbans = [{ path = \"a\" }, { path = \"b\" }]", "limit"),
+        ("limit = 1\nbans = [{ path = \"a\" }, { path = \"b\" }]", "flag"),
+        ("limit = 1\nflag = true\nbans = [{ path = \"a\" }]", "bans"),
+        (
+            "limit = 1\nflag = true\nbans = [{ path = \"a\" }, { path = \"b\", allow-invalid = true }]",
+            "bans",
+        ),
+        ("limit = 1\nflag = true", "bans"),
+    ] {
+        let missing = missing_from_nested_config(&root, &table(nested));
+        assert_eq!(missing.len(), 1, "{nested}: {missing:?}");
+        assert!(missing[0].starts_with(lacking), "{nested}: {missing:?}");
     }
 }
 

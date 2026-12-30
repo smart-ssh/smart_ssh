@@ -1,6 +1,6 @@
-# Clippy reads only the nearest clippy.toml, so the threshold and `allow-*`
-# settings of the root clippy.toml are repeated here (keep them in step). Its
-# dialog bans are left out: this crate has no dependency that provides them.
+# Clippy reads only the nearest clippy.toml, so every setting and ban of the
+# root clippy.toml is repeated here; `crates/app-shell/tests/dialog_ban.rs`
+# fails if one is missing or differs.
 allow-unwrap-in-tests = true
 allow-dbg-in-tests = true
 too-many-lines-threshold = 150
@@ -11,6 +11,11 @@ future-size-threshold = 16384
 # process, environment, standard-stream or thread API. A test, bench or the
 # fuzz project that really needs one allows the single lint with a reason.
 disallowed-types = [
+    # root clippy.toml (issue #2271)
+    { path = "rfd::MessageDialog", reason = "build message dialogs only in native_dialog.rs (plugin) or startup_dialog.rs" },
+    { path = "rfd::AsyncMessageDialog", reason = "build message dialogs only in native_dialog.rs (plugin) or startup_dialog.rs" },
+    { path = "tauri_plugin_dialog::MessageDialogBuilder", reason = "build message dialogs only in native_dialog.rs" },
+    # ADR 0176
     { path = "std::fs::File", reason = "shell-syntax does no I/O (ADR 0176)" },
     { path = "std::fs::OpenOptions", reason = "shell-syntax does no I/O (ADR 0176)" },
     { path = "std::fs::DirBuilder", reason = "shell-syntax does no I/O (ADR 0176)" },
@@ -37,6 +42,12 @@ disallowed-types = [
     { path = "std::io::StderrLock", reason = "shell-syntax does no I/O (ADR 0176)" },
 ]
 disallowed-methods = [
+    # root clippy.toml (issue #2271)
+    { path = "tauri_plugin_dialog::Dialog::message", reason = "build message dialogs only in native_dialog.rs" },
+    { path = "tauri_plugin_dialog::MessageDialogBuilder::new", reason = "build message dialogs only in native_dialog.rs" },
+    { path = "rfd::MessageDialog::new", reason = "build message dialogs only in native_dialog.rs (plugin) or startup_dialog.rs" },
+    { path = "rfd::AsyncMessageDialog::new", reason = "build message dialogs only in native_dialog.rs (plugin) or startup_dialog.rs" },
+    # ADR 0176
     # std::fs
     { path = "std::fs::read", reason = "shell-syntax does no I/O (ADR 0176)" },
     { path = "std::fs::read_to_string", reason = "shell-syntax does no I/O (ADR 0176)" },
