@@ -235,6 +235,31 @@ async fn test_absent_file_behind_a_new_link_is_not_created() {
     assert_eq!(sftp.paths(), vec!["/home/deploy/other".to_string()]);
 }
 
+/// The check ahead of the write flow: another location is a change, and a base
+/// without a location never counts as verified.
+#[tokio::test]
+async fn test_file_base_comparison_includes_the_location() {
+    use crate::orchestration::proposal_base::BaseCheck;
+    use crate::orchestration::remote_files::base_check::{check_file_base, read_file_base};
+    let sftp = sftp_with_folders().with_file(PATH, b"old".to_vec());
+    let session = write_session(&sftp);
+    let reviewed = read_file_base(&session, PATH).await;
+    let mut unlocated = reviewed.clone();
+    let ProposalBase::File(file) = &mut unlocated else {
+        panic!("{reviewed:?}");
+    };
+    file.location = None;
+    assert_eq!(
+        check_file_base(&session, PATH, &unlocated).await,
+        BaseCheck::NotVerifiable
+    );
+    sftp.replace_with_link("/home/deploy", "/srv/elsewhere");
+    assert_eq!(
+        check_file_base(&session, PATH, &reviewed).await,
+        BaseCheck::Changed
+    );
+}
+
 /// A link that was there when the write was proposed is no change.
 #[tokio::test]
 async fn test_file_behind_an_unchanged_link_is_written() {
