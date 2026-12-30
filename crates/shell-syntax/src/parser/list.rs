@@ -155,7 +155,8 @@ impl Parser<'_, '_> {
     }
 
     /// Like [`Parser::top_level`] for a substitution: it ends at the stop
-    /// token, and what the tokenizer cannot read fails the enclosing word.
+    /// token, and what the tokenizer cannot read, or a refusal of the rest by
+    /// the parser, fails the enclosing word.
     pub(super) fn nested_lists(&mut self, stop: &Stop) -> Result<Vec<List>, LexError> {
         let mut lists = Vec::new();
         loop {

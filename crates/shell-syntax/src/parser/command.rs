@@ -2,7 +2,7 @@
 //! function definitions and coprocesses.
 
 use super::list::CLOSING_WORDS;
-use super::{Class, Parse, Parser};
+use super::{Class, Failure, Parse, Parser};
 use crate::ast::{
     AssignValue, Assignment, Command, Coproc, FunctionDef, HereDoc, Redirect, RedirectTarget,
     SimpleCommand,
@@ -99,12 +99,16 @@ impl Parser<'_, '_> {
                     return Err(if subscripted {
                         self.refuse_rest(span.start)
                     } else {
-                        Self::ambiguous(span)
+                        self.before_array_value(Self::ambiguous(span), span)
                     });
                 }
                 let word = self.bump_word();
                 if parts.words.is_empty() {
-                    if let Some(prefix) = self.split_assignment(&word)? {
+                    let prefix = match self.split_assignment(&word) {
+                        Ok(prefix) => prefix,
+                        Err(failure) => return Err(self.before_array_value(failure, word.span)),
+                    };
+                    if let Some(prefix) = prefix {
                         parts.assignments.push(self.assignment(word, prefix)?);
                         return Ok(true);
                     }
@@ -136,7 +140,16 @@ impl Parser<'_, '_> {
         }
         let target = self.bump_word();
         let end = target.span.end;
-        if redirect.op == RedirectOp::DupOut && expands_again(&target.parts, self.input) {
+        // bash closes the descriptor at the `-` of `<&-word` and reads the
+        // word as the next one of the command.
+        let closes_and_more = matches!(redirect.op, RedirectOp::DupIn | RedirectOp::DupOut)
+            && target.span.slice(self.input).is_some_and(|text| {
+                let joined = text.replace("\\\n", "");
+                joined.starts_with('-') && joined.len() > 1
+            });
+        if closes_and_more
+            || redirect.op == RedirectOp::DupOut && expands_again(&target.parts, self.input)
+        {
             return Err(Self::ambiguous(Span::new(tok.token.span.start, end)));
         }
         let target = if matches!(
@@ -172,6 +185,46 @@ impl Parser<'_, '_> {
     }
 
     // ---- assignments -----------------------------------------------------
+
+    /// The failure of the unread assignment word at `span`. When an array
+    /// value may follow it (`=(`), the rest of the input is refused: read
+    /// again as a subshell, the value would end somewhere else.
+    #[inline(never)]
+    fn before_array_value(&mut self, failure: Failure, span: Span) -> Failure {
+        let assigns = span
+            .slice(self.input)
+            .is_some_and(|text| text.replace("\\\n", "").ends_with('='));
+        if !failure.fatal
+            && assigns
+            && self.look(true) == Class::Op(Operator::LParen)
+            && self.next_span().start == span.end
+        {
+            self.refuse_rest(span.start)
+        } else {
+            failure
+        }
+    }
+
+    /// Whether every unquoted `[` of the word is closed in it.
+    fn closes_its_brackets(&self, word: &Word) -> bool {
+        let mut depth = 0usize;
+        for part in &word.parts {
+            if !matches!(
+                part.kind,
+                PartKind::Literal | PartKind::Glob | PartKind::BraceExpansion
+            ) {
+                continue;
+            }
+            for byte in part.span.slice(self.input).unwrap_or("[").bytes() {
+                match byte {
+                    b'[' => depth += 1,
+                    b']' => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+            }
+        }
+        depth == 0
+    }
 
     /// The `]` that ends the subscript opened by the `[` at `open` (an offset
     /// in the word); `None` when the word does not close it. The `]` is
@@ -214,19 +267,28 @@ impl Parser<'_, '_> {
         None
     }
 
-    /// An element `[subscript]=value` of an array literal: the shell
-    /// evaluates the subscript as arithmetic, like that of an assignment.
-    /// bash reads on across blanks and operators until the subscript closes,
-    /// so one that the word does not close makes the rest unreadable.
+    /// One element of an array literal. bash reads a subscript on across
+    /// blanks and operators until it closes, and ksh93 does so for any
+    /// bracket, so one that the word does not close makes the rest
+    /// unreadable. ksh93 reads a literal with an assignment in it as a
+    /// compound variable and runs commands inside it: ambiguous. The
+    /// subscript of `[subscript]=value` is evaluated as arithmetic, like that
+    /// of an assignment.
     #[inline(never)]
-    fn check_element_subscript(&mut self, word: &Word) -> Parse<()> {
+    fn check_element(&mut self, word: &Word) -> Parse<()> {
         let Some(text) = word.span.slice(self.input) else {
             return Ok(());
         };
+        if !self.closes_its_brackets(word) {
+            return Err(self.refuse_rest(word.span.start));
+        }
         if !text.starts_with('[') {
-            // A continuation before the `[` is removed by the shell first.
-            return if text.replace("\\\n", "").starts_with('[') {
+            // A continuation is removed by the shell first.
+            let joined = text.replace("\\\n", "");
+            return if joined.starts_with('[') {
                 Err(self.refuse_rest(word.span.start))
+            } else if looks_like_assignment(&joined) {
+                Err(Self::ambiguous(word.span))
             } else {
                 Ok(())
             };
@@ -237,7 +299,9 @@ impl Parser<'_, '_> {
         // DIALECT: ksh93 reads a further subscript or a member name before
         // the `=`. Without a `=` the word is a glob like `[a-z][0-9]*`.
         let rest = &text[end.close + 1..];
-        if rest.starts_with(['[', '.']) && rest.contains('=') {
+        if !is_plain_subscript(&text[1..end.close])
+            || rest.starts_with(['[', '.']) && rest.contains('=')
+        {
             return Err(self.refuse_rest(word.span.start));
         }
         if end.escaped {
@@ -256,8 +320,10 @@ impl Parser<'_, '_> {
     /// take (with a `.` or a non-ASCII character, or all digits) followed by
     /// `=`, `+=` or `[` makes the word ambiguous, as does an escape in the
     /// subscript. A subscript that the word does not close (the shells read
-    /// on across blanks and operators), or one followed by `[` or `.`
-    /// (ksh93), makes the rest of the input unreadable.
+    /// on across blanks and operators), one that is not plain
+    /// ([`is_plain_subscript`]) or one followed by `[` or `.` (ksh93) makes
+    /// the rest of the input unreadable; this comes before the ambiguous
+    /// name.
     #[inline(never)]
     fn split_assignment(&mut self, word: &Word) -> Parse<Option<Prefix>> {
         let Some(text) = word.span.slice(self.input) else {
@@ -271,7 +337,12 @@ impl Parser<'_, '_> {
         let bytes = text.as_bytes();
         let subscript = if bytes.get(name_len) == Some(&b'[') {
             match self.subscript_end(word, name_len) {
-                Some(end) if !text[end.close + 1..].starts_with(['[', '.']) => Some(end),
+                Some(end)
+                    if is_plain_subscript(&text[name_len + 1..end.close])
+                        && !text[end.close + 1..].starts_with(['[', '.']) =>
+                {
+                    Some(end)
+                }
                 _ => return Err(self.refuse_rest(base)),
             }
         } else {
@@ -376,6 +447,9 @@ impl Parser<'_, '_> {
     fn array_value(&mut self) -> Parse<AssignValue> {
         let open = self.bump().token.span;
         let mut elements = Vec::new();
+        // The first ambiguous element. The literal is read to its end all the
+        // same: a later element can still make the rest unreadable.
+        let mut ambiguous = None;
         loop {
             match self.look(false) {
                 Class::Newline => {
@@ -383,11 +457,21 @@ impl Parser<'_, '_> {
                 }
                 Class::Word(_) | Class::Op(Operator::LBrace | Operator::RBrace) => {
                     let element = self.bump_word();
-                    self.check_element_subscript(&element)?;
+                    match self.check_element(&element) {
+                        Err(failure) if failure.fatal => return Err(failure),
+                        Err(failure) => ambiguous = ambiguous.or(Some(failure)),
+                        Ok(()) => {}
+                    }
                     elements.push(element);
                 }
                 Class::Op(Operator::RParen) => {
                     let close = self.bump().token.span;
+                    if !ends_array_value(self.lex.text_from(close.end)) {
+                        return Err(self.refuse_rest(open.start));
+                    }
+                    if let Some(failure) = ambiguous {
+                        return Err(failure);
+                    }
                     return Ok(AssignValue::Array {
                         span: Span::new(open.start, close.end),
                         elements,
@@ -492,6 +576,51 @@ struct SubscriptEnd {
 fn starts_subscript(text: &str) -> bool {
     let name_len = text.bytes().take_while(|&b| is_name_byte(b)).count();
     name_len > 0 && text.as_bytes().get(name_len) == Some(&b'[')
+}
+
+/// Whether the text between the brackets of a subscript ends where every shell
+/// ends it. mksh, posh and bash 3.2 count brackets that are quoted or inside
+/// an expansion, so all of them must pair up, and none may stand next to a
+/// quote, a backslash or a backtick.
+fn is_plain_subscript(inner: &str) -> bool {
+    let mut depth = 0usize;
+    let mut brackets = false;
+    for byte in inner.bytes() {
+        match byte {
+            b'[' => depth += 1,
+            b']' => match depth.checked_sub(1) {
+                Some(less) => depth = less,
+                None => return false,
+            },
+            _ => continue,
+        }
+        brackets = true;
+    }
+    depth == 0 && !(brackets && inner.contains(['\'', '"', '\\', '`']))
+}
+
+/// Whether an array element (without line continuations) is `name=`, `name+=`
+/// or `name[` with a `=` behind it, for any name some shell takes.
+fn looks_like_assignment(text: &str) -> bool {
+    let name_len = text.bytes().take_while(|&b| is_name_byte(b)).count();
+    let rest = &text[name_len..];
+    name_len > 0
+        && (rest.starts_with('=')
+            || rest.starts_with("+=")
+            || rest.starts_with('[') && rest.contains('='))
+}
+
+/// Whether `rest`, the input after the `)` of an array value, starts something
+/// that every shell reads as a new token. bash takes glued text as part of the
+/// assignment. The raw bytes are asked because the tokenizer skips comments.
+fn ends_array_value(rest: &str) -> bool {
+    match rest.as_bytes() {
+        [] => true,
+        [b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b')', ..] => true,
+        // A redirection, not a process substitution.
+        [b'<' | b'>', next @ ..] => !matches!(next.first(), Some(b'(' | b'\\')),
+        _ => false,
+    }
 }
 
 /// `name`, `name+`, `name[index]` before the `=` of an assignment.

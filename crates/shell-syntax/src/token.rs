@@ -295,8 +295,8 @@ pub enum LexError {
     /// value; a subscripted descriptor name `{name[…]}`; a `{name}`
     /// descriptor or a `$name` with a `.` (descriptor only) or a non-ASCII
     /// character, which only some shells take; and, from the parser, a
-    /// subscript that its word does not close or that ksh93 reads on
-    /// (ADR 0184).
+    /// subscript or array element whose end the shells see differently and
+    /// text glued to an array value (ADR 0184).
     AmbiguousConstruct,
     /// A here-document delimiter whose text the tokenizer cannot compute as
     /// the shell does (`$'\n'` escapes, expansions inside the word).

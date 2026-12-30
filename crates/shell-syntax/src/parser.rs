@@ -163,7 +163,8 @@ enum Class<'a> {
 #[derive(Debug)]
 struct Failure {
     opaque: Opaque,
-    /// The tokenizer cannot read on (the input is used up).
+    /// Nothing is read after this item (the input is used up): the tokenizer
+    /// cannot read on, or the parser refused the rest.
     fatal: bool,
 }
 

@@ -413,22 +413,13 @@ fn assignment_subscripts_are_scanned_like_the_shell() {
                 .collect::<Vec<_>>(),
         )
     };
-    // A quoted `]`, an expansion with a `]` and a nested subscript do not end it.
-    for input in [
-        "a[\"]\"]=1 b",
-        "a[']']=1 b",
-        "a[${x}]=1 b",
-        "a[\"$x]\"]=1 b",
-        "a[b[1]]=1 b",
-    ] {
+    // An expansion without a bracket, a quote without one and a nested
+    // subscript are read.
+    for input in ["a[${x}]=1 b", "a[\"$x\"]=1 b", "a[b[1]]=1 b"] {
         assert_eq!(words(input), (1, vec!["b".to_string()]), "{input:?}");
     }
-    // An expansion with a `]` does not end it either; its value is evaluated
-    // as arithmetic, so the word is refused.
-    assert_ambiguous("a[${x:-]}]=1 b", &["b"]);
-    assert_ambiguous("a[$(echo ])]=1 b", &["b"]);
     // A backslash in the subscript: where it ends depends on the shell.
-    assert_ambiguous("a[\\]]=1 b", &["b"]);
+    assert_ambiguous("a[\\x]=1 b", &["b"]);
 }
 
 /// The last node of `input` is unreadable, starts at the item after `before`
@@ -989,4 +980,163 @@ fn every_arithmetic_context_applies_the_same_rule() {
         ["echo ${arr[$((i+1))]}"]
     );
     assert_eq!(simple_texts("a=([x]=$(b))"), ["a=([x]=$(b))", "b"]);
+}
+
+#[test]
+fn glued_text_after_an_array_value_refuses_the_rest() {
+    // bash takes glued text as part of the assignment; a `#` there is no
+    // comment.
+    for input in [
+        "a=(x)#; id",
+        "a=(x)b id",
+        "a=(x)`id`",
+        "a=(x)$(id)",
+        "a=(x)\"#\"; id",
+        "a=(x)\\#; id",
+        "a=(x){ id",
+        "a=(x)} ; id",
+        "a=(x)(id)",
+        "a=(x)<(id)",
+        "a=(x)>(id)",
+        "a=(x)2>f; id",
+        "a=(x)\r\nid",
+        "a+=()#; id",
+        "a[1]=(x)#; id",
+        "v=1 a=(x)#; id",
+    ] {
+        assert!(has_opaque(input), "{input:?}");
+        assert!(
+            !simple_texts(input).iter().any(|text| text == "id"),
+            "{input:?}"
+        );
+    }
+    assert_rest_refused("echo ok; a=(x)#; id", &["echo ok"]);
+    for input in [
+        "a=(x)",
+        "a=(x) id",
+        "a=(x)\tid",
+        "a=(x)\nid",
+        "a=(x);id",
+        "a=(x)&id",
+        "a=(x)&&id",
+        "a=(x)|id",
+        "a=(x)>f id",
+        "a=(x)<f id",
+        "(a=(x))",
+        "echo $(a=(x))",
+        "echo `a=(x)`",
+        "a=(x) #; id",
+    ] {
+        assert!(!has_opaque(input), "{input:?}: {:?}", tree(input));
+    }
+}
+
+#[test]
+fn an_unclosed_bracket_in_any_array_element_refuses_the_rest() {
+    // ksh93 reads on until the bracket closes, with or without a `=`.
+    for input in [
+        "a=(x[ 1)]=2; id",
+        "a=(x[ ); id",
+        "a=(x[1 ]); id",
+        "a=(x[1][ 2)]; id",
+        "a=([1][ 2)]; id",
+        "a=([1]=x[ ); id",
+        "a=(-[ ); id",
+        "a=(x=1 [ ); id",
+        "a=([$(b)]=1 x[ ); id",
+    ] {
+        assert!(has_opaque(input), "{input:?}");
+        assert!(
+            !simple_texts(input).iter().any(|text| text == "id"),
+            "{input:?}"
+        );
+    }
+    for input in [
+        "a=(x[1] [a-z]* [[:alpha:]] \"[\" '[' \\[ ] x])",
+        "a=(x${y:-[})",
+    ] {
+        assert!(!has_opaque(input), "{input:?}: {:?}", tree(input));
+    }
+}
+
+#[test]
+fn a_bracket_that_is_quoted_or_unpaired_in_a_subscript_refuses_the_rest() {
+    // mksh, posh and bash 3.2 count such a bracket.
+    for input in [
+        "a[\"]\"]=1; id",
+        "a[\"$x]\"]=1; id",
+        "a[']']=1; id",
+        "a[\"x]\"]; id",
+        "a[$'x]']=1; id",
+        "a[\\]]=1; id",
+        "a[\"[]\"]=1; id",
+        "a[\"[\"]=1; id",
+        "a[${x:-\"]\"}]=1; id",
+        "a[${x:-]}]=1; id",
+        "a[${x:-]}]; id",
+        "a[$(echo ])]=1; id",
+        "a[`echo ]`]=1; id",
+        "a[b[\"k\"]]=1; id",
+        "a=([\"]\"]=1); id",
+        "a=([${x:-]}]=1); id",
+    ] {
+        assert_rest_refused(input, &[]);
+    }
+    for input in [
+        "a[b[1]]=1 c",
+        "a[\"k\"]=1 c",
+        "a=([b[1]]=1 [\"k\"]=2)",
+        "a[$((x[0]+1))]=1 c",
+    ] {
+        assert!(!has_opaque(input), "{input:?}: {:?}", tree(input));
+    }
+}
+
+#[test]
+fn an_array_literal_with_an_assignment_in_it_is_ambiguous() {
+    // ksh93 reads a compound variable and runs `id` in the first row.
+    for input in [
+        "a=(x=1 id)",
+        "a=(x+=1 id)",
+        "a=(y x=1)",
+        "a=(.x=1 id)",
+        "a=(é=1 id)",
+        "a=(x.y=1)",
+        "a=(x[1]=1 id)",
+        "a=(x[1]+=1 id)",
+        "a=(x[1][2]=1 id)",
+        "a=(x\\\n=1 id)",
+        "a=(typeset -i x=y)",
+    ] {
+        assert_ambiguous(input, &[]);
+    }
+    assert_ambiguous("a=(x=1); echo after", &["echo after"]);
+    for input in ["a=(--x=1 \"x\"=1 x\\=1 $x=1 x$y=1 = [x]=y=1)", "a=(x[1] y)"] {
+        assert!(!has_opaque(input), "{input:?}: {:?}", tree(input));
+    }
+}
+
+#[test]
+fn an_unread_assignment_before_an_array_value_refuses_the_rest() {
+    // Read again as a subshell, `#; id` would be a comment.
+    for input in [
+        "a[$(b)]=(x)#; id",
+        "a[\\x]=(x)#; id",
+        "é=(x)#; id",
+        "1=(x)#; id",
+        "a=\\\n(x)#; id",
+    ] {
+        assert_rest_refused(input, &[]);
+    }
+}
+
+#[test]
+fn text_glued_to_a_closed_descriptor_is_ambiguous() {
+    // bash runs `id` in each of these.
+    for input in ["<&-id", ">&-id", "2<&-id", "<&\\\n-id", "a=(x)<&-id"] {
+        assert!(has_opaque(input), "{input:?}");
+    }
+    for input in ["id <&-", "id >&- x", "id 2>&1-"] {
+        assert!(!has_opaque(input), "{input:?}: {:?}", tree(input));
+    }
 }
