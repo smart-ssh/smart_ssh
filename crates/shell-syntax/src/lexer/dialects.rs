@@ -2,17 +2,21 @@
 //! divergence point, the states a list element is read again from and the
 //! memo of nested lists.
 
+use std::sync::Arc;
+
 use super::{Lexer, PendingHereDoc, Res};
 use crate::ast::Program;
 use crate::dialect::{readings, DialectSet, Divergence, Reading};
 use crate::token::{LexError, Word};
 
-/// A nested list that was read, so that reading the text around it again does
-/// not read it again.
+/// What reading a nested list at one offset gave, so that reading the text
+/// around it again does not read it again. Failures and splits are kept too:
+/// without them every level of nesting reads the levels inside it once per
+/// group again. The tree is shared, so keeping and reusing it copies nothing.
 #[derive(Debug)]
 pub(super) struct Memo {
     dialects: DialectSet,
-    program: Program,
+    outcome: Result<Arc<Program>, (LexError, Option<Vec<DialectSet>>)>,
     end: usize,
 }
 
@@ -152,29 +156,51 @@ impl Lexer<'_> {
         self.pending.is_empty() && !self.heredoc_due
     }
 
-    /// The nested list that starts at the cursor: `read` once, and taken from
-    /// the memo when the text around it is read again.
+    /// The nested list that starts at the cursor: `read` once per set of
+    /// dialects, and taken from the memo when the text around it is read again.
+    /// A tree read as more dialects serves a smaller set; a failure or a split
+    /// holds for its own set only.
     pub(super) fn memoized(
         &mut self,
         read: impl FnOnce(&mut Self) -> Res<Program>,
-    ) -> Res<Program> {
-        let start = self.pos;
-        if let Some(memo) = self.memo.get(&start) {
-            if self.dialects.is_subset_of(memo.dialects) {
-                let program = crate::ast::walk::restrict(&memo.program, self.dialects);
-                self.pos = memo.end;
-                return Ok(program);
-            }
+    ) -> Res<Arc<Program>> {
+        let (start, dialects) = (self.pos, self.dialects);
+        let memos = self.memo.get(&start).map_or(&[][..], Vec::as_slice);
+        let known = memos
+            .iter()
+            .find(|memo| memo.dialects == dialects)
+            .or_else(|| {
+                memos
+                    .iter()
+                    .find(|memo| memo.outcome.is_ok() && dialects.is_subset_of(memo.dialects))
+            });
+        if let Some(memo) = known {
+            self.pos = memo.end;
+            return match &memo.outcome {
+                Ok(program) if memo.dialects == dialects => Ok(Arc::clone(program)),
+                Ok(program) => Ok(Arc::new(crate::ast::walk::restrict(program, dialects))),
+                Err((error, split)) => {
+                    self.split.clone_from(split);
+                    Err(*error)
+                }
+            };
         }
-        let program = read(self)?;
-        if self.split.is_none() {
+        let outcome = match read(self) {
+            Ok(program) => Ok(Arc::new(program)),
+            Err(error) => Err((error, self.split.clone())),
+        };
+        let result = match &outcome {
+            Ok(program) => Ok(Arc::clone(program)),
+            Err((error, _)) => Err(*error),
+        };
+        if result.is_err() || self.split.is_none() {
             let memo = Memo {
-                dialects: self.dialects,
-                program: program.clone(),
+                dialects,
+                outcome,
                 end: self.pos,
             };
-            self.memo.insert(start, memo);
+            self.memo.entry(start).or_default().push(memo);
         }
-        Ok(program)
+        result
     }
 }

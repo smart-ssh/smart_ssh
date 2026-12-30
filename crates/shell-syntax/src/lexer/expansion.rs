@@ -214,7 +214,7 @@ impl Lexer<'_> {
         self.refuse_continuation_before(|b| b == b'(')?;
         if self.parse.is_some() {
             let program = self.nested(|lexer| lexer.memoized(|l| l.list_tree(Closer::Paren)))?;
-            let kind = PartKind::CommandSubstitutionTree(Box::new(program));
+            let kind = PartKind::CommandSubstitutionTree(program);
             return Ok(part(kind, start, self.pos));
         }
         let tokens = self.nested(|lexer| lexer.list(Closer::Paren))?;
@@ -230,10 +230,7 @@ impl Lexer<'_> {
         self.bump();
         if self.parse.is_some() {
             let program = self.nested(|lexer| lexer.memoized(|l| l.list_tree(Closer::Paren)))?;
-            let kind = PartKind::ProcessSubstitutionTree {
-                input,
-                program: Box::new(program),
-            };
+            let kind = PartKind::ProcessSubstitutionTree { input, program };
             return Ok(part(kind, start, self.pos));
         }
         let tokens = self.nested(|lexer| lexer.list(Closer::Paren))?;
@@ -275,7 +272,7 @@ impl Lexer<'_> {
             let program = self.nested(|lexer| {
                 lexer.memoized(|l| l.backticks_tree(inner_start, after - 1, has_escape))
             })?;
-            let kind = PartKind::BackticksTree(Box::new(program));
+            let kind = PartKind::BackticksTree(program);
             return Ok(part(kind, start, self.pos));
         }
         if has_escape {
@@ -486,11 +483,8 @@ impl Lexer<'_> {
         let refused = self.variant(Divergence::FunctionSubstitution)? == Reading::SyntaxError;
         self.refused |= refused;
         let reply = self.bump_if(b'|');
-        let program = self.list_tree(Closer::Brace)?;
-        let kind = PartKind::FunctionSubstitutionTree {
-            reply,
-            program: Box::new(program),
-        };
+        let program = self.memoized(|l| l.list_tree(Closer::Brace))?;
+        let kind = PartKind::FunctionSubstitutionTree { reply, program };
         Ok(part(kind, start, self.pos))
     }
 

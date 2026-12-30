@@ -250,7 +250,7 @@ pub struct Lexer<'a> {
     /// followed refuse.
     refused: bool,
     /// Nested lists read so far, by the offset they start at.
-    memo: HashMap<usize, Memo>,
+    memo: HashMap<usize, Vec<Memo>>,
 }
 
 /// The facts about the enclosing text that a nested list or expansion needs.

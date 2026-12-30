@@ -4,6 +4,8 @@
 //! boundaries. Tokens plus the blanks (space, tab) and line continuations
 //! between them cover the input exactly.
 
+use std::sync::Arc;
+
 use crate::ast::Program;
 use crate::dialect::DialectSet;
 use crate::Span;
@@ -99,15 +101,15 @@ pub enum PartKind {
     /// `$(…)` read by the parser: the commands inside, as a tree. The
     /// tokenizer alone ([`Lexer::tokenize`](crate::Lexer::tokenize)) returns
     /// [`PartKind::CommandSubstitution`] instead.
-    CommandSubstitutionTree(Box<Program>),
+    CommandSubstitutionTree(Arc<Program>),
     /// `` `…` `` read by the parser: the commands inside (after the shell
     /// removed the backslashes), as a tree with spans into the input.
-    BackticksTree(Box<Program>),
+    BackticksTree(Arc<Program>),
     /// `<(…)` or `>(…)` read by the parser.
-    ProcessSubstitutionTree { input: bool, program: Box<Program> },
+    ProcessSubstitutionTree { input: bool, program: Arc<Program> },
     /// `${ …; }` (the value is the output) or `${| …; }` (`reply`: the value
     /// is `REPLY`), read by the parser only.
-    FunctionSubstitutionTree { reply: bool, program: Box<Program> },
+    FunctionSubstitutionTree { reply: bool, program: Arc<Program> },
     /// `~` or `~user` at the start of a word.
     Tilde,
     /// One of `*`, `?`, `[`.

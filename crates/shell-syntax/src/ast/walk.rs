@@ -2,6 +2,8 @@
 //! (backticks) and attaches the here-document bodies that come after the
 //! command line.
 
+use std::sync::Arc;
+
 use super::{
     Alt, AssignValue, Assignment, CaseClause, Command, Compound, CompoundKind, Coproc, FunctionDef,
     HereDoc, List, Pipeline, Program, Redirect, RedirectTarget, SimpleCommand,
@@ -372,7 +374,9 @@ impl Walker<'_> {
                 PartKind::CommandSubstitutionTree(program)
                 | PartKind::BackticksTree(program)
                 | PartKind::ProcessSubstitutionTree { program, .. }
-                | PartKind::FunctionSubstitutionTree { program, .. } => self.program(program),
+                | PartKind::FunctionSubstitutionTree { program, .. } => {
+                    self.program(Arc::make_mut(program));
+                }
                 _ => {}
             }
         }

@@ -445,7 +445,8 @@ fn assert_linear(input: &str) {
     for command in program.simple_commands() {
         let span = command.command.span;
         // Only the innermost commands: an outer one covers its substitutions.
-        if !at(input, span).contains("$(") {
+        let text = at(input, span);
+        if !text.contains("$(") && !text.contains("${ ") {
             readings[span.start..span.end]
                 .iter_mut()
                 .for_each(|n| *n += 1);
@@ -623,6 +624,40 @@ fn divergences_in_nested_bodies_are_linear() {
         ("( ", " )"),
         ("if a; then ", "; fi"),
         ("{ a &>f b; ", "; }"),
+    ] {
+        assert_linear(&format!("{}x &>f y{}", open.repeat(31), close.repeat(31)));
+    }
+}
+
+/// A group that fails inside a substitution makes the element around it be
+/// read per group, at every level. What each level read is kept, the failures
+/// and splits included, or the work grows with the depth.
+#[test]
+fn failures_that_pass_outward_through_substitutions_are_linear() {
+    for (open, close) in [
+        ("a $( ", " ; [[ b) )"),
+        ("a $( ", " |& [[ b) )"),
+        ("a ${ a |& ", "; }"),
+        ("a ${ ", " |& [[ b) ; }"),
+    ] {
+        for levels in [8, 31] {
+            assert_linear(&format!(
+                "{}x &>f y{}",
+                open.repeat(levels),
+                close.repeat(levels)
+            ));
+        }
+    }
+}
+
+/// Compound bodies are not kept, so a failure that passes outward through them
+/// costs more per level; the depth limit bounds it.
+#[test]
+fn failures_that_pass_outward_through_bodies_stay_within_the_bound() {
+    for (open, close) in [
+        ("{ a; ", "; [[ b); }"),
+        ("while a; do ", "; b |& [[ c); done"),
+        ("{ a |& cat <<E; ", "\nE\n }"),
     ] {
         assert_linear(&format!("{}x &>f y{}", open.repeat(31), close.repeat(31)));
     }
