@@ -15,7 +15,9 @@ import {
 } from "../../../../scripts/check-shell-syntax-io.mjs";
 
 const SCRIPT = path.resolve(__dirname, "../../../../scripts/check-shell-syntax-io.mjs");
-const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "io-canary-")));
+// `.native`, as the script resolves paths: on Windows only it expands the short (8.3)
+// name of the temp directory, and `check` compares paths built from `work` with it.
+const work = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "io-canary-")));
 const crate = path.join(work, "crates", "shell-syntax");
 fs.mkdirSync(path.join(crate, "src"), { recursive: true });
 fs.writeFileSync(path.join(crate, "src", "own.rs"), "pub const OWN: u8 = 1;\n");
