@@ -1427,4 +1427,4 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
     crate::local_server::save_notes(handle, "").unwrap();
 }
 
-mod note_snapshot;
+mod tests_note_snapshot;
