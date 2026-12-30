@@ -101,7 +101,8 @@ the proposed command or path text as is**, without redaction
   the forms described below; the recursive delete, chmod and chown of the
   file browser (Spec 0054, part 3) use the single-prompt form. The
   file-write sudo fallback (Spec 0020) is different: it runs
-  `sudo -S cp` / `sudo -S install` and writes the password to its stdin
+  `sudo -S cp` / `sudo -S install` (`sudo -S sh -c` to create a file that did
+  not exist) and writes the password to its stdin
   before the command starts, with no prompt marker, and only after the
   user confirmed it in the dialog (Spec 0020 §4.3). It is not covered by
   the prompt-only guarantees below and has no root exception.

@@ -214,7 +214,8 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
     dass etwas geschrieben wurde. Die Standardeingabe bleibt danach offen,
     weil sie das Protokoll des `sftp-server` trägt; das Passwort kommt nicht
     in dessen Kommandozeile.
-  - **Schreib-Rückfall** (Spec 0020; `sudo -S cp` / `sudo -S install` für die
+  - **Schreib-Rückfall** (Spec 0020; `sudo -S cp` / `sudo -S install`, zum
+    Anlegen einer noch nicht vorhandenen Datei `sudo -S sh -c`, für die
     Schreib-Aktion von KI und MCP): Das Passwort wird vor dem Start des
     Kommandos auf dessen Standardeingabe geschrieben, ohne Prompt-Marker, und
     nur nach der Bestätigung im Dialog (Spec 0020, Abschnitt 4.3). Die

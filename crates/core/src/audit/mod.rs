@@ -124,7 +124,8 @@ pub enum LedgerEntryContent {
         sudo: bool,
         /// Issue #2110: the target was compared with what the user reviewed
         /// and was unchanged. `false` where it could not be compared (the
-        /// target was not readable, or the entry predates the check).
+        /// target was not readable, its location could not be resolved at the
+        /// proposal, or the entry predates the check).
         #[serde(default)]
         base_verified: bool,
     },

@@ -141,9 +141,9 @@ pub(crate) enum BaseCheck {
     /// The target still is what the user reviewed.
     Unchanged,
     /// The proposal had no base (nothing was readable when it was made), or
-    /// neither a hash nor a size is known on both sides: the write proceeds as
-    /// it did before #2110 and a file write's ledger entry says it was not
-    /// verified.
+    /// neither a hash nor a size is known on both sides, or the content
+    /// matches but no location was recorded at the proposal: the write proceeds
+    /// and a file write's ledger entry says it was not verified.
     NotVerifiable,
     /// The target differs from what the user reviewed: do not write.
     Changed,
