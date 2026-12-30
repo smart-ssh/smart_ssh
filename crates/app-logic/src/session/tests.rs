@@ -1417,7 +1417,7 @@ mod shell_ends_at_once {
                 _out: out,
                 rx: Some(shell_rx),
             }),
-            Box::new(DefaultOutputRedactor::new()),
+            Default::default(),
             false,
             None,
         );
@@ -1452,7 +1452,7 @@ mod shell_ends_at_once {
                     _out: out,
                     rx: None,
                 }),
-                Box::new(DefaultOutputRedactor::new()),
+                Default::default(),
                 false,
                 None,
             )

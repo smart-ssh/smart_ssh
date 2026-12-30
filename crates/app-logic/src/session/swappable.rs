@@ -51,6 +51,7 @@ pub struct SwappableRedactor {
     /// *after* the pattern redactor too, so one without them cannot unmask
     /// them. A literal lying inside one of them (also an equal one, added
     /// again) is masked with them, so that it does not cut them in pieces.
+    /// Display texts get them as known values beside the literals.
     retained_secrets: std::sync::RwLock<Vec<secrecy::SecretString>>,
 }
 
@@ -220,6 +221,26 @@ fn occurrences<'a>(bytes: &'a [u8], value: &'a [u8]) -> impl Iterator<Item = (us
         .map(move |i| (i, i + value.len()))
 }
 
+/// The ranges of `bytes` that overlapping places of `values` cover together.
+fn overlapping_runs<'a>(bytes: &'a [u8], values: &[&[u8]]) -> Vec<&'a [u8]> {
+    let mut spans: Vec<(usize, usize)> = values
+        .iter()
+        .flat_map(|value| occurrences(bytes, value))
+        .collect();
+    spans.sort_unstable();
+    spans.dedup_by(|next, merged| {
+        let overlaps = next.0 < merged.1;
+        if overlaps {
+            merged.1 = merged.1.max(next.1);
+        }
+        overlaps
+    });
+    spans
+        .into_iter()
+        .map(|(start, end)| &bytes[start..end])
+        .collect()
+}
+
 /// Merges overlapping spans and replaces each merged range that holds at least
 /// one selected span (the third field) with one placeholder.
 fn mask_spans(bytes: &[u8], mut spans: Vec<(usize, usize, bool)>) -> Vec<u8> {
@@ -274,9 +295,22 @@ impl OutputRedactor for SwappableRedactor {
         reshape: &dyn Fn(char) -> Option<char>,
         known: &[&[u8]],
     ) -> String {
+        use secrecy::ExposeSecret;
+        // Literals first: a value leaves that set only once it is retained.
         let literals = read_tolerating_poison(&self.literal_secrets).clone();
+        let retained = self.retained_secrets();
         let mut all: Vec<&[u8]> = literals.iter().map(Vec::as_slice).collect();
         all.extend_from_slice(known);
+        if retained.is_empty() {
+            return self.current().redact_display_text(text, reshape, &all);
+        }
+        // Issue #2105: the known values are masked one after the other. With
+        // the longest first, and overlapping places in `text` as one value of
+        // their own, none of them cuts a retained value in pieces.
+        all.extend(retained.iter().map(|r| r.expose_secret().as_bytes()));
+        let runs = overlapping_runs(text.as_bytes(), &all);
+        all.extend(runs);
+        all.sort_by_key(|value| std::cmp::Reverse(value.len()));
         self.current().redact_display_text(text, reshape, &all)
     }
 }
@@ -369,5 +403,26 @@ mod tests {
         );
         // The same as two plain redactions of the text.
         assert_eq!(shown, redactor.redact_text(&redactor.redact_text(text)));
+    }
+
+    /// Issue #2105: retained values are masked in display texts as well, also
+    /// by a redactor built without them, and no literal cuts them in pieces.
+    #[test]
+    fn test_display_text_redaction_masks_retained_values_whole() {
+        let redactor = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+        let retained = SecretString::from("alpha1-bravo2-charlie3".to_string());
+        redactor.add_secret_values(std::slice::from_ref(&retained));
+        redactor.retain_as_patterns(&[retained]);
+        redactor.add_secret_values(&[
+            SecretString::from("bravo2".to_string()),
+            SecretString::from("charlie3-delta4-echo5-foxtrot6".to_string()),
+        ]);
+        let display = |text: &str| redactor.redact_display_text(text, &Some, &[]);
+        assert_eq!(display("a alpha1-bravo2-charlie3 b"), "a [REDACTED] b");
+        assert_eq!(display("a alpha1-bravo2-\u{7}charlie3 b"), "a [REDACTED] b");
+        assert_eq!(
+            display("a alpha1-bravo2-charlie3-delta4-echo5-foxtrot6 b"),
+            "a [REDACTED] b"
+        );
     }
 }
