@@ -323,13 +323,14 @@ async fn test_adv_benign_execution_wrappers_stay_autoexec() {
 }
 
 /// An Allow rule on the wrapper covers the command it runs, as for `env`
-/// or `timeout`, unless a Deny rule or the hard blacklist applies to it.
+/// or `timeout`, unless a Deny rule or the hard blacklist applies to it. What
+/// `find -exec` starts needs a rule of its own (`find_and_ssh_started_programs`).
 #[tokio::test]
 async fn test_adv_allow_rule_on_wrapper_covers_only_harmless_commands() {
     for (allow, harmless, denied) in [
         ("watch *", "watch df -h", "watch rm -rf /srv"),
         ("ssh *", "ssh host uptime", "ssh host rm -rf /srv"),
-        ("find *", "find . -exec ls {} +", "find . -exec rm {} +"),
+        ("find *", "find . -name x", "find . -exec rm {} +"),
         ("tmux *", "tmux new -d top", "tmux new -d 'rm x'"),
     ] {
         let eng = engine(vec![

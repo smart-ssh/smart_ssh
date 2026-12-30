@@ -142,11 +142,22 @@ Regeln:
   entfernt, Texte gekürzt und **vor** Anzeige und Speicherung redigiert; sie
   werden ausschließlich als Klartext dargestellt.
 - Anbieter-Texte (Titel, Detail, Antworten, die gewählte Antwort) werden
-  gegen den umgebenden Satz isoliert: Zeichen zur Richtungssteuerung ändern
-  weder die Reihenfolge der App-Texte noch werden sie entfernt. Ein gekürzter
-  Text wird nach Unicode-Zeichen (Codepoints) gekürzt, nie mitten in einem
-  Ersatzpaar; zusammengesetzte Emoji (z. B. mit Hautton oder Flaggen) können
-  dabei getrennt werden; Grenze bleibt 240 Zeichen.
+  gegen den umgebenden Satz isoliert, sodass Zeichen zur Richtungssteuerung die
+  Reihenfolge der App-Texte nicht ändern. Zusätzlich werden diese Zeichen
+  (U+202A–U+202E, U+2066–U+2069, U+200E, U+200F, U+061C) aus Titel, Detail und
+  Antworten entfernt; U+2028/U+2029 werden im Detail zu einem Zeilenumbruch, in
+  Titeln und Antworten zu einem Leerzeichen. Redigiert wird zuerst der Text ohne
+  Steuerzeichen und danach noch einmal das Ergebnis ohne diese Zeichen, sodass
+  das Entfernen keine Maskierung aufhebt. Aus Steuersequenzen (z. B. Farbcodes)
+  werden nur die Steuerzeichen entfernt, ihr druckbarer Rest bleibt sichtbar;
+  Geheimnisse, die eine erkannte Steuersequenz (CSI, Zeichenketten-Sequenzen
+  wie OSC, sonstige ESC-Folgen) oder ein Steuerzeichen unterbricht, werden
+  zusätzlich maskiert, soweit die Muster oder die bekannten Geheimniswerte sie
+  ohne diese Zeichen erkennen. Für nicht erkannte Folgen gilt das nicht. Ein Text nur aus solchen Zeichen
+  bleibt ein gültiger, ggf. leerer Hinweis bzw. eine gültige Rückfrage. Ein
+  gekürzter Text wird nach Unicode-Zeichen (Codepoints) gekürzt, nie mitten in
+  einem Ersatzpaar; zusammengesetzte Emoji (z. B. mit Hautton oder Flaggen)
+  können dabei getrennt werden; Grenze bleibt 240 Zeichen.
 - Solange eine Rückfrage offen ist, steht der Hinweis, dass die Antwort nichts
   auf dem Server ausführt, in normaler Textfarbe direkt unter der Überschrift
   und vor dem Titel; nach der Antwort entfällt er.
