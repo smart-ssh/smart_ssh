@@ -76,6 +76,7 @@ fn test_session(server_id: ServerId) -> Session {
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
             announced_notes: Default::default(),
+            note_snapshot_open: Default::default(),
             outdated_note_prefix: Default::default(),
             commands_since_note_update: Default::default(),
             request_paced_at: AsyncMutex::new(None),
@@ -1833,4 +1834,134 @@ async fn test_note_change_before_an_unsent_injected_message_keeps_it_last() {
         Some(ChatMessage { role: Role::User, content: MessageContent::Text(t) }) if t == "zweite"
     ));
     assert!(format!("{:?}", history[history.len() - 2]).contains("NOTIZ-ZWEI"));
+}
+
+/// Sends one message per entry of `notes`, each with that server note stored,
+/// and returns the requests handed to the provider.
+async fn send_with_notes<R: tauri::Runtime>(
+    handle: &tauri::AppHandle<R>,
+    session: &Session,
+    contexts: &std::sync::Mutex<Vec<SessionContext>>,
+    notes: &[&str],
+) -> Vec<SessionContext> {
+    let dir = tempfile::tempdir().unwrap();
+    let policy_store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
+            .await
+            .unwrap()
+            .policy_store();
+    let profile_store = InMemoryProfileStore::default();
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let before = contexts.lock().unwrap().len();
+    for note in notes {
+        crate::local_server::save_notes(handle, note).unwrap();
+        send_chat_message_impl(
+            handle,
+            &emitter,
+            session,
+            uuid::Uuid::new_v4(),
+            "hallo".to_string(),
+            None,
+            &profile_store,
+            &policy_store,
+            &confirmations,
+        )
+        .await
+        .unwrap();
+    }
+    crate::local_server::save_notes(handle, "").unwrap();
+    contexts.lock().unwrap()[before..].to_vec()
+}
+
+/// A local session whose system text holds `note`, as built at connect.
+async fn session_connected_with_note(
+    note: &str,
+) -> (Session, Arc<std::sync::Mutex<Vec<SessionContext>>>) {
+    let contexts = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    gate.notify_one();
+    let mut session = test_session(app_logic::dto::LOCAL_SERVER_ID);
+    session.set_ai_provider_for_tests(Box::new(GatedRecordingProvider {
+        gate,
+        contexts: contexts.clone(),
+    }));
+    let sections = app_logic::connect::session_builder::current_note_sections(
+        &session.server_id,
+        "local",
+        note,
+        &InMemoryProfileStore::default(),
+    )
+    .await;
+    session.ai.system_context_parts.lock().await.note_sections = sections.clone();
+    *session.ai.announced_notes.lock().await = sections;
+    session
+        .ai
+        .note_snapshot_open
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    (session, contexts)
+}
+
+fn has_note_entry(context: &SessionContext) -> bool {
+    format!("{:?}", context.history).contains("<note_change>")
+}
+
+/// Issue #2047: a note changed or removed before the first request is only
+/// used in its current state; from that request on the system text is frozen.
+#[tokio::test]
+async fn test_note_changed_before_the_first_message_is_only_sent_in_its_current_state() {
+    let _guard = lock_async().await;
+    let app = test_app();
+    for current in ["NOTIZ-NEU", ""] {
+        let (session, contexts) = session_connected_with_note("NOTIZ-ALT").await;
+
+        let sent = send_with_notes(
+            app.handle(),
+            &session,
+            &contexts,
+            &[current, "NOTIZ-SPAETER"],
+        )
+        .await;
+
+        assert_eq!(sent.len(), 2);
+        assert!(!format!("{:?}", sent[0]).contains("NOTIZ-ALT"));
+        assert_eq!(
+            sent[0].system_context.contains("NOTIZ-NEU"),
+            current == "NOTIZ-NEU"
+        );
+        assert!(!has_note_entry(&sent[0]));
+        assert_eq!(sent[1].system_context, sent[0].system_context);
+        assert!(has_note_entry(&sent[1]));
+    }
+}
+
+/// Issue #2047: the first message after "New chat" likewise uses the current
+/// note only, not the one the old chat's system text held.
+#[tokio::test]
+async fn test_note_changed_before_the_first_message_of_a_new_chat_is_only_sent_in_its_current_state(
+) {
+    let _guard = lock_async().await;
+    let app = test_app();
+    for current in ["NOTIZ-NEU", ""] {
+        let (session, contexts) = session_connected_with_note("NOTIZ-ALT").await;
+        send_with_notes(app.handle(), &session, &contexts, &["NOTIZ-ALT"]).await;
+
+        app_logic::orchestration::start_new_chat(
+            &session,
+            uuid::Uuid::new_v4(),
+            &TestEmitter::default(),
+            None,
+        )
+        .await
+        .unwrap();
+        let sent = send_with_notes(app.handle(), &session, &contexts, &[current]).await;
+
+        assert_eq!(sent.len(), 1);
+        assert!(!format!("{:?}", sent[0]).contains("NOTIZ-ALT"));
+        assert_eq!(
+            sent[0].system_context.contains("NOTIZ-NEU"),
+            current == "NOTIZ-NEU"
+        );
+        assert!(!has_note_entry(&sent[0]));
+    }
 }

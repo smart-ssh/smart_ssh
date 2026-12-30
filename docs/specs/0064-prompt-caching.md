@@ -112,7 +112,10 @@ Bearbeitung in der Oberfläche, Gruppennotiz, Erweiterung). Ändert sich der
 System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
 
 - Der Notiz-Text im System-Prompt bleibt innerhalb einer Sitzung der Stand der
-  ersten Anfrage (Snapshot). Ein Neuaufbau, der denselben Text ergibt, zählt
+  ersten Anfrage (Snapshot). Bis diese Anfrage gesendet ist, und bei der
+  ersten Nachricht nach „Neuer Chat", übernimmt der System-Prompt die aktuellen
+  Notizen ohne Verlaufseintrag; eine vorher geänderte oder entfernte Notiz wird
+  nur in ihrem aktuellen Stand verwendet. Ein Neuaufbau, der denselben Text ergibt, zählt
   nicht als Änderung; unveränderter System-Text ist byte-identisch.
 - Nach einem bestätigten Notiz-Vorschlag kennt die KI den neuen Text aus dem
   Ergebnis-Eintrag im Verlauf; der System-Prompt wird nicht neu gebaut. Als
@@ -122,7 +125,8 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   Nachricht des Nutzers (verglichen wird einmal je Nachricht, nicht vor
   automatischen Folgerunden und in einen laufenden Turn eingefügten
   Nachrichten) genau einen Verlaufseintrag mit dem neuen wirksamen Notiz-Text an
-  (erst geschwärzt, dann gefenct wie im System-Prompt, Spec 0039); ein Eintrag
+  (erst geschwärzt, dann gefenct, Spec 0039; die Notizen im System-Prompt
+  werden gefenct, aber nicht geschwärzt); ein Eintrag
   gilt auch für eine entfernte Notiz. Das Flag „nicht vertrauenswürdiger
   Inhalt aufgenommen" wird wie bisher gesetzt.
 - Eine Notiz-Änderung allein ändert den System-Text nie. Der System-Prompt
@@ -146,7 +150,7 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   Zusammenfassung bei der Kompaktierung. So hat das Modell immer die aktuelle
   Notiz.
 - Bei „Neuer Chat" entfallen die Verlaufseinträge mit früheren Änderungen; die
-  nächste Nachricht meldet die Notizen, die vom Snapshot abweichen, neu.
+  nächste Nachricht ersetzt den Snapshot durch die aktuellen Notizen.
 - Die Ergebnis-Nachricht eines bestätigten Notiz-Vorschlags enthält den neuen
   Text geschwärzt und gefenct. Sie gilt nur für den bestätigten Abschnitt als
   gemeldet; eine unbemerkt geänderte andere Notiz (etwa die Gruppe) wird mit
@@ -190,6 +194,8 @@ Entscheidungen zu Teil 8: ADR 0185.
 - Eine außerhalb des Chats geänderte Notiz führt zu genau einem
   geschwärzten, gefencten Verlaufseintrag; zwei Nachrichten ohne
   Notiz-Änderung senden identischen System-Text.
+- Eine vor der ersten Anfrage einer Sitzung oder eines neuen Chats geänderte
+  oder entfernte Notiz erscheint in keiner Anfrage mit ihrem alten Text.
 - Nach der Kompaktierung enthält der System-Prompt die dem Modell gemeldeten
   Notizen, bei einer neuen oder fortgesetzten Sitzung die aktuellen.
 - Nach dem Fortsetzen eines Chats enthält kein Verlaufseintrag in einer

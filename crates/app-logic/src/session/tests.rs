@@ -104,6 +104,7 @@ pub(super) fn dummy_session(server_id: ServerId) -> Session {
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
             announced_notes: Default::default(),
+            note_snapshot_open: Default::default(),
             outdated_note_prefix: Default::default(),
             commands_since_note_update: Default::default(),
             request_paced_at: AsyncMutex::new(None),

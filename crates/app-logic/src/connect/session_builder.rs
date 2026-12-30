@@ -618,6 +618,7 @@ pub async fn build_session(
             summary: tokio::sync::Mutex::new(initial_summary),
             context_usage: Default::default(),
             announced_notes: tokio::sync::Mutex::new(announced_notes),
+            note_snapshot_open: true.into(),
             outdated_note_prefix: outdated_note_prefix.into(),
             commands_since_note_update: Default::default(),
             request_paced_at: tokio::sync::Mutex::new(None),

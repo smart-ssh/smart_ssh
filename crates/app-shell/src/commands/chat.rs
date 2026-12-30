@@ -235,8 +235,8 @@ async fn push_accepted_message(
     }
 }
 
-/// Issue #2047 (Spec 0064, Part 8): announces changed notes as a history
-/// entry and swaps the freshly built note sections for the session's snapshot.
+/// Issue #2047 (Spec 0064, Part 8): brings the model up to the current notes
+/// (see `announce_note_changes`) and swaps the freshly built note sections for the session's snapshot.
 /// `current_notes` reads the stored notes when the announcement compares them,
 /// `placement` says where the entry goes.
 async fn freeze_note_snapshot(
@@ -444,7 +444,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
         }
 
         // Issue #2047 (Spec 0064, Part 8): the notes in the system text stay
-        // the snapshot of the session start (or of the last compaction), so
+        // the snapshot of the first request (or of the last compaction), so
         // the cached history behind them stays valid. A note that changed
         // since is announced as one history entry before this message.
         let current_notes = async {

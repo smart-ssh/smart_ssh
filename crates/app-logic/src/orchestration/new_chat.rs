@@ -149,20 +149,16 @@ pub async fn start_new_chat(
         None
     };
 
-    // Issue #2047: the history entries that announced note changes are gone
-    // with the old chat, so the model knows the snapshot in the system text
-    // only; the next message announces what changed since. Record and history
-    // change in one step under the record's lock, so no note entry can be
+    // Issue #2047: no request of the new chat has carried the system text yet,
+    // so its first message takes the current notes into the snapshot. The
+    // record's lock is held across the history change, so no note entry can be
     // recorded in between (see `announce_note_changes`).
     {
-        let mut announced = session.ai.announced_notes.lock().await;
-        *announced = session
+        let _record = session.ai.announced_notes.lock().await;
+        session
             .ai
-            .system_context_parts
-            .lock()
-            .await
-            .note_sections
-            .clone();
+            .note_snapshot_open
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         let mut chat_session_id = session.persistence.chat_session_id.lock().await;
         let mut context = session.ai.context.lock().await;
         let mut summary = session.ai.summary.lock().await;
@@ -274,16 +270,15 @@ mod tests {
         new_chat.await.unwrap();
     }
 
-    /// Issue #2047: the note-change entries leave with the old chat, so the
-    /// record of what the model was told goes back to the snapshot in the
-    /// system text; the next message announces the difference again.
+    /// Issue #2047: the new chat has sent nothing yet, so its first message
+    /// takes the current notes into the system text without an entry.
     #[tokio::test]
-    async fn test_new_chat_resets_the_announced_notes_to_the_system_text_snapshot() {
+    async fn test_new_chat_reopens_the_note_snapshot() {
         let (session, _store, _old_id, _tmp) = persisted_session().await;
         let snapshot = vec![server_note_section(session.server_id, "web-1", "ALT")];
         let newer = vec![server_note_section(session.server_id, "web-1", "NEU")];
         session.ai.system_context_parts.lock().await.note_sections = snapshot.clone();
-        *session.ai.announced_notes.lock().await = newer.clone();
+        *session.ai.announced_notes.lock().await = snapshot;
         // As after a resume: nothing of the new chat is outdated.
         session.ai.outdated_note_prefix.store(9, Ordering::SeqCst);
 
@@ -291,16 +286,20 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(*session.ai.announced_notes.lock().await, snapshot);
         assert_eq!(session.ai.outdated_note_prefix.load(Ordering::SeqCst), 0);
         assert!(
-            crate::orchestration::announce_note_changes(
+            !crate::orchestration::announce_note_changes(
                 &session,
-                std::future::ready(newer.to_vec()),
+                std::future::ready(newer.clone()),
                 crate::orchestration::HistoryPlacement::Append { persist: true }
             )
             .await
         );
+        assert_eq!(
+            session.ai.system_context_parts.lock().await.note_sections,
+            newer
+        );
+        assert_eq!(*session.ai.announced_notes.lock().await, newer);
     }
 
     /// Issue #1507: after "new chat" the events carry no chat id until the

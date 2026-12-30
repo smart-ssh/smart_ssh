@@ -68,10 +68,14 @@ pub(super) fn merge_target_section(
     merged
 }
 
-/// Issue #2047: compares the current effective notes with what the model has
-/// been told and, if they differ, adds one history entry with the new text
-/// (redacted first, then fenced, like the system prompt notes). Returns
-/// whether an entry was added. The system text is not touched.
+/// Issue #2047: brings the model up to the current effective notes. Once a
+/// request has carried the system text, a difference to what the model has
+/// been told adds one history entry with the new text (redacted first, then
+/// fenced) and leaves the system text alone. Until then
+/// (`note_snapshot_open`) there is no cached prefix to keep and no older text
+/// the model has seen: the notes replace the snapshot in
+/// `system_context_parts`, which the caller assembles into the system text,
+/// and no entry is added. Returns whether an entry was added.
 ///
 /// `current` reads the stored notes. It is awaited under the lock of
 /// `announced_notes`, which every change of what the model was told holds
@@ -92,18 +96,27 @@ pub async fn announce_note_changes(
 ) -> bool {
     let mut announced = session.ai.announced_notes.lock().await;
     let current = current.await;
-    if *announced == current {
+    let open = session
+        .ai
+        .note_snapshot_open
+        .load(std::sync::atomic::Ordering::SeqCst);
+    if !open && *announced == current {
         return false;
     }
-    let language = session.ai.system_context_parts.lock().await.language;
-    let fenced =
-        crate::server_redaction::redact_and_fence_note_sections(&current, &session.redactor);
     if !current.is_empty() {
         session
             .safety
             .untrusted_content_ingested
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
+    if open {
+        session.ai.system_context_parts.lock().await.note_sections = current.clone();
+        *announced = current;
+        return false;
+    }
+    let language = session.ai.system_context_parts.lock().await.language;
+    let fenced =
+        crate::server_redaction::redact_and_fence_note_sections(&current, &session.redactor);
     let entry = ChatMessage {
         role: Role::ActionResult,
         content: MessageContent::Text(note_change_text(&fenced, language)),

@@ -38,8 +38,8 @@ pub struct AiConfig {
     /// `context.system_context` zusammen neu zusammengesetzt: bei jeder
     /// Nachricht (`app_shell::commands::chat`, dort wird auch
     /// `untrusted_content_ingested` gesetzt). Issue #2047: Die Notiz-Abschnitte
-    /// darin bleiben der Snapshot vom Sitzungsbeginn bzw. der letzten
-    /// Kompaktierung (beim Schließen eines Tabs lädt die Notiz-Vorschlags-
+    /// darin bleiben der Snapshot der ersten Anfrage (s. `note_snapshot_open`)
+    /// bzw. der letzten Kompaktierung (beim Schließen eines Tabs lädt die Notiz-Vorschlags-
     /// Anfrage sie neu); Änderungen laufen über `announced_notes` und den
     /// Verlauf.
     pub system_context_parts: AsyncMutex<crate::compaction::SystemContextParts>,
@@ -49,10 +49,15 @@ pub struct AiConfig {
     /// inside the system text and stays frozen during a session so the cached
     /// history behind it stays valid; this field is what the current notes
     /// are compared with at send time. Compaction, connect and the note reload
-    /// on disconnect set both equal; "new chat" sets this field back to the
-    /// snapshot. The lock is held across each change together with its history
+    /// on disconnect set both equal, as does every send while
+    /// `note_snapshot_open`. The lock is held across each change together with its history
     /// change (`orchestration::announce_note_changes`).
     pub announced_notes: AsyncMutex<Vec<ssh_manager_core::profiles::NoteSection>>,
+    /// Issue #2047: `true` as long as no chat request has carried the system
+    /// text, so a send takes the current notes into the snapshot instead of
+    /// announcing a change. Set on connect and by "new chat", cleared when a
+    /// chat request goes to the provider.
+    pub note_snapshot_open: std::sync::atomic::AtomicBool,
     /// Issue #2047: the first this many history entries are older than the
     /// notes in the system text, so their note entries go to the provider
     /// without note text ([`crate::compaction::compact_for_send`]). The

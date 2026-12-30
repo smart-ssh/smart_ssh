@@ -465,6 +465,11 @@ async fn test_new_session_snapshots_the_current_notes_and_records_them_as_announ
         *session.ai.announced_notes.lock().await,
         parts.note_sections
     );
+    // No request yet: the first message still takes over newer notes.
+    assert!(session
+        .ai
+        .note_snapshot_open
+        .load(std::sync::atomic::Ordering::SeqCst));
     assert!(
         !crate::orchestration::announce_note_changes(
             &session,
@@ -519,6 +524,11 @@ async fn test_resume_after_a_send_and_a_retry_leaves_no_outdated_note_in_the_con
         content: MessageContent::Text(text.to_string()),
     };
 
+    // As after the session's first request: later changes go into the history.
+    session
+        .ai
+        .note_snapshot_open
+        .store(false, std::sync::atomic::Ordering::SeqCst);
     let send = HistoryPlacement::Append { persist: true };
     assert!(
         announce_note_changes(
@@ -573,8 +583,12 @@ async fn test_resume_after_a_send_and_a_retry_leaves_no_outdated_note_in_the_con
     assert!(!sent.contains("NOTE-TWO"), "{sent}");
     assert!(!sent.contains("NOTE-OLD-UPDATE"), "{sent}");
     assert!(sent.contains("<note_change>") && sent.contains("<note_update_result>"));
-    // A retry right after the resume inserts in front of the stored user
-    // text; that new entry keeps its text.
+    // A retry after the resumed session's first request inserts in front of
+    // the stored user text; that new entry keeps its text.
+    resumed
+        .ai
+        .note_snapshot_open
+        .store(false, std::sync::atomic::Ordering::SeqCst);
     resumed
         .ai
         .context
