@@ -461,8 +461,7 @@ impl SqliteBackupStore {
         if !precondition(&current) {
             return Err(BackupStoreError::Changed);
         }
-        // A file with a settings section replaces the list anyway (and may
-        // repair an unreadable one); without it the local list stays.
+        // A settings section replaces the list (and may repair an unreadable one).
         if plan.data.security_settings.is_none()
             && !(current.servers.is_empty() && plan.data.servers.is_empty())
         {
