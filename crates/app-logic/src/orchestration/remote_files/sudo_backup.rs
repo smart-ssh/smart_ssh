@@ -856,7 +856,13 @@ mod tests {
         );
         assert_eq!(scratch.copy(&scratch.str("src"), 4), Some(7));
         let log = std::fs::read_to_string(scratch.path("chown.log")).unwrap();
-        assert!(log.starts_with("1234:5678\n"), "{log}");
+        // Without `/proc` (macOS) the name is changed, with `-h` first.
+        let expected = if std::path::Path::new("/proc/self/fd").is_dir() {
+            "1234:5678\n"
+        } else {
+            "-h\n1234:5678\ncopy\n"
+        };
+        assert!(log.starts_with(expected), "{log}");
     }
 
     /// Issue #2029: a `find` that fails does not count as an empty directory.
