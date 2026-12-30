@@ -288,7 +288,8 @@ The redactor recognises a **finite list of known secret formats**:
   characters, but not across escape sequences, in time linear in the length of
   the text, and masked in union with the pattern matches. A secret with format
   characters that keeps fewer than four visible bytes, is mostly invisible, or
-  starts or ends with one is matched byte for byte only. The stored sudo password is one of the redactor's patterns. The
+  starts or ends with one is matched byte for byte only in command output, chat
+  text and the live view (provider display texts differ, see below). The stored sudo password is one of the redactor's patterns. The
   live view holds lines back while a session secret match reaches past them
   ([Spec 0068](docs/specs/0068-security-hardening-prelaunch.md));
 - password hashes (crypt/shadow formats, Argon2, phpass);
@@ -849,8 +850,8 @@ two passes, so such a sequence inside a secret does not hide it, unless several 
 it need different readings. These further
 views only add masking. If the text holds Unicode format characters, each view
 is also read without them, so a secret that one splits is found; a known secret
-that holds some itself is then searched without them too, if at least four
-bytes and half of it remain. A secret split by something that is not recognised as an
+that holds some itself is then searched without them too, wherever they sit in
+it, if at least four bytes and half of it remain. A secret split by something that is not recognised as an
 escape sequence, or by a sequence whose printable rest no view removes, can stay
 visible. Lengths are capped last, so the text
 is redacted before it is shown or stored, and it is only rendered as plain text.

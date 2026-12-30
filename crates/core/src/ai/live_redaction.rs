@@ -458,14 +458,16 @@ mod tests {
         }
     }
 
-    /// The header forms and colours of the redactor's header rule are decided
-    /// on the decoded line, so a long body is never shown for any of them.
+    /// The header forms, colours and format characters of the redactor's header
+    /// rule are decided on the decoded line, so a long body is never shown for any of them.
     #[test]
     fn test_block_scalar_header_forms_and_colours_are_never_shown_live() {
         for header in [
             "  password: |2",
             "  password: >+ # note",
             "  db_password_file: |",
+            // Issue #1956: a format character in the header line.
+            "  password: |\u{200B}",
             "  \x1b[1mpassword\x1b[0m: |",
             "\x1b[32m  password:\x1b[m |-\x1b[K",
             "  SECRET_KEY: >-",
