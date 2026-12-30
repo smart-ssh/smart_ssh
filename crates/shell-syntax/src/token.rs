@@ -263,6 +263,12 @@ pub struct HereDocBody {
 /// Why the tokenizer produced an [`TokenKind::Error`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LexError {
+    /// The dialects read the text here differently: the parser reads the
+    /// enclosing list element once per reading. It never stays in a tree.
+    DialectSplit,
+    /// The dialects being followed refuse the operator. The input after it
+    /// is read on.
+    DialectSyntax,
     UnterminatedSingleQuote,
     UnterminatedDoubleQuote,
     UnterminatedAnsiC,

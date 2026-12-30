@@ -595,12 +595,6 @@ fn bang_after_a_pipe_is_ambiguous() {
 }
 
 #[test]
-fn both_outputs_redirection_is_refused_by_the_parser() {
-    // dash reads `&` and `> f`: the word before the redirection is a command.
-    assert!(format!("{:?}", tree("a &> f")).contains("Unreadable(AmbiguousConstruct)"));
-}
-
-#[test]
 fn a_subscripted_descriptor_name_is_refused_by_the_parser() {
     assert!(format!("{:?}", tree("cmd {a[$(id)]}>f")).contains("Unreadable(AmbiguousConstruct)"));
 }

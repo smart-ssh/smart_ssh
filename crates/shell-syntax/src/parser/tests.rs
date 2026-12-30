@@ -4,8 +4,14 @@ use super::*;
 use crate::ast::*;
 use crate::token::{PartKind, RedirectFd};
 
+/// The bash reading, which these tests describe; `tests_dialects` covers the
+/// places where the dialects differ.
 pub(super) fn tree(input: &str) -> Program {
-    parse(input, &ParseOptions::default())
+    let options = ParseOptions {
+        dialects: crate::DialectSet::BASH5,
+        ..ParseOptions::default()
+    };
+    parse(input, &options)
 }
 
 fn text(input: &str, span: Span) -> &str {
@@ -53,6 +59,12 @@ fn command_nodes(input: &str, command: &Command, out: &mut Vec<String>) {
             command_nodes(input, &coproc.command, out);
         }
         Command::Compound(compound) => compound_nodes(input, compound, out),
+        Command::Alt(alt) => {
+            out.push(label("alt", alt.span));
+            for (_, branch) in &alt.branches {
+                program_nodes(input, branch, out);
+            }
+        }
     }
 }
 

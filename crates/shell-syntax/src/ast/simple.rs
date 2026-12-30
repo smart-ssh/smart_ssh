@@ -4,6 +4,7 @@ use super::{
     AssignValue, Command, Compound, CompoundKind, List, Pipeline, Program, Redirect,
     RedirectTarget, SimpleCommand,
 };
+use crate::dialect::DialectSet;
 use crate::token::{PartKind, Word, WordPart};
 
 /// The kind of a node that encloses a simple command.
@@ -39,6 +40,8 @@ pub enum NodeKind {
 pub struct SimpleCommandRef<'a> {
     pub command: &'a SimpleCommand,
     pub path: Vec<NodeKind>,
+    /// The dialects that run it.
+    pub dialects: DialectSet,
 }
 
 /// The iterator of [`Program::simple_commands`].
@@ -52,6 +55,7 @@ impl<'a> SimpleCommands<'a> {
         let mut collector = Collector {
             found: Vec::new(),
             path: Vec::new(),
+            dialects: program.dialects,
         };
         collector.program(program);
         Self {
@@ -71,6 +75,7 @@ impl<'a> Iterator for SimpleCommands<'a> {
 struct Collector<'a> {
     found: Vec<SimpleCommandRef<'a>>,
     path: Vec<NodeKind>,
+    dialects: DialectSet,
 }
 
 impl<'a> Collector<'a> {
@@ -115,6 +120,14 @@ impl<'a> Collector<'a> {
                 this.command(&coproc.command);
             }),
             Command::Opaque(_) => {}
+            Command::Alt(alt) => {
+                let outer = self.dialects;
+                for (dialects, branch) in &alt.branches {
+                    self.dialects = outer.intersection(*dialects);
+                    self.program(branch);
+                }
+                self.dialects = outer;
+            }
         }
     }
 
@@ -122,6 +135,7 @@ impl<'a> Collector<'a> {
         self.found.push(SimpleCommandRef {
             command: simple,
             path: self.path.clone(),
+            dialects: self.dialects,
         });
         for assignment in &simple.assignments {
             if let Some(index) = &assignment.index {

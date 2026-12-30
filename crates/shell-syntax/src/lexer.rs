@@ -25,8 +25,10 @@
 //! classes of the tokenizer alone. The parser lifts those for `f()`,
 //! `name=(…)` and `case (a)` and the compound commands in nested lists
 //! (ADR 0184); function substitutions `${ …; }` and `$[…]` are read as
-//! trees, too. `&>`, a `(` glued to word text or outside a command position,
-//! and a `#` glued to a redirection operator stay refused as whole classes.
+//! trees, too. A `(` glued to word text or outside a command position, and a
+//! `#` glued to a redirection operator stay refused as whole classes. `&>` is
+//! refused by the tokenizer alone; for the parser it is read per dialect
+//! ([`crate::dialect`]).
 //!
 //! Nested substitutions are tokenized in the same pass: a word part holds the
 //! tokens inside `$(…)`, `<(…)` and `` `…` `` (a `Program` in parser mode); a
@@ -38,6 +40,7 @@
 //! the list is not complete (see `dialect.rs`).
 
 mod chars;
+mod dialects;
 mod expansion;
 mod heredoc;
 mod list;
@@ -52,11 +55,16 @@ mod tests_properties;
 
 pub(crate) use chars::{has_foreign_name_byte, is_name_byte};
 
-use crate::dialect::DialectSet;
+use std::collections::HashMap;
+
+use crate::dialect::{DialectSet, Divergence, Reading};
 use crate::span::Span;
 use crate::token::{
     Flag, LexError, Operator, Redirect, RedirectFd, RedirectOp, Token, TokenKind, Word,
 };
+
+use dialects::Memo;
+pub(crate) use dialects::{Checkpoint, Resume};
 
 type Res<T> = Result<T, LexError>;
 
@@ -195,7 +203,7 @@ pub struct Lexer<'a> {
     /// Exclusive end of what the cursor reads (the input, or a range read a
     /// second time).
     limit: usize,
-    #[allow(dead_code)] // read again once the dialect-specific readings (#1988) land
+    /// The dialects being followed.
     dialects: DialectSet,
     depth: u32,
     heredoc_depth: u32,
@@ -232,6 +240,11 @@ pub struct Lexer<'a> {
     /// Subshells the parser is inside of (in parser mode this stands in for
     /// `paren_seen`).
     subshells: usize,
+    /// Set when the dialects being followed disagree: the sets to read the
+    /// current list element with, one by one.
+    split: Option<Vec<DialectSet>>,
+    /// Nested lists read so far, by the offset they start at.
+    memo: HashMap<usize, Memo>,
 }
 
 /// The facts about the enclosing text that a nested list or expansion needs.
@@ -279,6 +292,8 @@ impl<'a> Lexer<'a> {
             nest: Nesting::default(),
             in_double_quotes: false,
             subshells: 0,
+            split: None,
+            memo: HashMap::new(),
         }
     }
 
@@ -443,7 +458,10 @@ impl<'a> Lexer<'a> {
         match self.token(mode) {
             Ok(token) => token,
             Err(reason) => {
-                self.abandon();
+                // The parser reads on after these.
+                if !matches!(reason, LexError::DialectSplit | LexError::DialectSyntax) {
+                    self.abandon();
+                }
                 Token {
                     kind: TokenKind::Error(reason),
                     span: Span::new(start, self.pos),
@@ -610,15 +628,7 @@ impl<'a> Lexer<'a> {
                     }
                     TokenKind::Comment
                 }
-                b'&' if self.peek_at(1) == Some(b'>') => {
-                    // DIALECT: `&>` and `&>>` redirect both outputs in bash,
-                    // zsh, ksh93 and mksh; POSIX shells (dash, posh, ash,
-                    // bash 3.2 in POSIX mode) read `&` and then `> file`, so
-                    // the next word is a command there and an argument here.
-                    // The parser refuses it, too, until #1988 reads it per
-                    // dialect.
-                    return Err(LexError::AmbiguousConstruct);
-                }
+                b'&' if self.peek_at(1) == Some(b'>') => self.amp_great()?,
                 b'(' if !self.position.command_start => {
                     // A `(` where no command starts (an argument, after a
                     // name, in a `case` head or pattern): a glob word, a
@@ -835,7 +845,47 @@ impl<'a> Lexer<'a> {
         Ok(op)
     }
 
-    /// The redirection operator at the cursor (`<` and `>` forms; `&>` is refused).
+    /// `&>` or `&>>` at the cursor. The tokenizer alone refuses it: only the
+    /// parser can read it both ways.
+    fn amp_great(&mut self) -> Res<TokenKind> {
+        if self.parse.is_none() {
+            return Err(LexError::AmbiguousConstruct);
+        }
+        self.refuse_continuation_before(|b| b == b'>')?;
+        let mut at = 2;
+        let append = self.peek_at(at) == Some(b'>');
+        at += usize::from(append);
+        // `&>&`, `&>|`, `&>(`: no dialect table for what follows.
+        if matches!(
+            self.peek_at(at),
+            Some(b'&' | b'|' | b'(' | b'>' | b'<' | b'\\')
+        ) {
+            return Err(LexError::AmbiguousConstruct);
+        }
+        let (point, op) = if append {
+            (Divergence::AmpDoubleGreat, RedirectOp::AppendErr)
+        } else {
+            (Divergence::AmpGreat, RedirectOp::OutErr)
+        };
+        match self.reading(point)? {
+            Reading::Extension => {
+                self.bump_n(at);
+                self.redirect_end = Some(self.pos);
+                Ok(TokenKind::Redirect(Redirect { op, fd: None }))
+            }
+            Reading::Background => {
+                self.bump();
+                Ok(TokenKind::Operator(Operator::Amp))
+            }
+            Reading::Coprocess | Reading::SyntaxError => {
+                self.bump_n(at);
+                Err(LexError::DialectSyntax)
+            }
+        }
+    }
+
+    /// The redirection operator at the cursor (`<` and `>` forms; see
+    /// [`Lexer::amp_great`] for `&>`).
     fn redirect(&mut self, fd: Option<RedirectFd>) -> Res<Redirect> {
         let first = self.bump().unwrap_or(b'<');
         self.refuse_continuation_before(|b| matches!(b, b'<' | b'>' | b'&' | b'|' | b'-' | b'('))?;

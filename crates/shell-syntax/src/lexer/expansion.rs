@@ -127,7 +127,7 @@ impl Lexer<'_> {
         self.bump_n(2);
         self.refuse_continuation_before(|b| b == b'(')?;
         if self.parse.is_some() {
-            let program = self.nested(|lexer| lexer.list_tree(Closer::Paren))?;
+            let program = self.nested(|lexer| lexer.memoized(|l| l.list_tree(Closer::Paren)))?;
             let kind = PartKind::CommandSubstitutionTree(Box::new(program));
             return Ok(part(kind, start, self.pos));
         }
@@ -141,7 +141,7 @@ impl Lexer<'_> {
         let input = self.bump() == Some(b'<');
         self.bump();
         if self.parse.is_some() {
-            let program = self.nested(|lexer| lexer.list_tree(Closer::Paren))?;
+            let program = self.nested(|lexer| lexer.memoized(|l| l.list_tree(Closer::Paren)))?;
             let kind = PartKind::ProcessSubstitutionTree {
                 input,
                 program: Box::new(program),
@@ -184,8 +184,9 @@ impl Lexer<'_> {
         }
         let after = self.pos;
         if self.parse.is_some() {
-            let program =
-                self.nested(|lexer| lexer.backticks_tree(inner_start, after - 1, has_escape))?;
+            let program = self.nested(|lexer| {
+                lexer.memoized(|l| l.backticks_tree(inner_start, after - 1, has_escape))
+            })?;
             let kind = PartKind::BackticksTree(Box::new(program));
             return Ok(part(kind, start, self.pos));
         }

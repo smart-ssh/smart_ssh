@@ -14,6 +14,7 @@ pub(crate) mod walk;
 
 pub use simple::{NodeKind, SimpleCommandRef, SimpleCommands};
 
+use crate::dialect::DialectSet;
 use crate::span::Span;
 use crate::token::{LexError, RedirectFd, RedirectOp, Word, WordPart};
 
@@ -22,6 +23,8 @@ use crate::token::{LexError, RedirectFd, RedirectOp, Word, WordPart};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
     pub span: Span,
+    /// The dialects this list was read as.
+    pub dialects: DialectSet,
     pub lists: Vec<List>,
 }
 
@@ -129,6 +132,17 @@ pub enum Command {
     FunctionDef(FunctionDef),
     Coproc(Coproc),
     Opaque(Opaque),
+    Alt(Alt),
+}
+
+/// A stretch of a list that the dialects read differently. It stands as the
+/// only command of a list without a terminator; each branch holds the lists
+/// (with their terminators) as its dialects read them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alt {
+    pub span: Span,
+    /// The sets of the branches partition the set of the enclosing program.
+    pub branches: Vec<(DialectSet, Program)>,
 }
 
 impl Command {
@@ -139,6 +153,7 @@ impl Command {
             Command::FunctionDef(node) => node.span,
             Command::Coproc(node) => node.span,
             Command::Opaque(node) => node.span,
+            Command::Alt(node) => node.span,
         }
     }
 }

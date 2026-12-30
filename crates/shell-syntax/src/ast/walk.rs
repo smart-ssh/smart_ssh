@@ -6,14 +6,36 @@ use super::{
     AssignValue, Assignment, CaseClause, Command, Compound, CompoundKind, Coproc, FunctionDef,
     HereDoc, List, Pipeline, Program, Redirect, RedirectTarget, SimpleCommand,
 };
+use crate::dialect::DialectSet;
 use crate::span::Span;
 use crate::token::{HereDocBody, PartKind, RedirectFd, Word, WordPart};
+
+/// Removes the branches outside `keep`; an [`Alt`](super::Alt) with one branch
+/// left becomes its lists.
+fn splice(lists: &mut Vec<List>, keep: DialectSet) {
+    let old = std::mem::take(lists);
+    for mut list in old {
+        if let [Command::Alt(alt)] = list.first.commands.as_mut_slice() {
+            alt.branches
+                .retain(|(set, _)| !set.intersection(keep).is_empty());
+            if let [(_, only)] = alt.branches.as_mut_slice() {
+                let mut inner = std::mem::take(&mut only.lists);
+                splice(&mut inner, keep);
+                lists.append(&mut inner);
+                continue;
+            }
+        }
+        lists.push(list);
+    }
+}
 
 struct Walker<'a> {
     span: &'a mut dyn FnMut(&mut Span),
     redirect: &'a mut dyn FnMut(&mut Redirect),
     /// Also visit the words (their substitutions hold trees of their own).
     into_words: bool,
+    /// Drop the branches and dialects outside this set.
+    keep: Option<DialectSet>,
 }
 
 /// Applies `map` to every span of the tree, the substitutions in words
@@ -25,6 +47,27 @@ pub(crate) fn map_spans(program: &mut Program, map: &mut dyn FnMut(Span) -> Span
         span: &mut span,
         redirect: &mut redirect,
         into_words: true,
+        keep: None,
+    }
+    .program(program);
+}
+
+/// A copy of `program` as the dialects in `keep` (a subset of the ones it was
+/// read as) read it.
+pub(crate) fn restrict(program: &Program, keep: DialectSet) -> Program {
+    let mut copy = program.clone();
+    restrict_in_place(&mut copy, keep);
+    copy
+}
+
+fn restrict_in_place(program: &mut Program, keep: DialectSet) {
+    let mut span = |_: &mut Span| {};
+    let mut redirect = |_: &mut Redirect| {};
+    Walker {
+        span: &mut span,
+        redirect: &mut redirect,
+        into_words: true,
+        keep: Some(keep),
     }
     .program(program);
 }
@@ -44,6 +87,7 @@ pub(crate) fn attach_here_documents(program: &mut Program, bodies: &[(HereDocBod
         span: &mut span,
         redirect: &mut redirect,
         into_words: false,
+        keep: None,
     }
     .program(program);
 }
@@ -58,6 +102,10 @@ fn fill(doc: &mut HereDoc, body: &HereDocBody) {
 impl Walker<'_> {
     fn program(&mut self, program: &mut Program) {
         (self.span)(&mut program.span);
+        if let Some(keep) = self.keep {
+            program.dialects = program.dialects.intersection(keep);
+            splice(&mut program.lists, keep);
+        }
         for list in &mut program.lists {
             self.list(list);
         }
@@ -95,6 +143,15 @@ impl Walker<'_> {
             Command::FunctionDef(def) => self.function(def),
             Command::Coproc(coproc) => self.coproc(coproc),
             Command::Opaque(opaque) => (self.span)(&mut opaque.span),
+            // The branches have their here-document bodies already: each was
+            // read with its own.
+            Command::Alt(alt) if self.into_words => {
+                (self.span)(&mut alt.span);
+                for (_, branch) in &mut alt.branches {
+                    self.program(branch);
+                }
+            }
+            Command::Alt(_) => {}
         }
     }
 

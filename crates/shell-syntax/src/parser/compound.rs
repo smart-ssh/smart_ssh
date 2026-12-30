@@ -7,6 +7,7 @@ use super::{Class, Parse, Parser};
 use crate::ast::{
     CaseClause, CaseTerminator, CaseTerminatorKind, Compound, CompoundKind, IfBranch, Program,
 };
+use crate::dialect::Divergence;
 use crate::lexer::Mode;
 use crate::span::Span;
 use crate::token::{hides_arithmetic_code, Operator, PartKind, Token, TokenKind, Word};
@@ -306,8 +307,14 @@ impl Parser<'_, '_> {
             let body = self.program_of(lists);
             let kind = match self.look(true) {
                 Class::Op(Operator::DoubleSemi) => Some(CaseTerminatorKind::Break),
-                Class::Op(Operator::SemiAmp) => Some(CaseTerminatorKind::FallThrough),
-                Class::Op(Operator::DoubleSemiAmp) => Some(CaseTerminatorKind::Continue),
+                Class::Op(Operator::SemiAmp) => {
+                    self.case_extension(Divergence::SemiAmp)?;
+                    Some(CaseTerminatorKind::FallThrough)
+                }
+                Class::Op(Operator::DoubleSemiAmp) => {
+                    self.case_extension(Divergence::DoubleSemiAmp)?;
+                    Some(CaseTerminatorKind::Continue)
+                }
                 Class::Word(Some("esac")) => None,
                 _ => return Err(self.fail()),
             };

@@ -95,6 +95,11 @@ impl Check<'_> {
                 self.command(span, &coproc.command);
             }
             Command::Opaque(_) => {}
+            Command::Alt(alt) => {
+                for (_, branch) in &alt.branches {
+                    self.program(span, branch);
+                }
+            }
         }
     }
 

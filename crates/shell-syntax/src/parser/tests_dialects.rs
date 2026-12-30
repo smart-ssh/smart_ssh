@@ -1,0 +1,237 @@
+//! Where the dialects read the same text differently: one row per divergence
+//! point and the bounds on the work.
+//!
+//! The readings were checked by hand with bash 5.2.21, dash 0.5.12, posh
+//! 0.14.1, ksh93u+m 1.0.8, mksh R59 and BusyBox ash; bash 3.2 from the
+//! manual's history.
+
+use super::tests::at;
+use super::*;
+use crate::ast::{Command, Program};
+use crate::DialectSet;
+
+const ALL: DialectSet = DialectSet::ALL_POSIX_LIKE;
+
+fn parse_in(input: &str, dialects: DialectSet) -> Program {
+    let options = ParseOptions {
+        dialects,
+        ..ParseOptions::default()
+    };
+    parse(input, &options)
+}
+
+fn alternatives(program: &Program) -> Vec<DialectSet> {
+    program
+        .lists
+        .iter()
+        .filter_map(|list| match list.first.commands.first() {
+            Some(Command::Alt(alt)) => Some(alt),
+            _ => None,
+        })
+        .flat_map(|alt| alt.branches.iter().map(|(set, _)| *set))
+        .collect()
+}
+
+/// The text of every simple command `dialect` runs.
+fn run_by<'a>(input: &'a str, program: &Program, dialect: DialectSet) -> Vec<&'a str> {
+    program
+        .simple_commands()
+        .filter(|c| dialect.is_subset_of(c.dialects))
+        .map(|c| at(input, c.command.span))
+        .collect()
+}
+
+fn set(dialects: &[DialectSet]) -> DialectSet {
+    dialects
+        .iter()
+        .fold(DialectSet::EMPTY, |all, d| all.union(*d))
+}
+
+/// An input and, per group of dialects, the commands it runs.
+type Row = (&'static str, Vec<(DialectSet, Vec<&'static str>)>);
+
+fn rows() -> Vec<Row> {
+    use DialectSet as D;
+    let bash = D::BASH;
+    let new_bash = set(&[D::BASH5, D::BASH53]);
+    let ksh = set(&[D::KSH93, D::MKSH]);
+    vec![
+        // Bash-only redirection operator followed by more words.
+        (
+            "a &>f b; c",
+            vec![
+                (set(&[bash, D::ASH, ksh]), vec!["a &>f b", "c"]),
+                (D::POSIX, vec!["a", ">f b", "c"]),
+            ],
+        ),
+        // Its appending form.
+        (
+            "a &>>f b; c",
+            vec![
+                (set(&[new_bash, D::MKSH]), vec!["a &>>f b", "c"]),
+                (D::POSIX, vec!["a", ">>f b", "c"]),
+                // The refused list is one opaque node.
+                (set(&[D::BASH32, D::ASH, D::KSH93]), vec!["f b", "c"]),
+            ],
+        ),
+        // Pipe of both outputs, coprocess in the Korn shells.
+        (
+            "a |& b; c",
+            vec![
+                (new_bash, vec!["a", "b", "c"]),
+                (ksh, vec!["a", "b", "c"]),
+                (set(&[D::BASH32, D::POSIX, D::ASH]), vec!["b", "c"]),
+            ],
+        ),
+    ]
+}
+
+#[test]
+fn every_divergence_point_has_a_branch_per_reading() {
+    for (input, expected) in rows() {
+        let program = parse_in(input, ALL);
+        let groups: Vec<DialectSet> = expected.iter().map(|(set, _)| *set).collect();
+        assert_eq!(alternatives(&program), groups, "{input:?}");
+        for (dialects, commands) in &expected {
+            assert_eq!(&run_by(input, &program, *dialects), commands, "{input:?}");
+        }
+        // What follows the point is read once.
+        assert_eq!(program.lists.len(), 2, "{input:?}");
+    }
+}
+
+#[test]
+fn case_terminators_of_the_extensions_split_the_case_command() {
+    for (input, known) in [
+        (
+            "case a in a) b ;& c) d;; esac",
+            set(&[
+                DialectSet::BASH5,
+                DialectSet::BASH53,
+                DialectSet::KSH93,
+                DialectSet::MKSH,
+            ]),
+        ),
+        (
+            "case a in a) b ;;& c) d;; esac",
+            set(&[DialectSet::BASH5, DialectSet::BASH53, DialectSet::MKSH]),
+        ),
+    ] {
+        let program = parse_in(input, ALL);
+        let groups = alternatives(&program);
+        assert_eq!(groups.first(), Some(&known), "{input:?}");
+        assert_eq!(set(&groups), ALL, "{input:?}");
+        assert_eq!(run_by(input, &program, known), ["b", "d"], "{input:?}");
+        assert!(format!("{program:?}").contains("Opaque("), "{input:?}");
+    }
+}
+
+#[test]
+fn a_divergence_inside_a_substitution_stays_inside_it() {
+    let input = "x $(a &>f b) y; c";
+    let program = parse_in(input, ALL);
+    assert_eq!(alternatives(&program), [], "no split outside");
+    assert_eq!(
+        run_by(input, &program, DialectSet::POSIX),
+        ["x $(a &>f b) y", "a", ">f b", "c"]
+    );
+}
+
+#[test]
+fn a_divergence_after_a_here_document_keeps_its_body() {
+    let input = "cat <<E; a &>f b\n$(x)\nE\nc";
+    let program = parse_in(input, ALL);
+    assert_eq!(
+        run_by(input, &program, DialectSet::BASH5),
+        ["cat <<E", "x", "a &>f b", "c"]
+    );
+    assert_eq!(
+        run_by(input, &program, DialectSet::POSIX),
+        ["cat <<E", "x", "a", ">f b", "c"]
+    );
+}
+
+#[test]
+fn no_divergence_means_no_alternative_and_the_same_tree() {
+    let input = "a | b && c; (d >f) || e $(g); case h in i) j;; esac";
+    let all = parse_in(input, ALL);
+    let one = parse_in(input, DialectSet::BASH5);
+    assert_eq!(all.lists.len(), one.lists.len());
+    assert!(!format!("{all:?}").contains("Alt("));
+}
+
+#[test]
+fn one_dialect_never_splits() {
+    for (input, _) in rows() {
+        for dialect in crate::Dialect::ALL {
+            let program = parse_in(input, DialectSet::only(dialect));
+            assert!(
+                !format!("{program:?}").contains("Alt("),
+                "{input:?} {dialect:?}"
+            );
+        }
+    }
+}
+
+/// `work ≤ c · 3 · len`; `c` as in `tests_properties`.
+fn assert_linear(input: &str) {
+    let (program, work) = parse_with_work(input, &ParseOptions::default());
+    assert!(
+        work <= 4 * 3 * input.len(),
+        "work {work} for {} bytes",
+        input.len()
+    );
+    let mut readings = vec![0u8; input.len()];
+    for command in program.simple_commands() {
+        let span = command.command.span;
+        // Only the innermost commands: an outer one covers its substitutions.
+        if !at(input, span).contains("$(") {
+            readings[span.start..span.end]
+                .iter_mut()
+                .for_each(|n| *n += 1);
+        }
+    }
+    assert!(readings.iter().all(|n| *n <= 3));
+}
+
+#[test]
+fn many_divergences_in_sequence_are_linear() {
+    assert_linear(&"a &>f b; ".repeat(1000));
+    assert_linear(&"a |& b; ".repeat(1000));
+    assert_linear(&"a &>f ".repeat(1000));
+}
+
+#[test]
+fn divergences_nested_in_substitutions_are_linear() {
+    // The divergence before and after the nested substitution: the second
+    // order reads the inner list before the outer one splits.
+    for (open, close) in [("a &>f $(", ")"), ("a $(", ") &>f"), ("a $(", ") |& b")] {
+        let input = format!("{}x &>f y{}", open.repeat(31), close.repeat(31));
+        assert_linear(&input);
+        let program = parse_in(&input, ALL);
+        assert!(
+            run_by(&input, &program, DialectSet::MKSH).contains(&"x &>f y"),
+            "{open:?}"
+        );
+    }
+}
+
+#[test]
+fn nested_divergences_hold_on_a_small_stack() {
+    let deep = DEFAULT_MAX_DEPTH * 10;
+    for (open, close) in [
+        ("a &>f $(", ")"),
+        ("a $(", ") &>f"),
+        ("{ a &>f; ", "; }"),
+        ("case x in x) a |& ", ";;& esac"),
+        ("echo \"$(a |& ", ")\""),
+    ] {
+        let input = format!("{}x &>f y{}", open.repeat(deep), close.repeat(deep));
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || drop(parse_in(&input, ALL)))
+            .unwrap()
+            .join()
+            .expect("the parser overflowed the stack or panicked");
+    }
+}
