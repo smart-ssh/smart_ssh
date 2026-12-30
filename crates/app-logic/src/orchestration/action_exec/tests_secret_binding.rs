@@ -508,3 +508,107 @@ async fn test_identifiers_appear_in_no_event_history_or_activity_entry() {
         assert_eq!(executed.lock().unwrap().len(), usize::from(i == 2), "{i}");
     }
 }
+
+/// Two transforms that use the same identifier string for different secrets.
+/// The first only names `x` in the query; the second names what
+/// `second_queried` says and inserts `x`.
+fn overlapping(second_queried: &'static [&'static str]) -> Arc<dyn OutgoingTransform> {
+    Arc::new(ssh_manager_core::outgoing::CompositeOutgoingTransform::new(
+        vec![
+            Arc::new(Fixed {
+                queried: Some(&["x"]),
+                inserted: &[],
+                loose: false,
+            }),
+            Arc::new(Fixed {
+                queried: Some(second_queried),
+                inserted: &["x"],
+                loose: false,
+            }),
+        ],
+    ))
+}
+
+/// Nests `t` as the second member of another composite, next to a member that
+/// names `x` too.
+fn nested(t: Arc<dyn OutgoingTransform>) -> Arc<dyn OutgoingTransform> {
+    Arc::new(ssh_manager_core::outgoing::CompositeOutgoingTransform::new(
+        vec![
+            Arc::new(Fixed {
+                queried: Some(&["x"]),
+                inserted: &[],
+                loose: false,
+            }),
+            t,
+        ],
+    ))
+}
+
+async fn run_command_with(t: Arc<dyn OutgoingTransform>) -> (Vec<String>, String) {
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(propose(command("cat x")), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    session.set_outgoing_transform_for_tests(Some(t));
+    let emitter = TestEmitter::default();
+    run_decided_turn_in(
+        &session,
+        &emitter,
+        &InMemoryProfileStore::default(),
+        || {},
+        ActionUserDecision::Approve,
+    )
+    .await;
+    let ran = executed.lock().unwrap().clone();
+    (ran, all_event_text(&emitter))
+}
+
+async fn run_file_write_with(t: Arc<dyn OutgoingTransform>) -> (bool, String) {
+    let mut session = test_session_allowing_everything(
+        propose(AiAction::WriteRemoteFile {
+            path: "/tmp/f".to_string(),
+            content: "token=x".to_string(),
+        }),
+        MockSshTransport::default(),
+    );
+    session.set_outgoing_transform_for_tests(Some(t));
+    let sftp = MockSftpSession::new();
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    run_decided_turn_in(
+        &session,
+        &emitter,
+        &InMemoryProfileStore::default(),
+        || {},
+        ActionUserDecision::Approve,
+    )
+    .await;
+    (
+        sftp.file_content("/tmp/f").is_some(),
+        all_event_text(&emitter),
+    )
+}
+
+#[tokio::test]
+async fn test_a_confirmed_identifier_of_one_transform_does_not_cover_another_ones_secret() {
+    for t in [overlapping(&[]), nested(overlapping(&[]))] {
+        let (ran, shown) = run_command_with(t.clone()).await;
+        assert_refused(&ran, &shown);
+        let (written, shown) = run_file_write_with(t).await;
+        assert!(!written, "nothing may be written");
+        assert!(
+            shown.contains(crate::orchestration::outgoing::SECRET_NOT_CONFIRMED_MESSAGE),
+            "{shown}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_transforms_with_overlapping_identifiers_send_their_own_confirmed_secrets() {
+    for t in [overlapping(&["x"]), nested(overlapping(&["x"]))] {
+        let (ran, shown) = run_command_with(t.clone()).await;
+        assert_eq!(ran, ["cat x"], "{shown}");
+        let (written, shown) = run_file_write_with(t).await;
+        assert!(written, "{shown}");
+    }
+}

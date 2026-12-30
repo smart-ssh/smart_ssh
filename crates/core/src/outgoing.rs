@@ -72,6 +72,13 @@ impl SecretIds {
         SecretIds(self.0.union(&other.0).cloned().collect())
     }
 
+    /// The same identifiers, marked as belonging to the member at `position`
+    /// of a composite. The result of two different positions never overlaps,
+    /// whatever strings the members use, also when composites are nested.
+    fn of_member(&self, position: usize) -> SecretIds {
+        SecretIds(self.0.iter().map(|id| format!("{position}:{id}")).collect())
+    }
+
     /// Whether the set is empty.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -198,8 +205,8 @@ pub trait OutgoingTransform: Send + Sync {
 
     /// Pure query: the stored secrets `prepare_outgoing` would insert into
     /// `text`, as stable identifiers (no secret value, no name shown to the
-    /// user). An identifier denotes one stored secret: it is unique per stored
-    /// secret across all scopes and stays valid for as long as that secret is
+    /// user). An identifier denotes one stored secret of this transform: it is
+    /// unique per stored secret across all scopes and stays valid for as long as that secret is
     /// stored (a deleted secret's identifier is never reused for another). A
     /// transform that implements the query answers `Some` (possibly empty) for
     /// every text. The decision records the set; at send time nothing is sent
@@ -256,6 +263,11 @@ pub trait OutgoingTransform: Send + Sync {
 /// the filter evaluates besides the original. The core's checks on the
 /// transformed text (hard blacklist, redactor update, rejection redaction)
 /// apply to the final text, once.
+///
+/// Each member has its own identifier space: [`SecretIds`] of a member are
+/// marked with its position, in the query and in the preparation alike, so a
+/// confirmed identifier of one member never covers a secret of another, even
+/// if both use the same string.
 pub struct CompositeOutgoingTransform {
     transforms: Vec<Arc<dyn OutgoingTransform>>,
 }
@@ -290,13 +302,13 @@ impl OutgoingTransform for CompositeOutgoingTransform {
         // beside the identifiers that were named, so a named secret outside the
         // decision's set is still refused when another member is unattributed.
         let mut unattributed = false;
-        for transform in &self.transforms {
+        for (position, transform) in self.transforms.iter().enumerate() {
             let prepared = transform
                 .prepare_outgoing(scope, kind, current.expose_secret())
                 .await?;
             unattributed |= prepared.unattributed();
             current = prepared.text;
-            ids = join_secret_ids(ids, prepared.secret_ids);
+            ids = join_secret_ids(ids, prepared.secret_ids.map(|i| i.of_member(position)));
             secrets.extend(prepared.secrets);
         }
         Ok(Prepared {
@@ -329,16 +341,18 @@ impl OutgoingTransform for CompositeOutgoingTransform {
         false
     }
 
-    /// The joined set of the transforms (`None` if none names secrets).
-    /// Each is asked like in `requires_confirmation`: about the given text
+    /// The joined set of the transforms, each marked with its member's
+    /// position (`None` if none names secrets). Each is asked like in `requires_confirmation`: about the given text
     /// and, for commands, about the chained preview of its predecessors.
     fn secret_ids(&self, scope: &ServerScope, kind: OutgoingKind, text: &str) -> Option<SecretIds> {
         let mut current: Option<String> = None;
         let mut joined: Option<SecretIds> = None;
-        for transform in &self.transforms {
+        for (position, transform) in self.transforms.iter().enumerate() {
             let input = current.as_deref().unwrap_or(text);
-            joined = join_secret_ids(joined, transform.secret_ids(scope, kind, text));
-            joined = join_secret_ids(joined, transform.secret_ids(scope, kind, input));
+            for asked in [text, input] {
+                let named = transform.secret_ids(scope, kind, asked);
+                joined = join_secret_ids(joined, named.map(|i| i.of_member(position)));
+            }
             if kind == OutgoingKind::Command {
                 if let Some(preview) = transform.filter_preview(scope, kind, input) {
                     current = Some(preview);
@@ -695,13 +709,32 @@ mod tests {
         ]);
         assert_eq!(
             c.secret_ids(&scope(), OutgoingKind::Command, "x"),
-            Some(ids(&["a", "b", "c"]))
+            Some(ids(&["0:a", "0:b", "2:b", "2:c"]))
         );
         let out = c
             .prepare_outgoing(&scope(), OutgoingKind::Command, "x")
             .await
             .unwrap();
-        assert_eq!(out.secret_ids(), Some(&ids(&["a", "b", "c"])));
+        assert_eq!(out.secret_ids(), Some(&ids(&["0:a", "0:b", "2:b", "2:c"])));
+    }
+
+    #[tokio::test]
+    async fn test_nested_composites_keep_the_identifier_spaces_apart() {
+        let inner = CompositeOutgoingTransform::new(vec![
+            Arc::new(Naming(&["a"])),
+            Arc::new(Naming(&["a"])),
+        ]);
+        let c = CompositeOutgoingTransform::new(vec![Arc::new(inner), Arc::new(Naming(&["0:a"]))]);
+        let expected = ids(&["0:0:a", "0:1:a", "1:0:a"]);
+        assert_eq!(
+            c.secret_ids(&scope(), OutgoingKind::Command, "x"),
+            Some(expected.clone())
+        );
+        let out = c
+            .prepare_outgoing(&scope(), OutgoingKind::Command, "x")
+            .await
+            .unwrap();
+        assert_eq!(out.secret_ids(), Some(&expected));
     }
 
     #[tokio::test]
@@ -714,7 +747,7 @@ mod tests {
             .prepare_outgoing(&scope(), OutgoingKind::Command, "x")
             .await
             .unwrap();
-        assert_eq!(out.secret_ids(), Some(&ids(&["a"])));
+        assert_eq!(out.secret_ids(), Some(&ids(&["0:a"])));
         assert!(out.unattributed());
         assert!(!out.secrets().is_empty());
     }
