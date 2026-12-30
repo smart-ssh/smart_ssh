@@ -4,10 +4,11 @@
 //! a nearer clippy config, so these tests do not rely on it: they run clippy
 //! again with the two lints forced on, which no `allow`, lint table or clippy
 //! config file can lower, both with the fixtures and without them, and check
-//! that the gate's run reads the one root config and the one workspace lint
-//! table. A build script could still change clippy's settings for its own
-//! crate through the environment, so the forced runs also fail when one sets a
-//! variable that configures clippy.
+//! that the gate's run reads the root config, or the one nested config that
+//! repeats all of it, and the one workspace lint table. A build script could
+//! still change clippy's settings for its own crate through the environment,
+//! so the forced runs also fail when one sets a variable that configures
+//! clippy.
 
 #![allow(clippy::unwrap_used)]
 
