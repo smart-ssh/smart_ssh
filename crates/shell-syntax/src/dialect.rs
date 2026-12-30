@@ -54,6 +54,11 @@
 //! | `$(…)`, `<(…)`: a `)` in a comment, here-document or `case` pattern | the substitution ends at the `)` that closes the list | all but bash 3.2 | POSIX XCU 2.6.3 "Command Substitution" |
 //! | the same | kept unread | bash 3.2 (it counts parentheses without reading the commands) | observed; bash NEWS 4.0 |
 //!
+//! | `time` | times the pipeline or compound command after it | bash, ksh93, mksh | bash manual 3.2.3 |
+//! | `time` | ordinary command name (the utility) | dash, posh, ash, `sh` | POSIX XCU `time` |
+//! | `namespace` | opens a name space; kept unread | ksh93 | ksh93(1) "Name Spaces" |
+//! | `namespace` | ordinary command name | bash, dash, posh, ash, mksh, `sh` | |
+//!
 //! `$(<file)` reads a file in bash, ksh93 and mksh and is an empty command
 //! with a redirection elsewhere: no dialect runs a command, so the tree is the
 //! same for all of them and there is no table entry.
@@ -207,6 +212,10 @@ pub enum Divergence {
     NegatedGroup,
     /// A `$(…)`, `<(…)` or `>(…)` whose end bash 3.2 finds elsewhere.
     SubstitutionEnd,
+    /// The `time` reserved word before a pipeline.
+    TimeKeyword,
+    /// The `namespace` keyword of ksh93.
+    Namespace,
 }
 
 /// How a divergence point is read.
@@ -252,6 +261,7 @@ const PROCESS: DialectSet = DialectSet::BASH
     .union(DialectSet::ASH);
 const FUNSUB: DialectSet = DialectSet::BASH53.union(KSH);
 const NOT_BASH32: DialectSet = rest(DialectSet::BASH32);
+const NOT_KSH93: DialectSet = rest(DialectSet::KSH93);
 const NOT_KSH: DialectSet = rest(KSH);
 const NOT_KEYWORD: DialectSet = rest(KEYWORD);
 const NOT_BASH_ASH_KSH: DialectSet = rest(BASH_ASH_KSH);
@@ -267,7 +277,7 @@ const fn rest(of: DialectSet) -> DialectSet {
 }
 
 impl Divergence {
-    pub const ALL: [Divergence; 20] = [
+    pub const ALL: [Divergence; 22] = [
         Divergence::AmpGreat,
         Divergence::AmpDoubleGreat,
         Divergence::PipeAmp,
@@ -288,6 +298,8 @@ impl Divergence {
         Divergence::ExtendedGlob,
         Divergence::NegatedGroup,
         Divergence::SubstitutionEnd,
+        Divergence::TimeKeyword,
+        Divergence::Namespace,
     ];
 
     /// The readings of this point; the sets partition
@@ -313,7 +325,8 @@ impl Divergence {
             Divergence::DoubleBracket
             | Divergence::DoubleParen
             | Divergence::Select
-            | Divergence::LocaleQuote => &[(KEYWORD, Extension), (NOT_KEYWORD, Plain)],
+            | Divergence::LocaleQuote
+            | Divergence::TimeKeyword => &[(KEYWORD, Extension), (NOT_KEYWORD, Plain)],
             Divergence::FunctionKeyword | Divergence::AnsiCQuote => {
                 &[(BASH_ASH_KSH, Extension), (NOT_BASH_ASH_KSH, Plain)]
             }
@@ -323,6 +336,7 @@ impl Divergence {
             Divergence::HereString | Divergence::ExtendedGlob => {
                 &[(KEYWORD, Extension), (NOT_KEYWORD, SyntaxError)]
             }
+            Divergence::Namespace => &[(DialectSet::KSH93, Extension), (NOT_KSH93, Plain)],
             Divergence::SubstitutionEnd => {
                 &[(NOT_BASH32, Extension), (DialectSet::BASH32, SyntaxError)]
             }

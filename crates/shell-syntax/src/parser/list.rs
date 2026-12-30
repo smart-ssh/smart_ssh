@@ -309,6 +309,9 @@ impl Parser<'_, '_> {
                     });
                 }
                 Class::Word(Some("time")) => {
+                    if self.dialect_reading(Divergence::TimeKeyword)? == Reading::Plain {
+                        break;
+                    }
                     let mut span = self.bump().token.span;
                     let mut posix = false;
                     // The options are read in command position, so that a

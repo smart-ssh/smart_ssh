@@ -39,6 +39,11 @@ impl Parser<'_, '_> {
             }
             Class::Word(Some("function")) => self.function_keyword(),
             Class::Word(Some("coproc")) => self.coproc(),
+            // ksh93 only: the others read a command name.
+            Class::Word(Some("namespace")) => {
+                let start = self.next_span().start;
+                Err(self.refuse_rest(start))
+            }
             Class::Word(Some(word)) if CLOSING_WORDS.contains(&word) => Err(self.fail()),
             Class::Word(_) | Class::Redirect => self.simple_command(),
             Class::Op(Operator::LBrace | Operator::LParen) => {
@@ -57,6 +62,7 @@ impl Parser<'_, '_> {
             Class::Word(Some("function")) => Divergence::FunctionKeyword,
             Class::Word(Some("select")) => Divergence::Select,
             Class::Word(Some("coproc")) => Divergence::Coproc,
+            Class::Word(Some("namespace")) => Divergence::Namespace,
             _ => return Ok(false),
         };
         Ok(self.dialect_reading(point)? == Reading::Plain)

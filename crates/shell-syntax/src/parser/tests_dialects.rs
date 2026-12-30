@@ -202,6 +202,14 @@ fn rows() -> Vec<Row> {
                 ),
             ],
         ),
+        // The reserved word before a pipeline: the utility elsewhere.
+        (
+            "time x=1 a; c",
+            vec![
+                (set(&[bash, ksh]), vec!["x=1 a", "c"]),
+                (set(&[D::POSIX, D::ASH]), vec!["time x=1 a", "c"]),
+            ],
+        ),
         // A group behind a negation, a file name pattern in the Korn shells.
         (
             "!(a); c",
@@ -309,11 +317,33 @@ fn every_point_of_the_table_is_reached_by_a_row_or_a_case_test() {
             "case a in a) b ;;& c) d;; esac",
             // `the_end_bash_3_2_finds_splits_the_substitution`
             "x $(case y in y) a ;; esac) z; c",
+            // `the_name_space_keyword_of_ksh93_is_kept_unread`
+            "namespace n { a; }; c",
         ])
         .collect();
     let mut tokens = vec![
-        "&>f", "&>>f", "|&", ";&", ";;&", "[[", "((", "function", "select", "coproc", "$'", "$\"",
-        "$[", "{fd}>", "<<<", "<(", "${ ", "@(", "!(", "y) a",
+        "&>f",
+        "&>>f",
+        "|&",
+        ";&",
+        ";;&",
+        "[[",
+        "((",
+        "function",
+        "select",
+        "coproc",
+        "$'",
+        "$\"",
+        "$[",
+        "{fd}>",
+        "<<<",
+        "<(",
+        "${ ",
+        "@(",
+        "!(",
+        "y) a",
+        "time ",
+        "namespace",
     ];
     assert_eq!(tokens.len(), crate::dialect::Divergence::ALL.len());
     tokens.retain(|token| !inputs.iter().any(|input| input.contains(token)));
@@ -841,4 +871,14 @@ fn a_function_substitution_that_ends_elsewhere_refuses_the_rest() {
         let run = run_by(input, &program, DialectSet::POSIX);
         assert_eq!(run.contains(&"c"), !after.is_empty(), "{input:?} {run:?}");
     }
+}
+
+#[test]
+fn the_name_space_keyword_of_ksh93_is_kept_unread() {
+    let input = "namespace n { a; }; c";
+    let program = parse_in(input, ALL);
+    let run = run_by(input, &program, DialectSet::KSH93);
+    assert_eq!(run, Vec::<&str>::new());
+    let run = run_by(input, &program, DialectSet::MKSH);
+    assert!(run.contains(&"namespace n { a"), "{run:?}");
 }
