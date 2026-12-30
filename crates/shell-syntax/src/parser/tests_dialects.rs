@@ -282,14 +282,14 @@ fn arithmetic_for_and_a_test_command_as_a_function_body_split() {
 
 #[test]
 fn groups_that_end_a_nested_list_apart_split_the_element_around_it() {
-    let input = "x $(case y in y) a ;; esac; [[ b ) ]]) z; c";
+    let input = "x $(case y in (y) a ;; esac; [[ ( b ) ]]) z; c";
     let program = parse_in(input, ALL);
     let known = set(&[DialectSet::BASH, DialectSet::KSH93, DialectSet::MKSH]);
     let others = set(&[DialectSet::POSIX, DialectSet::ASH]);
     assert_eq!(alternatives(&program), [known, others]);
     assert_eq!(
         run_by(input, &program, known),
-        ["x $(case y in y) a ;; esac; [[ b ) ]]) z", "a", "c"]
+        ["x $(case y in (y) a ;; esac; [[ ( b ) ]]) z", "a", "c"]
     );
     assert_eq!(run_by(input, &program, others), ["z", "c"]);
 }
@@ -307,11 +307,13 @@ fn every_point_of_the_table_is_reached_by_a_row_or_a_case_test() {
         .chain([
             "case a in a) b ;& c) d;; esac",
             "case a in a) b ;;& c) d;; esac",
+            // `the_end_bash_3_2_finds_splits_the_substitution`
+            "x $(case y in y) a ;; esac) z; c",
         ])
         .collect();
     let mut tokens = vec![
         "&>f", "&>>f", "|&", ";&", ";;&", "[[", "((", "function", "select", "coproc", "$'", "$\"",
-        "$[", "{fd}>", "<<<", "<(", "${ ", "@(", "!(",
+        "$[", "{fd}>", "<<<", "<(", "${ ", "@(", "!(", "y) a",
     ];
     assert_eq!(tokens.len(), crate::dialect::Divergence::ALL.len());
     tokens.retain(|token| !inputs.iter().any(|input| input.contains(token)));
@@ -461,11 +463,12 @@ fn most_readings(input: &str, program: &Program, skip: &[&str]) -> usize {
     readings.into_iter().max().unwrap_or(0)
 }
 
-/// `work ≤ c · 3 · len`; `c` as in `tests_properties`.
+/// `work ≤ c · 3 · len`; `c` as in `tests_properties`, plus one pass for the
+/// scans of `lexer::unread_end`.
 fn assert_linear(input: &str) {
     let (program, work) = parse_with_work(input, &ParseOptions::default());
     assert!(
-        work <= 4 * 3 * input.len(),
+        work <= (4 * 3 + 1) * input.len(),
         "work {work} for {} bytes",
         input.len()
     );
@@ -654,10 +657,10 @@ fn divergences_in_nested_bodies_are_linear() {
 #[test]
 fn failures_that_pass_outward_through_substitutions_are_linear() {
     for (open, close) in [
-        ("a $( ", " ; [[ b) )"),
-        ("a $( ", " |& [[ b) )"),
+        ("a $( ", " ; [[ ( b ) ]] )"),
+        ("a $( ", " |& [[ ( b ) ]] )"),
         ("a ${ a |& ", "; }"),
-        ("a ${ ", " |& [[ b) ; }"),
+        ("a ${ ", " |& [[ ( b ) ]] ; }"),
     ] {
         for levels in [8, 31] {
             assert_linear(&format!(
@@ -781,5 +784,61 @@ fn an_escaped_quote_in_backticks_in_a_quoted_expansion_is_refused() {
     for input in [r#"echo ${x:-`a \"b\"`}"#, r#"echo "`a \"b\"`""#] {
         let program = parse_in(input, ALL);
         assert!(!format!("{program:?}").contains("Opaque("), "{input}");
+    }
+}
+
+/// bash 3.2 looks for the `)` of a substitution without reading the commands.
+/// Where it finds another one, its reading refuses the rest.
+#[test]
+fn the_end_bash_3_2_finds_splits_the_substitution() {
+    let others = set(&[
+        DialectSet::BASH5,
+        DialectSet::BASH53,
+        DialectSet::POSIX,
+        DialectSet::ASH,
+        DialectSet::KSH93,
+        DialectSet::MKSH,
+    ]);
+    for (input, commands) in [
+        ("x $(case y in y) a ;; esac) z; c", vec!["a", "c"]),
+        ("x $(a # )\n) z; c", vec!["a", "c"]),
+        ("x <(a # (\n) z; c", vec!["a", "c"]),
+    ] {
+        let program = parse_in(input, ALL);
+        let run = run_by(input, &program, DialectSet::BASH32);
+        assert_eq!(run, Vec::<&str>::new(), "{input:?}");
+        let run = run_by(input, &program, DialectSet::BASH5);
+        assert!(
+            commands.iter().all(|c| run.contains(c)),
+            "{input:?} {run:?}"
+        );
+    }
+    let input = "x $(case y in y) a ;; esac) z; c";
+    let program = parse_in(input, ALL);
+    assert_eq!(alternatives(&program), [others, DialectSet::BASH32]);
+    // Parentheses that pair up, quotes and escapes keep the end where it is.
+    for input in [
+        "x $(case y in (y) a ;; esac) z",
+        "x $(a ')' \")\" \\) `)` $')' \"$(b \")\")\") z",
+        "x $(a $((1 + (2))) # ()\n) z",
+    ] {
+        let program = parse_in(input, ALL);
+        assert!(!format!("{program:?}").contains("Alt("), "{input:?}");
+    }
+}
+
+/// The shells without function substitutions look for the `}` without reading
+/// the commands: where they find another one, their reading refuses the rest.
+#[test]
+fn a_function_substitution_that_ends_elsewhere_refuses_the_rest() {
+    for (input, after) in [
+        ("x ${ a; } y; c", vec!["c"]),
+        ("x ${ a # }\n} y; c", vec![]),
+        ("x ${ { a; }; } y; c", vec![]),
+        ("x ${ a # '\n} y; c", vec![]),
+    ] {
+        let program = parse_in(input, ALL);
+        let run = run_by(input, &program, DialectSet::POSIX);
+        assert_eq!(run.contains(&"c"), !after.is_empty(), "{input:?} {run:?}");
     }
 }

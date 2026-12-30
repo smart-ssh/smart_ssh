@@ -213,7 +213,9 @@ impl Lexer<'_> {
         self.bump_n(2);
         self.refuse_continuation_before(|b| b == b'(')?;
         if self.parse.is_some() {
+            let other_end = self.bash32_substitution_end(start + 1);
             let program = self.nested(|lexer| lexer.memoized(|l| l.list_tree(Closer::Paren)))?;
+            self.check_bash32_end(other_end)?;
             let kind = PartKind::CommandSubstitutionTree(program);
             return Ok(part(kind, start, self.pos));
         }
@@ -229,7 +231,9 @@ impl Lexer<'_> {
         let input = self.bump() == Some(b'<');
         self.bump();
         if self.parse.is_some() {
+            let other_end = self.bash32_substitution_end(start + 1);
             let program = self.nested(|lexer| lexer.memoized(|l| l.list_tree(Closer::Paren)))?;
+            self.check_bash32_end(other_end)?;
             let kind = PartKind::ProcessSubstitutionTree { input, program };
             return Ok(part(kind, start, self.pos));
         }
@@ -483,12 +487,21 @@ impl Lexer<'_> {
     /// `${ …; }` and `${| …; }` (parser mode), the cursor on the blank or
     /// the `|` after the brace. The body is a command list that a `}` at the
     /// start of a command ends. A shell that does not know the form reads a
-    /// bad substitution, which the parser makes an opaque node in its branch.
+    /// bad substitution, an opaque node in its branch.
     fn function_substitution(&mut self, start: usize) -> Res<WordPart> {
         let refused = self.variant(Divergence::FunctionSubstitution)? == Reading::SyntaxError;
-        self.refused |= refused;
         let reply = self.bump_if(b'|');
+        // Scanned before the body is read, so that the scan of the outermost
+        // one serves those inside.
+        let other_end = refused.then(|| self.unread_end(start + 1));
         let program = self.memoized(|l| l.list_tree(Closer::Brace))?;
+        // The shells without the form look for its `}` without reading the
+        // commands. Where they would find another one, what they run after it
+        // is unknown: their reading refuses the rest.
+        if other_end.is_some_and(|end| end != Some(self.pos)) {
+            return Err(LexError::AmbiguousConstruct);
+        }
+        self.refused |= refused;
         let kind = PartKind::FunctionSubstitutionTree { reply, program };
         Ok(part(kind, start, self.pos))
     }

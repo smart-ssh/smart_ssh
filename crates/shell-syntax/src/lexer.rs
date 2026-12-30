@@ -47,6 +47,7 @@ mod dialects;
 mod expansion;
 mod heredoc;
 mod list;
+mod unread_end;
 mod word;
 
 #[cfg(test)]
@@ -251,6 +252,9 @@ pub struct Lexer<'a> {
     refused: bool,
     /// Nested lists read so far, by the offset they start at.
     memo: HashMap<usize, Vec<Memo>>,
+    /// Where a construct ends for the shells that do not read it (see
+    /// `unread_end`), by the offset of its `(` or `{`.
+    unread_ends: HashMap<usize, Option<usize>>,
 }
 
 /// The facts about the enclosing text that a nested list or expansion needs.
@@ -304,6 +308,7 @@ impl<'a> Lexer<'a> {
             split: None,
             refused: false,
             memo: HashMap::new(),
+            unread_ends: HashMap::new(),
         }
     }
 

@@ -51,6 +51,9 @@
 //! | `!(…)` where a command can start | a file name pattern as the command name; kept unread | ksh93, mksh | ksh93(1) "File Name Generation"; mksh(1) "File name patterns" |
 //! | `!(…)` where a command can start | negated subshell | bash (`extglob` off), dash, posh, ash, `sh` | POSIX XCU 2.9.2 "Pipelines" |
 //!
+//! | `$(…)`, `<(…)`: a `)` in a comment, here-document or `case` pattern | the substitution ends at the `)` that closes the list | all but bash 3.2 | POSIX XCU 2.6.3 "Command Substitution" |
+//! | the same | kept unread | bash 3.2 (it counts parentheses without reading the commands) | observed; bash NEWS 4.0 |
+//!
 //! `$(<file)` reads a file in bash, ksh93 and mksh and is an empty command
 //! with a redirection elsewhere: no dialect runs a command, so the tree is the
 //! same for all of them and there is no table entry.
@@ -202,6 +205,8 @@ pub enum Divergence {
     ExtendedGlob,
     /// `!(…)` where a command can start.
     NegatedGroup,
+    /// A `$(…)`, `<(…)` or `>(…)` whose end bash 3.2 finds elsewhere.
+    SubstitutionEnd,
 }
 
 /// How a divergence point is read.
@@ -246,6 +251,7 @@ const PROCESS: DialectSet = DialectSet::BASH
     .union(DialectSet::KSH93)
     .union(DialectSet::ASH);
 const FUNSUB: DialectSet = DialectSet::BASH53.union(KSH);
+const NOT_BASH32: DialectSet = rest(DialectSet::BASH32);
 const NOT_KSH: DialectSet = rest(KSH);
 const NOT_KEYWORD: DialectSet = rest(KEYWORD);
 const NOT_BASH_ASH_KSH: DialectSet = rest(BASH_ASH_KSH);
@@ -261,7 +267,7 @@ const fn rest(of: DialectSet) -> DialectSet {
 }
 
 impl Divergence {
-    pub const ALL: [Divergence; 19] = [
+    pub const ALL: [Divergence; 20] = [
         Divergence::AmpGreat,
         Divergence::AmpDoubleGreat,
         Divergence::PipeAmp,
@@ -281,6 +287,7 @@ impl Divergence {
         Divergence::FunctionSubstitution,
         Divergence::ExtendedGlob,
         Divergence::NegatedGroup,
+        Divergence::SubstitutionEnd,
     ];
 
     /// The readings of this point; the sets partition
@@ -315,6 +322,9 @@ impl Divergence {
             Divergence::NamedDescriptor => &[(NAMED_FD, Extension), (NOT_NAMED_FD, Plain)],
             Divergence::HereString | Divergence::ExtendedGlob => {
                 &[(KEYWORD, Extension), (NOT_KEYWORD, SyntaxError)]
+            }
+            Divergence::SubstitutionEnd => {
+                &[(NOT_BASH32, Extension), (DialectSet::BASH32, SyntaxError)]
             }
             Divergence::NegatedGroup => &[(KSH, Extension), (NOT_KSH, Plain)],
             Divergence::ProcessSubstitution => &[(PROCESS, Extension), (NOT_PROCESS, SyntaxError)],
