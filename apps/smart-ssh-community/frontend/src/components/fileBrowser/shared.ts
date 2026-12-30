@@ -81,7 +81,7 @@ export interface Transfer {
   entries?: { done: number; total: number | null; onServer?: boolean };
   /** Entries changed when the row ended (cancelled / stopped / failed). */
   entriesDone?: number;
-  /** A stopped upload left this incomplete remote file behind. */
+  /** A stopped or failed upload left this incomplete remote file behind. */
   incompleteRemotePath?: string;
 }
 

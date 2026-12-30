@@ -698,6 +698,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Ryzyko ocenione jako czerwone lub nie dało się go rzetelnie ocenić (np. zbyt długie) – zawsze wymaga potwierdzenia",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Aktualizacje notatek zawsze wymagają potwierdzenia",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Zapisy plików zawsze wymagają potwierdzenia",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Ścieżka pliku nie jest zwykłą ścieżką bezwzględną i zawsze wymaga potwierdzenia",
+    "FILTER_FILE_PATH_NUL": "Ścieżka pliku zawiera znak NUL, dlatego działanie zostało odrzucone",
     "GROUP_SELF_PARENT": "Grupa nie może być własną grupą nadrzędną",
     "GROUP_CYCLE_DETECTED": "Cykl: wybrana grupa nadrzędna jest podgrupą tej grupy",
     "SERVER_PASSWORD_REQUIRED": "Hasło jest wymagane",
@@ -738,6 +740,7 @@
     "SESSION_NOT_FOUND": "Ta sesja nie jest już otwarta. Otwórz ją ponownie z listy serwerów.",
     "SSH_SFTP_ALREADY_EXISTS": "Plik lub folder o tej nazwie już istnieje",
     "SSH_SFTP_TREE_CHANGED": "Folder zmienił się w trakcie działania (folder w nim został zastąpiony); działanie zatrzymało się w tym miejscu. Sprawdź folder, a potem uruchom działanie ponownie",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Z podwyższonymi uprawnieniami folder jest przesyłany tylko tam, gdzie żaden inny użytkownik nie może zapisywać. Inny użytkownik może zapisywać w miejscu docelowym, w folderze w nim lub nad nim, ścieżka prowadzi przez dowiązanie albo nie udało się ustalić użytkownika docelowego. Nie przesłano żadnego pliku. Wybierz inne miejsce docelowe lub prześlij bez podwyższonych uprawnień",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Plik jest większy niż zgłoszony rozmiar (np. plik specjalny w /proc); kopia zapasowa została przerwana, a plik nie został zmieniony",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Nie udało się usunąć tymczasowej kopii i może nadal znajdować się na serwerze: {{paths}}. Sprawdź ją, a potem usuń samodzielnie.",
     "LEFTOVER_ON_SERVER_few": "{{error}}. Nie udało się usunąć tymczasowych kopii i mogą nadal znajdować się na serwerze: {{paths}}. Sprawdź je, a potem usuń samodzielnie.",
@@ -751,6 +754,7 @@
     "SSH_NO_COMMON_ALGORITHM": "Brak wspólnego algorytmu SSH z serwerem. Jego oprogramowanie SSH jest zbyt stare lub zbyt restrykcyjne. Zaktualizuj je lub włącz nowoczesne algorytmy.",
     "EDIT_COPY_PROGRAM_REFUSED": "Tego programu nie można użyć dla typu pliku: to powłoka, interpreter, terminal, harmonogram zadań lub program uruchamiający, skrypt uruchamiany przez interpreter lub plik niebędący programem, leży w folderach aplikacji lub w folderze pobierania albo nie został znaleziony. Wybierz inną aplikację w Ustawienia → Pliki.",
     "EDIT_COPY_PROGRAM_TYPE": "Ten typ pliku może działać jako program, więc nie jest otwierany w aplikacji domyślnej. Ustaw aplikację dla tego typu w Ustawienia → Pliki.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Nazwa tego pliku zawiera znak sterujący (na przykład podział wiersza), więc plik nie zostanie otwarty, skopiowany ani pobrany. Zmień nazwę pliku na serwerze i spróbuj ponownie.",
     "EDIT_COPY_NO_PROGRAM": "Żaden program na tym komputerze nie otwiera tego typu pliku. Ustaw aplikację dla tego typu w Ustawienia → Pliki."
   },
   "mcpServer": {
@@ -1261,6 +1265,7 @@
       "folderBody": "już istnieje jako folder i nie można go zastąpić."
     },
     "folderUpload": {
+      "notPrivateEntry": "nie przesłano: inny użytkownik może zapisywać w jego folderze lub w folderze nadrzędnym albo ścieżka prowadzi przez dowiązanie",
       "conflictTitle": "Nadpisać pliki w folderze?",
       "conflictBody": "Wysłanie „{{name}}” nadpisałoby na serwerze te pliki ({{count}}). Nic nie zostanie nadpisane bez Twojego potwierdzenia.",
       "summaryTitle": "Wysyłanie folderu: „{{name}}”",

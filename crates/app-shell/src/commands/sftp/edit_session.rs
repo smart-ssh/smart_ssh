@@ -635,7 +635,12 @@ pub(super) fn open_or_fall_back<E>(
 
 /// The canonical edit copy [`open_edit_copy`] may open and the program set
 /// for its type in `apps` (`None`: the default application; otherwise the
-/// resolved path of the program, see `accepted_program`), or why not.
+/// resolved path of the program, see `accepted_program`), or why not. Without
+/// a set program the default application only gets a copy that is no program
+/// type by its name, and on Linux and WSL also by its first bytes
+/// (`program_type_of_copy`); a copy that cannot be read is refused. A name without an extension or leading dot
+/// has no type to set a program for, so a copy of that kind never opens (a
+/// dotfile such as `.bashrc` is its own type and can get a program).
 /// `refused_dirs` are folders a program may not lie in.
 pub(super) fn edit_copy_to_open(
     sessions: &SessionManager,
@@ -667,9 +672,13 @@ pub(super) fn edit_copy_to_open(
         None => None,
     };
     if open_with.is_none() {
-        if let Some(extension) = app_logic::local_open::program_type(&name) {
+        // A refused type, by name or by the content of the copy; a copy
+        // that cannot be read is refused too.
+        let program_type = app_logic::local_open::program_type_of_copy(&name, &path)
+            .map_err(CommandError::from)?;
+        if let Some(program_type) = program_type {
             return Err(CommandError::with_code(
-                format!("{extension} files only open with a program set for that type"),
+                format!("{program_type} files only open with a program set for that type"),
                 "EDIT_COPY_PROGRAM_TYPE",
             ));
         }

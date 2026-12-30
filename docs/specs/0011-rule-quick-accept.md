@@ -76,7 +76,13 @@ Teilkommando so ab, wie die Engine eine Allow-Regel abgleicht. Ein Vorschlag,
 bei dem das nicht zutrifft, oder dessen Muster sich nicht übersetzen lässt
 (Spec 0077), wird weggelassen. Regelunabhängige Prüfungen (Hard-Blacklist,
 Umleitung, Substitution, undurchsichtige Eingabe, Risiko Rot) gelten weiter
-und werden durch eine Regel nie aufgehoben.
+und werden durch eine Regel nie aufgehoben. Ein Vorschlag wie `git pull *`
+deckt auch kein Programm ab, das `git` wegen einer Option, einer Einstellung
+oder eines Remote-Helfers startet, `find /srv *` nicht das Kommando von
+`-exec` und `ssh host *` nicht ein lokal gestartetes Programm wie das von
+`ProxyCommand`: Dafür braucht es eine eigene Regel
+(Spec 0002, Abschnitt 4.6). Ein solches Teilkommando fragt mit dem Grund
+„nicht analysierbare Eingabe“ nach, solange diese Regel fehlt.
 
 Die Beschriftung ist übersetzt: Das Backend liefert nur die Art des Vorschlags
 und Parameter (Programme bzw. Unterkommandos); die Oberfläche baut den Text

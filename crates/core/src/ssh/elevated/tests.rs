@@ -30,7 +30,8 @@ fn test_sh_command_with_data_args_decodes_long_args_quickly() {
     // The byte-wise cut must be in force before the first command
     // substitution; otherwise a double-byte locale reads the appended `x` as
     // a trail byte and strips a different tail. The behaviour is checked under
-    // zsh and ksh93 in the test below; bash is covered by this order check.
+    // zsh, ksh93 and bash in the test below; for the other shells (dash, mksh,
+    // busybox, …) this order check is the only guard.
     let c_pos = line.find("LC_ALL=C; export LC_ALL").expect(&line);
     assert!(c_pos < line.find("$(").unwrap(), "{line}");
     let rest = line.strip_prefix("/bin/sh -c ").unwrap();
@@ -778,13 +779,21 @@ fn test_safety_probe_production_script_flags_non_root_tree() {
 /// when the preceding byte is a lead byte, so a shell that cuts the sentinel
 /// per character would keep the `x`. The decoder pins `LC_ALL=C` first. The
 /// test generates such a locale in a temp dir (no system locale sources are
-/// needed) and runs the decoder under the shells that honour it. A shell or
-/// locale that is unavailable, or a locale that does not show the old bug
-/// (checked against the line without the pin), is skipped with a reason.
+/// needed) and runs the decoder under zsh, ksh93 and bash, which honour it.
+/// Locally, a shell or locale that is unavailable, or a locale that does not
+/// show the old bug (checked against the line without the pin), is skipped
+/// with a printed reason. On a Linux CI runner (`CI` set) the test fails when the
+/// locale cannot be generated or no shell was exercised, so a runner without
+/// the shells cannot pass silently. With `SMART_SSH_REQUIRE_ALL_SHELLS` set
+/// (the Ubuntu job), it fails unless every listed shell was exercised.
 #[cfg(unix)]
 #[test]
 fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
     use std::process::Command;
+    // Only the Linux runner is required to have the shells and `localedef`;
+    // on macOS a missing one stays a skip.
+    let in_linux_ci =
+        cfg!(target_os = "linux") && std::env::var_os("CI").is_some_and(|v| !v.is_empty());
     let dir = std::env::temp_dir().join(format!("smart-ssh-locale-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -827,6 +836,10 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
         .arg(dir.join("dbl"))
         .output();
     if !matches!(&built, Ok(o) if dir.join("dbl/LC_CTYPE").exists() || o.status.success()) {
+        assert!(
+            !in_linux_ci,
+            "CI is set but localedef cannot generate a double-byte locale: {built:?}"
+        );
         eprintln!("skipped: localedef cannot generate a double-byte locale");
         return;
     }
@@ -847,7 +860,8 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
             .output()
     };
     let mut exercised = 0;
-    for shell in ["zsh", "ksh93"] {
+    let shells = ["zsh", "ksh93", "bash"];
+    for shell in shells {
         // The shell must see the locale: `a 0xa4 x` is two characters there.
         let probe = "v=$(printf 'a\\244x'); echo ${#v}";
         match run(shell, &shell_single_quote(probe)) {
@@ -870,4 +884,17 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
         exercised += 1;
     }
     eprintln!("double-byte locale decoder check ran under {exercised} shell(s)");
+    assert!(
+        !in_linux_ci || exercised > 0,
+        "CI is set but no shell was exercised: install zsh, ksh93 and bash on the runner"
+    );
+    // The community workflow installs every listed shell and sets this, so a
+    // shell that is missing or ignores the locale fails there instead of
+    // leaving a single exercised shell.
+    assert!(
+        std::env::var_os("SMART_SSH_REQUIRE_ALL_SHELLS").is_none_or(|v| v.is_empty())
+            || exercised == shells.len(),
+        "SMART_SSH_REQUIRE_ALL_SHELLS is set but only {exercised} of {} shells were exercised",
+        shells.len()
+    );
 }

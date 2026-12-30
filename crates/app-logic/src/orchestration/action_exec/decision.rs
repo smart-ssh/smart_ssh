@@ -368,7 +368,7 @@ impl DecisionEnv<'_> {
         // The same evaluation as for a new proposal: the server row is read
         // before and after the rules (issues #1952, #2104).
         let (re_evaluation, mut server_data_lost, ctx) =
-            evaluate_for_server(session, self.profile_store, &edited).await;
+            evaluate_for_server(session, self.profile_store, EvaluatedText::Command(&edited)).await;
         // Issue #1855: the transform's preview of the edited text is held to
         // the same rule.
         let (transform_scope, preview) = Box::pin(evaluate_outgoing_preview(

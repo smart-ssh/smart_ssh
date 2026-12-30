@@ -64,6 +64,41 @@ außerhalb der Anwendungslogik kann ihn ersetzen (Spec 0085 A3).
 Zusätzlich zu `SuggestCommand` kennt die KI zwei Dateiaktionen:
 `ReadRemoteFile` (Datei lesen) und `WriteRemoteFile` (Datei schreiben).
 
+**Nur ein schlichter absoluter Pfad läuft automatisch.** Eine Lese- oder
+Schreibaktion (4.1, 4.2) braucht mindestens eine Bestätigung, auch bei einer
+passenden Allow-Regel oder einer Allow-Regel für alles, wenn ihr normalisierter
+Pfad nicht schlicht absolut ist. Schlicht absolut heißt: er beginnt mit `/` und
+besteht nur aus ASCII-Buchstaben, Ziffern und den Zeichen `/ . _ - + , : @`. Ein
+relativer Pfad (er würde relativ zum Login-Verzeichnis geöffnet) sowie jeder
+Pfad mit Leerzeichen, Steuer- oder Formatzeichen, Anführungszeichen,
+Shell-Operatoren oder Expansionszeichen ist nicht schlicht. Die
+Bestätigungskarte nennt dafür einen eigenen Grund, wenn die Regeln die Aktion
+sonst automatisch erlauben würden; fragt schon die Regelprüfung nach oder lehnt
+sie ab, bleibt deren Grund stehen.
+
+Deny- und Confirm-Regeln werden bei
+Dateiaktionen zusätzlich gegen den Pfad als eine Zeichenkette geprüft
+(`sftp-read <pfad>` ungeteilt): Eine Regel, die den Pfad als Ganzes erfasst,
+lehnt ab bzw. fragt nach, auch wenn er Leerzeichen oder Operatorzeichen
+enthält. Allow-Regeln werden nicht so geprüft. Grund: Die Regelprüfung liest
+das Kommando sonst wortweise (sie fasst Leerraum zusammen, normalisiert jedes
+Wort für sich und trennt an Operatorzeichen), der Dateizugriff öffnet den Pfad
+als Ganzes; bei solchen Pfaden könnten beide Seiten verschiedene Dateien
+meinen, sodass eine Allow-Regel den Pfad nicht verlässlich erfasst. Grenze:
+Ein relativer Pfad wird nicht gegen das Anmeldeverzeichnis aufgelöst; eine
+Regel für einen absoluten Pfad erfasst ihn daher nicht, er braucht aber immer
+eine Bestätigung.
+
+In einer Deny- oder Confirm-Regel erfasst bei diesem Vergleich auch der
+Platzhalter `.` eines regulären Ausdrucks Zeilenumbrüche. Bei einer
+Glob-Regel der Form `<wort> /<pfad>` wird der Pfad der Regel zusätzlich als
+eine Zeichenkette normalisiert (`//`, `.`, `..`), auch über Leerzeichen
+hinweg; reguläre Ausdrücke und exakte Regeln gelten wie geschrieben.
+
+**Ein Pfad mit NUL-Zeichen wird abgelehnt** (Lesen wie Schreiben, unabhängig
+von den Regeln): Ein Server könnte ihn nur bis zu diesem Zeichen lesen und
+damit eine andere Datei öffnen als die geprüfte.
+
 ### 4.1 Lesen
 
 Lesen wird wie ein lesendes Kommando behandelt und läuft durch die
@@ -90,7 +125,10 @@ Datei nie vollständig geladen wird, sondern abgelehnt wird.
 Die sicherheitskritischste Aktion dieser Spec. Ablauf:
 
 1. **Filter-Engine.** Die Aktion wird auf `sftp-write <pfad>` abgebildet und
-   wie in 4.1 ausgewertet. Eine Deny-Regel blockiert wie gewohnt.
+   wie in 4.1 ausgewertet. Eine Deny-Regel blockiert wie gewohnt. Erlaubt
+   eine Allow-Regel einen Pfad, der nicht schlicht absolut ist (Einleitung von
+   Abschnitt 4), nennt die Bestätigung diesen Grund statt „Schreiben immer
+   bestätigen“.
 2. **Nie ohne Anzeige.** Auch bei einer Allow-Regel wird nie ohne
    Bestätigung geschrieben; es gibt hier kein automatisches Ausführen. Ein
    Dateischreibvorgang ist schwerer rückgängig zu machen und zu überblicken

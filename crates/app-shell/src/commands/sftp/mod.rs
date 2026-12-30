@@ -119,5 +119,13 @@ pub(crate) use file_type_program::*;
 #[cfg(test)]
 mod tests_mutation;
 
+/// Issue #2270: uploads create new files exclusively and write through one handle.
+#[cfg(test)]
+mod tests_upload_create;
+
+/// Issue #2270: where an elevated folder upload is allowed to write.
+#[cfg(test)]
+mod tests_upload_private;
+
 #[cfg(test)]
 mod tests_edit_session;
