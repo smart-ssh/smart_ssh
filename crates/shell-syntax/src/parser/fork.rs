@@ -2,11 +2,15 @@
 //! again (ADR 0192).
 //!
 //! A step (one list) that meets a divergence point is undone and read by each
-//! group on its own. The groups go on list by list until they all stand at the
+//! group on its own. The list can be one of the input, of a substitution or of
+//! the body of a compound command: the innermost one that meets the point, so
+//! the command around a body is read once. The groups go on list by list until
+//! they all stand at the
 //! same offset between two lists, with no here-document pending and the same
-//! token read ahead; what follows is read once. A group of a nested list that
-//! fails, splits further or ends the list elsewhere makes the element around
-//! the list be read per group. A group's sets only get smaller.
+//! token read ahead; what follows is read once. A group of a list that is not
+//! one of the input and that fails, splits further, ends the list elsewhere or
+//! leaves a here-document pending makes the element around the list be read per
+//! group. A group's sets only get smaller.
 
 use std::collections::VecDeque;
 
@@ -18,6 +22,18 @@ use crate::dialect::{DialectSet, Divergence, Reading};
 use crate::lexer::{Checkpoint, Resume};
 use crate::span::Span;
 use crate::token::{HereDocBody, LexError, TokenKind};
+
+/// Whose list is read: decides what happens to a failure in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Level {
+    /// The input: what cannot be read becomes an opaque command.
+    Input,
+    /// A substitution: what cannot be read is opaque inside it, unless it
+    /// refuses the rest, which fails the word.
+    Substitution,
+    /// The body of a compound command: a failure is the command's.
+    Body,
+}
 
 /// Where a list element can be read again from.
 struct Mark {
@@ -75,18 +91,41 @@ impl Parser<'_, '_> {
     pub(super) fn forked_step(
         &mut self,
         stop: &Stop,
-        nested: bool,
+        level: Level,
         out: &mut Vec<List>,
     ) -> Result<bool, LexError> {
         let mark = self.mark();
         let before = out.len();
-        let result = self.step(stop, nested, out);
+        let result = self.step(stop, level, out);
         match self.lex.take_split() {
             None => result,
             Some(groups) => {
                 out.truncate(before);
-                self.fork(&mark, groups, stop, nested, out)
+                self.fork(&mark, groups, stop, level, out)
             }
+        }
+    }
+
+    /// [`Parser::list`] in the body of a compound command, read once per
+    /// dialect group where the dialects disagree.
+    pub(super) fn forked_body_list(&mut self, stop: &Stop, out: &mut Vec<List>) -> Parse<()> {
+        let mark = self.mark();
+        let before = out.len();
+        let result = self.list(stop, out);
+        let Some(groups) = self.lex.take_split() else {
+            return result;
+        };
+        out.truncate(before);
+        match self.fork(&mark, groups, stop, Level::Body, out) {
+            Ok(_) => Ok(()),
+            Err(LexError::DialectSplit) => Err(self.split_failure()),
+            Err(error) => Err(Failure {
+                opaque: Opaque {
+                    reason: OpaqueReason::Unreadable(error),
+                    span: self.next_span(),
+                },
+                fatal: true,
+            }),
         }
     }
 
@@ -127,10 +166,10 @@ impl Parser<'_, '_> {
         mark: &Mark,
         branch: &mut Branch,
         stop: &Stop,
-        nested: bool,
+        level: Level,
     ) -> Result<(), LexError> {
         loop {
-            branch.done = !self.forked_step(stop, nested, &mut branch.lists)?;
+            branch.done = !self.forked_step(stop, level, &mut branch.lists)?;
             if branch.done || self.lex.no_here_documents_pending() {
                 break;
             }
@@ -148,7 +187,7 @@ impl Parser<'_, '_> {
         Ok(())
     }
 
-    /// A nested list that one group cannot finish, because it fails or splits
+    /// A list below the input that one group cannot finish, because it fails or splits
     /// further: the element around the list is read once per group instead,
     /// so that the failure stays in the branch of its group. The partition
     /// handed up always covers all the dialects followed here.
@@ -175,11 +214,11 @@ impl Parser<'_, '_> {
     fn refuse_element(
         &mut self,
         mark: &Mark,
-        nested: bool,
+        level: Level,
         out: &mut Vec<List>,
     ) -> Result<bool, LexError> {
         self.rewind(mark);
-        if nested {
+        if level != Level::Input {
             return Err(LexError::AmbiguousConstruct);
         }
         let start = self.next_span().start;
@@ -193,12 +232,12 @@ impl Parser<'_, '_> {
         mark: &Mark,
         groups: Vec<DialectSet>,
         stop: &Stop,
-        nested: bool,
+        level: Level,
         out: &mut Vec<List>,
     ) -> Result<bool, LexError> {
         let outer = mark.lexer.dialects;
         if !partitions(&groups, outer) {
-            return self.refuse_element(mark, nested, out);
+            return self.refuse_element(mark, level, out);
         }
         let mut branches = Vec::with_capacity(groups.len());
         for &dialects in &groups {
@@ -223,7 +262,7 @@ impl Parser<'_, '_> {
                 at: 0,
                 clean: false,
             };
-            if let Err(error) = self.advance(mark, &mut branch, stop, nested) {
+            if let Err(error) = self.advance(mark, &mut branch, stop, level) {
                 return Err(self.hand_up(mark, &groups, dialects, error));
             }
             branches.push(branch);
@@ -246,12 +285,14 @@ impl Parser<'_, '_> {
             };
             self.enter(mark, behind);
             let dialects = behind.dialects;
-            if let Err(error) = self.advance(mark, behind, stop, nested) {
+            if let Err(error) = self.advance(mark, behind, stop, level) {
                 return Err(self.hand_up(mark, &groups, dialects, error));
             }
         }
         let far = branches.iter().map(|b| b.at).max().unwrap_or(0);
-        if nested && branches.iter().any(|b| b.at != far) {
+        // A body that is still pending would be read after the alternative is
+        // built, and no branch would get it.
+        if level != Level::Input && branches.iter().any(|b| b.at != far || !b.clean) {
             // The groups end the list at different places: the element around
             // it has to be read per group.
             self.rewind(mark);

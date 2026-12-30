@@ -1,5 +1,6 @@
 //! Lists, and-or lists and pipelines.
 
+use super::fork::Level;
 use super::{Class, Failure, Parse, Parser};
 use crate::ast::{
     AndOrOp, AndOrTail, Command, List, Opaque, OpaqueReason, PipeOp, Pipeline, PipelinePrefix,
@@ -73,7 +74,7 @@ impl Parser<'_, '_> {
             if stop.stops(class) {
                 return Ok(lists);
             }
-            self.list(stop, &mut lists)?;
+            self.forked_body_list(stop, &mut lists)?;
         }
     }
 
@@ -107,17 +108,18 @@ impl Parser<'_, '_> {
     pub(super) fn top_level(&mut self, stop: &Stop) -> Vec<List> {
         let mut lists = Vec::new();
         // At the top level no step fails: what cannot be read is recovered.
-        while let Ok(true) = self.forked_step(stop, false, &mut lists) {}
+        while let Ok(true) = self.forked_step(stop, Level::Input, &mut lists) {}
         lists
     }
 
     /// Reads the next list, or what cannot be read in its place; `false` at
-    /// the stop token. In a nested list, what the tokenizer cannot read and a
-    /// refusal of the rest by the parser fail the enclosing word.
+    /// the stop token. In a substitution, what the tokenizer cannot read and a
+    /// refusal of the rest by the parser fail the enclosing word. In the body
+    /// of a compound command every failure is returned.
     pub(super) fn step(
         &mut self,
         stop: &Stop,
-        nested: bool,
+        level: Level,
         out: &mut Vec<List>,
     ) -> Result<bool, LexError> {
         self.skip_newlines(true);
@@ -131,6 +133,12 @@ impl Parser<'_, '_> {
             if self.lex.has_split() {
                 return Ok(true);
             }
+            // The failure is dropped here: the element around the body is read
+            // again per group and fails there.
+            if level == Level::Body {
+                return Err(LexError::DialectSyntax);
+            }
+            let nested = level == Level::Substitution;
             match failure.opaque.reason {
                 OpaqueReason::Unreadable(error) if nested && failure.fatal => return Err(error),
                 OpaqueReason::TooDeep if nested && failure.fatal => {
@@ -186,7 +194,7 @@ impl Parser<'_, '_> {
     /// the parser, fails the enclosing word.
     pub(super) fn nested_lists(&mut self, stop: &Stop) -> Result<Vec<List>, LexError> {
         let mut lists = Vec::new();
-        while self.forked_step(stop, true, &mut lists)? {}
+        while self.forked_step(stop, Level::Substitution, &mut lists)? {}
         Ok(lists)
     }
 
@@ -223,7 +231,7 @@ impl Parser<'_, '_> {
     /// when it is read. The list does not come back as a return value: that
     /// would add copies of it to the frame of every caller, and the frames of
     /// one nesting level are what the 256 KB stack test bounds.
-    fn list(&mut self, stop: &Stop, out: &mut Vec<List>) -> Parse<()> {
+    pub(super) fn list(&mut self, stop: &Stop, out: &mut Vec<List>) -> Parse<()> {
         let first = self.pipeline()?;
         let mut rest = Vec::new();
         loop {

@@ -564,3 +564,59 @@ fn a_line_continuation_between_two_parentheses_is_refused() {
         );
     }
 }
+
+/// The alternative stands in the body that meets the point: the command around
+/// it is read once, and so is what follows in the body.
+#[test]
+fn a_divergence_in_a_compound_body_splits_only_that_body() {
+    for input in [
+        "{ d; a &>f b; c; }; e",
+        "( d; a &>f b; c ); e",
+        "if d; then a &>f b; c; fi; e",
+        "while d; do a &>f b; c; done; e",
+        "for i in x; do d; a &>f b; c; done; e",
+        "case x in y) d; a &>f b; c;; esac; e",
+        "f() { d; a &>f b; c; }; e",
+        "{ { d; a &>f b; c; }; }; e",
+    ] {
+        let program = parse_in(input, ALL);
+        assert_eq!(alternatives(&program), [], "{input:?}");
+        assert!(format!("{program:?}").contains("Alt("), "{input:?}");
+        let commands = |dialect| {
+            let mut run = run_by(input, &program, dialect);
+            run.retain(|text| *text != "d" && *text != "e");
+            run
+        };
+        assert_eq!(commands(DialectSet::BASH5), ["a &>f b", "c"], "{input:?}");
+        assert_eq!(commands(DialectSet::POSIX), ["a", ">f b", "c"], "{input:?}");
+        assert_read_alike(input);
+    }
+}
+
+/// A body whose alternative cannot stand inside it is read per group as part
+/// of the command around it: a group that fails in it, and a here-document
+/// whose body comes after the alternative.
+#[test]
+fn a_body_that_cannot_hold_its_alternative_splits_the_command_around_it() {
+    for input in [
+        "{ a |& b; }; e",
+        "{ cat <<E && a &>f b; }\n$(x)\nE\ne",
+        "{ cat <<E; a &>f b; }\n$(x)\nE\ne",
+    ] {
+        let program = parse_in(input, ALL);
+        assert_read_alike(input);
+        assert_eq!(set(&alternatives(&program)), ALL, "{input:?}");
+    }
+}
+
+#[test]
+fn divergences_in_nested_bodies_are_linear() {
+    for (open, close) in [
+        ("{ ", "; }"),
+        ("( ", " )"),
+        ("if a; then ", "; fi"),
+        ("{ a &>f b; ", "; }"),
+    ] {
+        assert_linear(&format!("{}x &>f y{}", open.repeat(31), close.repeat(31)));
+    }
+}
