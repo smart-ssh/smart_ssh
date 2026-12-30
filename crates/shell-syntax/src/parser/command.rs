@@ -580,8 +580,8 @@ fn starts_subscript(text: &str) -> bool {
 
 /// Whether the text between the brackets of a subscript ends where every shell
 /// ends it. mksh, posh and bash 3.2 count brackets that are quoted or inside
-/// an expansion, so all of them must pair up, and none may stand next to a
-/// quote, a backslash or a backtick.
+/// an expansion, so all of them must pair up, and a subscript with brackets
+/// holds no quote, backslash or backtick.
 fn is_plain_subscript(inner: &str) -> bool {
     let mut depth = 0usize;
     let mut brackets = false;

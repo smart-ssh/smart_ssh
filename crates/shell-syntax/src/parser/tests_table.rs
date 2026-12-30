@@ -998,6 +998,8 @@ fn glued_text_after_an_array_value_refuses_the_rest() {
         "a=(x)(id)",
         "a=(x)<(id)",
         "a=(x)>(id)",
+        // A continuation hides what follows the redirection byte.
+        "a=(x)<\\\nf; id",
         "a=(x)2>f; id",
         "a=(x)\r\nid",
         "a+=()#; id",

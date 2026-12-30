@@ -13,7 +13,8 @@
 //! The parser never fails. Where it cannot read the text it puts an
 //! [`Opaque`] node with the reason and the span, and goes on after it: after a
 //! syntax error at the next token, after a form that cannot be read (by the
-//! tokenizer, or a subscript the shells end differently) at the end. A substitution nested too deep, or one
+//! tokenizer, or a subscript or array value whose end the shells see
+//! differently) at the end. A substitution nested too deep, or one
 //! the tokenizer cannot read, ends the input in one opaque node; a compound
 //! command nested too deep recovers. Nothing is dropped silently.
 //!

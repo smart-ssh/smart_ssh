@@ -385,13 +385,13 @@ impl<'a> Lexer<'a> {
         self.pos
     }
 
-    /// The text this cursor reads.
     /// The text from `from` to where this lexer stops reading: the end of
     /// the input, or of the text between backticks.
     pub(crate) fn text_from(&self, from: usize) -> &'a str {
         self.input.get(from..self.limit).unwrap_or("")
     }
 
+    /// The text this cursor reads.
     pub fn input(&self) -> &'a str {
         self.input
     }
