@@ -410,6 +410,9 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   gleichgültig, wie viele andere Sitzungen inzwischen geschlossen wurden. Der
   Kern merkt sich dafür nur Sitzungen, die laufende Aufrufe noch halten, nicht
   die geschlossenen. Ein Aufruf ohne Sitzung bekommt wie bisher keine Aufgabe.
+  Die Anwendung hinter dem Server muss eine Sitzung als geschlossen melden,
+  bevor sie die Schließmitteilung verschickt; je Aufruf zählt nur die zuerst
+  gemeldete Sitzung.
   Genehmigt der Nutzer das Kommando, ohne dass ein Zugriff darauf entsteht
   (etwa weil es schon ohne Start fertig ist), ist die Entscheidung
   „abgeschlossen“ und trägt das fertige Ergebnis (geschwärzt und gefenct wie

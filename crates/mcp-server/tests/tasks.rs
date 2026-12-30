@@ -627,12 +627,16 @@ async fn test_task_offered_after_the_session_closed_is_not_given_to_the_client()
         let client = client.clone();
         tokio::spawn(async move { client.call_tool_once(propose("run")).await })
     };
-    let ctx = loop {
-        if let Some(ctx) = state.lock().unwrap().answer_ctx.last().cloned() {
-            break ctx;
+    let ctx = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(ctx) = state.lock().unwrap().answer_ctx.last().cloned() {
+                break ctx;
+            }
+            tokio::task::yield_now().await;
         }
-        tokio::task::yield_now().await;
-    };
+    })
+    .await
+    .expect("the extension was never asked");
     set.notify_session_closed(&ctx).await;
     for other in 0..300u128 {
         let other_ctx = ctx
@@ -643,8 +647,13 @@ async fn test_task_offered_after_the_session_closed_is_not_given_to_the_client()
     release.notify_one();
     // The approved command runs on without a task until it finishes.
     tokio::time::sleep(Duration::from_millis(200)).await;
-    finish.notify_waiters();
-    let response = call.await.unwrap().unwrap();
+    // Stores a permit, so the wakeup is not lost if the command waits later.
+    finish.notify_one();
+    let response = tokio::time::timeout(Duration::from_secs(10), call)
+        .await
+        .expect("the call did not end")
+        .unwrap()
+        .unwrap();
     assert!(
         !matches!(response, CallToolResponse::Task(_)),
         "got {response:?}"
@@ -672,8 +681,13 @@ async fn test_task_of_a_session_closed_before_the_call_registered_it_is_not_give
     gate.notify_one();
     // The approved command runs on without a task until it finishes.
     tokio::time::sleep(Duration::from_millis(200)).await;
-    finish.notify_waiters();
-    let response = call.await.unwrap().unwrap();
+    // Stores a permit, so the wakeup is not lost if the command waits later.
+    finish.notify_one();
+    let response = tokio::time::timeout(Duration::from_secs(10), call)
+        .await
+        .expect("the call did not end")
+        .unwrap()
+        .unwrap();
     assert!(
         !matches!(response, CallToolResponse::Task(_)),
         "got {response:?}"

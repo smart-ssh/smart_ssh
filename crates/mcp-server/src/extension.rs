@@ -208,19 +208,37 @@ impl ApprovalSignal {
     /// approves; otherwise the hooks of this call see no instance. A call
     /// that announced tasks is answered as a task only after this, and only
     /// while its confirmation timeout runs; without it the call goes on as
-    /// without tasks. `is_open` tells whether the session is still open; it
-    /// is asked after the session is registered, so a close that finished
+    /// without tasks. Only the first report counts for the life of the call;
+    /// later ones are ignored.
+    ///
+    /// `is_open` tells whether the session is still open; it is asked after
+    /// the session is registered. The backend must report the session closed
+    /// (`is_open` returns `false`) before it sends the close notification
+    /// ([`ExtensionSet::notify_session_closed`]): then a close that finished
     /// before the registration (and so was not seen by it) is caught here and
     /// one that finishes later is seen by the registration.
     pub fn session_acquired(&self, instance: McpSessionInstance, is_open: impl FnOnce() -> bool) {
+        // Replacing the registration would drop it, and with it a close it
+        // has already seen.
+        if self.instance.borrow().is_some() {
+            tracing::warn!(origin = "mcp", "mcp session reported twice for one call");
+            return;
+        }
         let registration = Arc::new(OpenSessions::register(&self.sessions, instance));
         if !is_open() {
             self.sessions.mark_closed(instance);
         }
-        self.instance.send_replace(Some(AcquiredSession {
-            instance,
-            _registration: registration,
-        }));
+        // Checked again under the channel's lock, for concurrent reports.
+        self.instance.send_if_modified(|current| {
+            let first = current.is_none();
+            if first {
+                *current = Some(AcquiredSession {
+                    instance,
+                    _registration: registration,
+                });
+            }
+            first
+        });
     }
 
     /// The sink for the live output of this call's command.

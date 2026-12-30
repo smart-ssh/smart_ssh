@@ -224,6 +224,29 @@ async fn test_late_task_of_a_session_closed_before_registration_is_refused() {
     assert_eq!(set.task_count(), 0);
 }
 
+/// Issue #2281: a second report on the same call signal does not replace the
+/// first registration, so a close of the first session (before or after the
+/// second report) is not forgotten.
+#[tokio::test(start_paused = true)]
+async fn test_repeated_session_report_keeps_the_first_registration() {
+    for close_first in [true, false] {
+        let (set, ext, pending) = gated_set();
+        let (signal, instance_rx, ctx) = call_in_session(&set, 1);
+        if close_first {
+            close_instance(&set, 1).await;
+        }
+        signal.session_acquired(McpSessionInstance::new(2), || true);
+        if !close_first {
+            close_instance(&set, 1).await;
+        }
+        assert_eq!(instance_rx.current(), Some(McpSessionInstance::new(1)));
+        ext.0.notify_one();
+        let task = set.answer_as_task(&ctx, &pending).await;
+        assert!(task.is_none(), "close_first = {close_first}");
+        assert_eq!(set.task_count(), 0);
+    }
+}
+
 /// Issue #2281: a task of a session that is still open is kept, also after
 /// more than 256 other sessions closed.
 #[tokio::test(start_paused = true)]
