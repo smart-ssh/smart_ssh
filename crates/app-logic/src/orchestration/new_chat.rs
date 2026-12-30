@@ -253,11 +253,11 @@ mod tests {
         (session, store, id, tmp)
     }
 
-    /// Issue #2047 review: the reset of the announced notes and the clearing
-    /// of the history are one step under the record's lock, so no note entry
-    /// is recorded between them.
+    /// Issue #2047 review: reopening the note snapshot and clearing the history
+    /// are one step under the record's lock, so no note entry is recorded
+    /// between them.
     #[tokio::test]
-    async fn test_new_chat_resets_record_and_history_under_one_lock() {
+    async fn test_new_chat_reopens_the_snapshot_and_clears_the_history_under_one_lock() {
         // Not persisted: no title is generated first, which reads the parts too.
         let session = test_session(Vec::new(), MockSshTransport::default());
         let emitter = TestEmitter::default();

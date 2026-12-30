@@ -609,15 +609,15 @@ async fn run_one_round(
         emit_chat_response_cancelled(emitter, session_id);
         return RoundOutcome::StoppedBeforeSend;
     }
-    // Issue #169: geklont, weil ein abgelehnter Request mit Web-Werkzeugen
-    // genau einmal mit demselben (bereits kompaktierten und geschwärzten)
-    // Kontext wiederholt wird, s. `AiError::WebResearchRejected` unten.
     // Issue #2047: from this request on the provider caches the system text, so
     // later note changes go into the history.
     session
         .ai
         .note_snapshot_open
         .store(false, std::sync::atomic::Ordering::SeqCst);
+    // Issue #169: geklont, weil ein abgelehnter Request mit Web-Werkzeugen
+    // genau einmal mit demselben (bereits kompaktierten und geschwärzten)
+    // Kontext wiederholt wird, s. `AiError::WebResearchRejected` unten.
     let mut stream = session.ai.provider.send(request_context.clone());
     crate::events::emit_chat_ai_request_started(emitter, session_id, &session.ai.label);
     let mut trace = RequestTrace::new();

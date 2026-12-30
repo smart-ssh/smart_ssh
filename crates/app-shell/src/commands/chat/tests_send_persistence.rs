@@ -1965,3 +1965,39 @@ async fn test_note_changed_before_the_first_message_of_a_new_chat_is_only_sent_i
         assert!(!has_note_entry(&sent[0]));
     }
 }
+
+/// Issue #2047: a first message stopped before its request goes out leaves the
+/// snapshot open, so a note changed afterwards is used in its current state.
+#[tokio::test]
+async fn test_stopped_first_send_leaves_the_note_snapshot_open() {
+    let _guard = lock_async().await;
+    let app = test_app();
+    let handle = app.handle();
+    let (session, contexts) = session_connected_with_note("NOTIZ-ALT").await;
+    // The pacing wait before the request is where the stop arrives. A time in
+    // the future makes the wait independent of how long the setup takes.
+    *session.ai.request_paced_at.lock().await =
+        Some(tokio::time::Instant::now() + std::time::Duration::from_secs(60));
+
+    let stopped = send_with_notes(handle, &session, &contexts, &["NOTIZ-ALT"]);
+    let stop = async {
+        while session.ai.context.lock().await.history.is_empty() {
+            tokio::task::yield_now().await;
+        }
+        session.request_auto_continue_stop();
+    };
+    let (stopped, ()) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        Box::pin(async { tokio::join!(stopped, stop) }),
+    )
+    .await
+    .expect("the stopped turn must end");
+    assert!(stopped.is_empty(), "the first request must not go out");
+
+    let sent = send_with_notes(handle, &session, &contexts, &["NOTIZ-NEU"]).await;
+
+    assert_eq!(sent.len(), 1);
+    assert!(!format!("{:?}", sent[0]).contains("NOTIZ-ALT"));
+    assert!(sent[0].system_context.contains("NOTIZ-NEU"));
+    assert!(!has_note_entry(&sent[0]));
+}
