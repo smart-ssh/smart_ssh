@@ -1,5 +1,6 @@
 use crate::sync::lock_tolerating_poison;
 use std::cmp::Ordering;
+use std::collections::HashSet;
 
 use async_trait::async_trait;
 
@@ -455,7 +456,8 @@ impl<S: PolicyStore> FilterEngine<S> {
                 self.evaluate_ambiguous_explained(command, reason, rules, depth)
             }
             ParseResult::Segments(segments) if segments.len() == 1 => {
-                let mut trace = self.evaluate_segment_explained(&segments[0], rules, depth);
+                let mut trace =
+                    self.evaluate_segment_explained(&segments[0], rules, depth, &HashSet::new());
                 trace.segment_index = Some(0);
                 trace
             }
@@ -464,7 +466,8 @@ impl<S: PolicyStore> FilterEngine<S> {
                     .iter()
                     .enumerate()
                     .map(|(index, segment)| {
-                        let mut trace = self.evaluate_segment_explained(segment, rules, depth);
+                        let mut trace =
+                            self.evaluate_segment_explained(segment, rules, depth, &HashSet::new());
                         trace.segment_index = Some(index);
                         trace
                     })
@@ -489,13 +492,15 @@ impl<S: PolicyStore> FilterEngine<S> {
 
     /// Wertet genau ein Teilkommando aus — Hard-Blacklist, Nutzerregeln und
     /// rekursiv jede darin gefundene Command-Substitution (als
-    /// `sub_command_traces`, s. `EvaluationTrace`-Doc-Kommentar).
+    /// `sub_command_traces`, s. `EvaluationTrace`-Doc-Kommentar). Code in
+    /// `checked` is not evaluated again: the caller has it in its trace.
     #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
     fn evaluate_segment_explained(
         &self,
         raw_segment: &str,
         rules: &[Rule],
         depth: usize,
+        checked: &HashSet<String>,
     ) -> EvaluationTrace {
         let normalized = parser::normalize_whitespace(raw_segment);
         // `elevated` wird bewusst nicht in die öffentliche `Decision`
@@ -550,6 +555,7 @@ impl<S: PolicyStore> FilterEngine<S> {
 
         let mut sub_command_traces: Vec<EvaluationTrace> = inner_contents
             .into_iter()
+            .filter(|inner| !checked.contains(inner))
             .map(|inner| {
                 as_kind(
                     self.evaluate_parsed_explained(&inner, rules, depth + 1),
@@ -584,7 +590,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 source
                     .codes()
                     .iter()
-                    .filter(|code| !code.trim().is_empty())
+                    .filter(|code| !code.trim().is_empty() && !checked.contains(*code))
                     .map(|code| {
                         as_kind(
                             self.evaluate_parsed_explained(code, rules, depth + 1),
@@ -604,6 +610,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         let runner_traces: Vec<EvaluationTrace> = runner
             .codes
             .iter()
+            .filter(|code| !checked.contains(*code))
             .map(|code| {
                 as_kind(
                     self.evaluate_parsed_explained(code, rules, depth + 1),
@@ -630,7 +637,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             codes = parser::eval_codes(&original_literal);
         }
         let is_eval = !codes.is_empty();
-        codes.retain(|code| !code.trim().is_empty());
+        codes.retain(|code| !code.trim().is_empty() && !checked.contains(code));
         if is_eval {
             opaque_reasons.push("`eval` führt seine Argumente als Shell-Code aus");
             // Like `bash -c "..."`: the code `eval` runs is evaluated as a
@@ -647,7 +654,9 @@ impl<S: PolicyStore> FilterEngine<S> {
         // (`(docker rm -f prod)`, `{ docker rm -f prod`) are evaluated like
         // the code of `eval`; the compound syntax already asks for
         // `Confirm`.
-        if let Some(body) = prefix_words::group_body(&raw_text).or_else(|| group_body(&raw_literal))
+        if let Some(body) = prefix_words::group_body(&raw_text)
+            .or_else(|| group_body(&raw_literal))
+            .filter(|body| !checked.contains(*body))
         {
             code_traces.push(as_kind(
                 self.evaluate_parsed_explained(body, rules, depth + 1),
@@ -663,7 +672,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         for deferred in texts.iter().filter_map(|text| parser::deferred_code(text)) {
             deferred_kind = Some(deferred.kind);
             for code in deferred.codes {
-                if !code.trim().is_empty() && !codes.contains(&code) {
+                if !code.trim().is_empty() && !codes.contains(&code) && !checked.contains(&code) {
                     codes.push(code);
                 }
             }

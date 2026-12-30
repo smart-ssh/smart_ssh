@@ -2,8 +2,9 @@
 //! comes from (code argument, stdin or a script operand), read from each
 //! program's own option syntax.
 
-use super::resolve_effective_command;
-use super::stdin_path::{is_stdin_path, mark_splitting_expansions, rest_names_stdin};
+use super::shell_option_names::{letter_option, LetterOption};
+use super::stdin_path::{can_split, is_stdin_path, mark_expansions, rest_names_stdin, unmarked};
+use super::{normalize_blanks, resolve_effective_command, strip_substitutions_with};
 
 /// Where a shell, interpreter or `source` call takes the program it runs
 /// from — see [`program_source`].
@@ -20,7 +21,9 @@ pub(crate) enum ProgramSource {
     CodeAndStdin(Vec<String>),
     /// The program is read from stdin (`... | sh`, `bash -s`, `python3 -`,
     /// `source /dev/stdin`, `bash /dev/std*`, `python3 -i script.py`,
-    /// `python3 -m pdb script.py`); its text never appears in the command.
+    /// `python3 -m pdb script.py`), or may be read from there because an
+    /// expansion in the options or the script word can turn into any words
+    /// (see [`expansion_reads_stdin`]); its text never appears in the command.
     Stdin,
     /// A script or module operand the engine can see (`bash deploy.sh`).
     Operand,
@@ -64,7 +67,7 @@ impl ProgramSource {
     fn also_reading_stdin(self) -> Self {
         match self {
             ProgramSource::Code(codes) => ProgramSource::CodeAndStdin(codes),
-            ProgramSource::Operand => ProgramSource::Stdin,
+            ProgramSource::Operand | ProgramSource::Opaque => ProgramSource::Stdin,
             other => other,
         }
     }
@@ -84,28 +87,28 @@ impl ProgramSource {
 /// [`ProgramSource::Opaque`] (fail closed): the engine cannot tell whether
 /// it swallows the next word, and guessing "no" would let an option value
 /// pass for the script operand (`| bash -o errexit`).
-struct OptionSpec {
+pub(super) struct OptionSpec {
     /// Short options that say "the first operand is the code" (POSIX
     /// shells' `-c`, also inside clusters such as `-xc`).
-    code_operand: &'static str,
+    pub(super) code_operand: &'static str,
     /// Short options that make a shell or interpreter read its program from
     /// stdin (`-s`, csh `-t`/`-i`, Python/Node `-i`, PHP `-a`). In a shell
     /// with `+x` options, `+s` counts as well, on purpose: it only costs a
     /// confirmation.
-    stdin_flag: &'static str,
+    pub(super) stdin_flag: &'static str,
     /// Short options whose value is code (`perl -e CODE`, `fish -c CODE`).
-    code_value: &'static str,
+    pub(super) code_value: &'static str,
     /// Short options whose value is a script or module to run (`python3 -m`).
-    script_value: &'static str,
+    pub(super) script_value: &'static str,
     /// Short options that take a value, attached (the rest of the cluster)
     /// or as the next word. When unsure whether an option takes a value, it
     /// belongs here: swallowing one word too many can only make a script
     /// operand look missing, which reads as "stdin" and escalates.
-    value: &'static str,
+    pub(super) value: &'static str,
     /// Short options that always take the *next word* as their value, even
     /// inside a cluster, while the rest of the cluster is still read as
     /// options (`bash -oc errexit CODE` runs `CODE`).
-    next_word_value: &'static str,
+    pub(super) next_word_value: &'static str,
     /// Options (among `value`) whose value names a shell option and may be
     /// that option's single letter: ksh93 reads `-oc`, `-o c` as `-c`. A
     /// one-letter value that is a code or stdin option counts as that
@@ -120,18 +123,20 @@ struct OptionSpec {
     /// rest of the cluster is still read as options (`perl -l0e CODE`,
     /// `ruby -W2e CODE`). A hexadecimal value (`perl -0x1ff`) makes the
     /// call [`ProgramSource::Opaque`]: hex digits include `e`.
-    digit_value: &'static str,
+    pub(super) digit_value: &'static str,
     /// Short options whose value can only be attached and whose end is not
     /// known (`perl -Mstrict`, `ruby -Ku`). If the rest of the cluster
     /// contains a code, stdin or script option character, the call is
     /// [`ProgramSource::Opaque`] (fail closed): the program might read it
     /// as that option.
-    attached_value: &'static str,
+    pub(super) attached_value: &'static str,
     /// Characters of `attached_value` that also make the program read code
     /// from stdin (`perl -d`: the debugger takes commands from stdin).
     attached_stdin: &'static str,
     /// Modules after `-m` that read code from stdin (`python3 -m code`,
     /// `-m pdb script.py`), with their submodules (`-m asyncio.__main__`).
+    /// Where the list is not empty, a module name with an expansion or a
+    /// pattern counts as one of them.
     stdin_modules: &'static [&'static str],
     /// Whether `+x`-style options exist (`sh +x`, `bash +o history`).
     plus_options: bool,
@@ -580,43 +585,89 @@ pub(crate) fn program_source(literal: &str) -> Option<ProgramSource> {
         return Some(ProgramSource::Opaque);
     };
     let args = words.get(1..).unwrap_or_default();
-    let source = analyse_program(&kind, args);
-    // Once more with the expansions that can become several words marked
-    // (see `mark_splitting_expansions`): that reading only adds stdin.
-    let splits_to_stdin = mark_splitting_expansions(&resolved)
-        .and_then(|marked| shell_words::split(&marked).ok())
-        .is_some_and(|words| {
-            matches!(
-                analyse_program(&kind, words.get(1..).unwrap_or_default()),
-                ProgramSource::Stdin | ProgramSource::CodeAndStdin(_)
-            )
-        });
-    Some(if splits_to_stdin {
+    let source = analyse_program(&kind, args).source;
+    Some(if expansion_reads_stdin(literal) {
         source.also_reading_stdin()
     } else {
         source
     })
 }
 
-fn analyse_program(kind: &ProgramKind, args: &[String]) -> ProgramSource {
+/// Whether a shell, interpreter or `source` call may read stdin because of
+/// an expansion: one that can turn into several words stands in an option,
+/// an option value or the script word, or a Python module name has one
+/// (see [`analyse_options`]). The arguments of a script do not count.
+///
+/// Command substitutions are read as the expansion `$_`, in the quotes they
+/// stand in.
+fn expansion_reads_stdin(command: &str) -> bool {
+    let (text, _) = strip_substitutions_with(command, "$_");
+    let resolved = resolve_effective_command(&normalize_blanks(&text));
+    let Some(kind) = resolved.split_whitespace().next().and_then(program_kind) else {
+        return false;
+    };
+    let Ok(marked) = shell_words::split(&mark_expansions(&resolved)) else {
+        return false;
+    };
+    let marked = marked.get(1..).unwrap_or_default();
+    let words: Vec<String> = marked.iter().map(|word| unmarked(word)).collect();
+    let analysis = analyse_program(&kind, &words);
+    matches!(
+        analysis.source,
+        ProgramSource::Stdin | ProgramSource::CodeAndStdin(_)
+    ) || marked.iter().enumerate().any(|(index, word)| {
+        (index < analysis.options_end && can_split(word, true))
+            || (Some(index) == analysis.script_word && can_split(word, false))
+    })
+}
+
+/// What [`analyse_program`] reads from the words behind a program name.
+struct Analysis {
+    source: ProgramSource,
+    /// The words before this index are options and option values.
+    options_end: usize,
+    /// The word that is the script or the file to read, if there is one.
+    script_word: Option<usize>,
+}
+
+impl Analysis {
+    /// A call whose words cannot be told apart: all of them may be options.
+    fn opaque(words: usize) -> Analysis {
+        Analysis {
+            source: ProgramSource::Opaque,
+            options_end: words,
+            script_word: None,
+        }
+    }
+}
+
+fn analyse_program(kind: &ProgramKind, args: &[String]) -> Analysis {
     match *kind {
         ProgramKind::Source => {
             // A leading `--` ends the options of `source` and `.`.
-            let operands = match args.split_first() {
-                Some((first, rest)) if first == "--" => rest,
-                _ => args,
-            };
-            if rest_names_stdin(operands) {
+            let options_end = usize::from(args.first().is_some_and(|first| first == "--"));
+            let operands = &args[options_end..];
+            let source = if rest_names_stdin(operands) {
                 ProgramSource::Stdin
             } else {
                 ProgramSource::Operand
+            };
+            Analysis {
+                source,
+                options_end,
+                script_word: (!operands.is_empty()).then_some(options_end),
             }
         }
         ProgramKind::WithOptions(spec, is_shell) => analyse_options(spec, is_shell, args),
-        ProgramKind::EitherShell(a, b) => merge_program_sources(
-            analyse_options(a, true, args),
-            analyse_options(b, true, args),
-        ),
+        ProgramKind::EitherShell(a, b) => {
+            let a = analyse_options(a, true, args);
+            let b = analyse_options(b, true, args);
+            Analysis {
+                source: merge_program_sources(a.source, b.source),
+                options_end: a.options_end.max(b.options_end),
+                script_word: a.script_word.max(b.script_word),
+            }
+        }
     }
 }
 
@@ -673,8 +724,8 @@ fn unclassified_shell_source(program: &str, resolved: &str) -> Option<ProgramSou
     }
     Some(
         match merge_program_sources(
-            analyse_options(&BASH_LIKE_SHELL_OPTIONS, true, args),
-            analyse_options(&KSH_LIKE_SHELL_OPTIONS, true, args),
+            analyse_options(&BASH_LIKE_SHELL_OPTIONS, true, args).source,
+            analyse_options(&KSH_LIKE_SHELL_OPTIONS, true, args).source,
         ) {
             source @ (ProgramSource::Code(_)
             | ProgramSource::CodeAndStdin(_)
@@ -719,301 +770,7 @@ fn merge_program_sources(a: ProgramSource, b: ProgramSource) -> ProgramSource {
     }
 }
 
-/// Option names (normalised: lower case, without `-`/`_`) that zsh and the
-/// ksh family accept for `-o`/`+o` and that do not change where the shell
-/// reads its program from. Any other multi-letter name makes the call
-/// [`ProgramSource::Opaque`] (fail closed): the shell might read it as a
-/// short option (ksh93 ignores `-`/`_` in names, so `-o c_` means `-c`),
-/// as an abbreviation, or as a name this list does not know yet.
-const KNOWN_SHELL_OPTION_NAMES: &[&str] = &[
-    // ksh93, mksh and the POSIX `set -o` names.
-    "allexport",
-    "bgnice",
-    "braceexpand",
-    "emacs",
-    "errexit",
-    "errtrace",
-    "functrace",
-    "globstar",
-    "gmacs",
-    "hashall",
-    "histexpand",
-    "history",
-    "ignoreeof",
-    "inheritxtrace",
-    "interactive",
-    "keyword",
-    "letoctal",
-    "login",
-    "markdirs",
-    "monitor",
-    "multiline",
-    "noclobber",
-    "noexec",
-    "noglob",
-    "nohup",
-    "nolog",
-    "notify",
-    "nounset",
-    "physical",
-    "pipefail",
-    "posix",
-    "privileged",
-    "restricted",
-    "sh",
-    "showme",
-    "trackall",
-    "utf8mode",
-    "verbose",
-    "vi",
-    "viesccomplete",
-    "viraw",
-    "vitabcomplete",
-    "xtrace",
-    // zsh (names that are not already listed above).
-    "aliases",
-    "alwayslastprompt",
-    "alwaystoend",
-    "appendhistory",
-    "autocd",
-    "autolist",
-    "automenu",
-    "autonamedirs",
-    "autoparamkeys",
-    "autoparamslash",
-    "autopushd",
-    "autoremoveslash",
-    "autoresume",
-    "badpattern",
-    "banghist",
-    "bareglobqual",
-    "bashautolist",
-    "bashrematch",
-    "beep",
-    "braceccl",
-    "bsdecho",
-    "caseglob",
-    "casematch",
-    "cbases",
-    "cdablevars",
-    "chasedots",
-    "chaselinks",
-    "checkjobs",
-    "checkrunningjobs",
-    "clobber",
-    "combiningchars",
-    "completealiases",
-    "completeinword",
-    "correct",
-    "correctall",
-    "cprecedences",
-    "cshjunkiehistory",
-    "cshjunkieloops",
-    "cshjunkiequotes",
-    "cshnullcmd",
-    "cshnullglob",
-    "equals",
-    "errreturn",
-    "evallineno",
-    "exec",
-    "extendedglob",
-    "extendedhistory",
-    "flowcontrol",
-    "functionargzero",
-    "glob",
-    "globalexport",
-    "globalrcs",
-    "globassign",
-    "globcomplete",
-    "globdots",
-    "globsubst",
-    "hashcmds",
-    "hashdirs",
-    "hashexecutablesonly",
-    "hashlistall",
-    "histallowclobber",
-    "histbeep",
-    "histexpiredupsfirst",
-    "histfcntllock",
-    "histfindnodups",
-    "histignorealldups",
-    "histignoredups",
-    "histignorespace",
-    "histlexwords",
-    "histnofunctions",
-    "histnostore",
-    "histreduceblanks",
-    "histsavebycopy",
-    "histsavenodups",
-    "histsubstpattern",
-    "histverify",
-    "hup",
-    "ignorebraces",
-    "ignoreclosebraces",
-    "incappendhistory",
-    "incappendhistorytime",
-    "interactivecomments",
-    "ksharrays",
-    "kshautoload",
-    "kshglob",
-    "kshoptionprint",
-    "kshtypeset",
-    "kshzerosubscript",
-    "listambiguous",
-    "listbeep",
-    "listpacked",
-    "listrowsfirst",
-    "listtypes",
-    "localloops",
-    "localoptions",
-    "localpatterns",
-    "localtraps",
-    "longlistjobs",
-    "magicequalsubst",
-    "mailwarning",
-    "menucomplete",
-    "multibyte",
-    "multifuncdef",
-    "multios",
-    "nomatch",
-    "nullglob",
-    "numericglobsort",
-    "octalzeroes",
-    "overstrike",
-    "pathdirs",
-    "pathscript",
-    "posixaliases",
-    "posixargzero",
-    "posixbuiltins",
-    "posixcd",
-    "posixidentifiers",
-    "posixjobs",
-    "posixstrings",
-    "posixtraps",
-    "printeightbit",
-    "printexitvalue",
-    "promptbang",
-    "promptcr",
-    "promptpercent",
-    "promptsp",
-    "promptsubst",
-    "pushdignoredups",
-    "pushdminus",
-    "pushdsilent",
-    "pushdtohome",
-    "rcexpandparam",
-    "rcquotes",
-    "rcs",
-    "recexact",
-    "rematchpcre",
-    "rmstarsilent",
-    "rmstarwait",
-    "sharehistory",
-    "shfileexpansion",
-    "shglob",
-    "shnullcmd",
-    "shoptionletters",
-    "shortloops",
-    "shortrepeat",
-    "shwordsplit",
-    "singlecommand",
-    "singlelinezle",
-    "sourcetrace",
-    "sunkeyboardhack",
-    "transientrprompt",
-    "trapsasync",
-    "typesetsilent",
-    "typesettounset",
-    "unset",
-    "warncreateglobal",
-    "warnnestedvar",
-    "zle",
-];
-
-/// Option names (normalised as above) that make the shell read its program
-/// from stdin, like `-s`: zsh's `SHIN_STDIN`, mksh's `stdin`.
-const STDIN_SHELL_OPTION_NAMES: &[&str] = &["shinstdin", "stdin"];
-
-/// What an option name given to `-o` means (see
-/// [`OptionSpec::letter_name_value`]).
-enum LetterOption {
-    CodeOperand,
-    Stdin,
-    Opaque,
-}
-
-/// Reads `name`, the value of an `-o`-style option (`minus` is false for
-/// `+o`). The name is normalised first, the way ksh93 and zsh compare
-/// option names: `-`/`_` are dropped (`no-c`, `c_` → `noc`, `c`) and a
-/// leading `no` negates.
-///
-/// - A known option name ([`KNOWN_SHELL_OPTION_NAMES`]) or a harmless
-///   single letter (`x`) gives `None`.
-/// - A name meaning "read from stdin" ([`STDIN_SHELL_OPTION_NAMES`]) or the
-///   letter of a stdin option gives `Stdin`, the letter of the code option
-///   gives `CodeOperand`.
-/// - Everything else fails closed (`Opaque`): an unknown multi-letter name,
-///   an empty name, or a negated (`+o c`, `-o no-c`), case-folded (`-o C`)
-///   or value-taking (`-o o`) dangerous letter.
-fn letter_option(spec: &OptionSpec, name: &str, minus: bool) -> Option<LetterOption> {
-    let normalised: String = name.chars().filter(|&c| c != '-' && c != '_').collect();
-    let lower = normalised.to_ascii_lowercase();
-    let (negated, stripped) = match lower.strip_prefix("no") {
-        Some(rest) => (true, rest),
-        None => (false, lower.as_str()),
-    };
-    if STDIN_SHELL_OPTION_NAMES.contains(&lower.as_str()) {
-        return Some(if minus {
-            LetterOption::Stdin
-        } else {
-            LetterOption::Opaque
-        });
-    }
-    if negated && STDIN_SHELL_OPTION_NAMES.contains(&stripped) {
-        return Some(LetterOption::Opaque);
-    }
-    if KNOWN_SHELL_OPTION_NAMES.contains(&lower.as_str())
-        || (negated && KNOWN_SHELL_OPTION_NAMES.contains(&stripped))
-    {
-        return None;
-    }
-    // Single letter, case kept (ksh93 option letters are case-sensitive).
-    let letter = if normalised.chars().count() == 1 {
-        normalised.as_str()
-    } else if negated && stripped.chars().count() == 1 {
-        &normalised[2..]
-    } else {
-        return Some(LetterOption::Opaque);
-    };
-    let negated = letter.len() < normalised.len();
-    let c = letter.chars().next()?;
-    let dangerous = |d: char| {
-        spec.code_operand.contains(d)
-            || spec.stdin_flag.contains(d)
-            || spec.code_value.contains(d)
-            || spec.script_value.contains(d)
-            || spec.value.contains(d)
-            || spec.next_word_value.contains(d)
-            || spec.attached_value.contains(d)
-            || spec.digit_value.contains(d)
-    };
-    let folded = |d: char| dangerous(d.to_ascii_lowercase()) || dangerous(d.to_ascii_uppercase());
-    if !dangerous(c) {
-        return folded(c).then_some(LetterOption::Opaque);
-    }
-    if negated || !minus {
-        return Some(LetterOption::Opaque);
-    }
-    if spec.code_operand.contains(c) {
-        Some(LetterOption::CodeOperand)
-    } else if spec.stdin_flag.contains(c) {
-        Some(LetterOption::Stdin)
-    } else {
-        Some(LetterOption::Opaque)
-    }
-}
-
-fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> ProgramSource {
+fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Analysis {
     let mut codes: Vec<String> = Vec::new();
     let mut code_operand = false;
     let mut stdin = false;
@@ -1058,14 +815,14 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
             } else if in_list(spec.long_code) {
                 match inline.or_else(|| take_value("", &mut i)) {
                     Some(code) => codes.push(code),
-                    None => return ProgramSource::Opaque,
+                    None => return Analysis::opaque(args.len()),
                 }
             } else if in_list(spec.long_script) || in_list(spec.long_value) {
                 script |= in_list(spec.long_script);
                 let value = inline.or_else(|| take_value("", &mut i));
                 stdin |= value.is_some_and(|v| is_stdin_path(&v));
             } else if !in_list(spec.long_flag) {
-                return ProgramSource::Opaque;
+                return Analysis::opaque(args.len());
             }
             continue;
         }
@@ -1096,7 +853,7 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
             } else if spec.code_value.contains(c) {
                 match take_value(attached, &mut i) {
                     Some(code) => codes.push(code),
-                    None => return ProgramSource::Opaque,
+                    None => return Analysis::opaque(args.len()),
                 }
                 break;
             } else if spec.script_value.contains(c) || spec.value.contains(c) {
@@ -1104,16 +861,19 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
                 let value = take_value(attached, &mut i);
                 stdin |= value.as_deref().is_some_and(is_stdin_path);
                 if c == 'm' {
+                    // A name with an expansion can stand for any module.
                     stdin |= value.as_deref().is_some_and(|module| {
                         let package = module.split('.').next().unwrap_or(module);
                         spec.stdin_modules.contains(&package)
+                            || (!spec.stdin_modules.is_empty()
+                                && module.contains(['$', '`', '{', '*', '?', '[']))
                     });
                 }
                 if spec.letter_name_value.contains(c) {
                     match value.as_deref().and_then(|v| letter_option(spec, v, minus)) {
                         Some(LetterOption::CodeOperand) => code_operand = true,
                         Some(LetterOption::Stdin) => stdin = true,
-                        Some(LetterOption::Opaque) => return ProgramSource::Opaque,
+                        Some(LetterOption::Opaque) => return Analysis::opaque(args.len()),
                         None => {}
                     }
                 }
@@ -1122,7 +882,7 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
                 stdin |= take_value("", &mut i).is_some_and(|v| is_stdin_path(&v));
             } else if spec.digit_value.contains(c) {
                 if c == '0' && attached.starts_with(['x', 'X']) {
-                    return ProgramSource::Opaque;
+                    return Analysis::opaque(args.len());
                 }
                 let digits = attached.len()
                     - attached
@@ -1138,7 +898,7 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
                 };
                 stdin |= spec.attached_stdin.contains(c);
                 if attached.contains(dangerous) {
-                    return ProgramSource::Opaque;
+                    return Analysis::opaque(args.len());
                 }
                 stdin |= is_stdin_path(attached);
                 break;
@@ -1146,8 +906,16 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
         }
     }
 
-    let rest = &args[i.min(args.len())..];
-    source_of_rest(codes, code_operand, stdin, script, rest)
+    let options_end = i.min(args.len());
+    let rest = &args[options_end..];
+    // Behind a module or code given as a value, the first operand is an
+    // argument of it, not a script word.
+    let has_script_word = code_operand || (codes.is_empty() && !script);
+    Analysis {
+        script_word: (has_script_word && !rest.is_empty()).then_some(options_end),
+        options_end,
+        source: source_of_rest(codes, code_operand, stdin, script, rest),
+    }
 }
 
 /// The result of [`analyse_options`] once the options are read: `rest` are

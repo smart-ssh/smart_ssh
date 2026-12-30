@@ -4,6 +4,8 @@
 //! text (split at `;`, `&`, `|` and newlines, quotes not honoured) can only
 //! make the result stricter.
 
+use std::collections::HashSet;
+
 use super::super::naive_split;
 use super::*;
 
@@ -88,19 +90,18 @@ impl<S: PolicyStore> FilterEngine<S> {
         // a `Deny` or a hard-blacklist hit of a fragment is taken over;
         // anything else leaves the ambiguous `Confirm` unchanged.
         //
-        // A fragment that is the whole text is matched against the rules,
-        // and only what is not in the trace yet is evaluated: its
-        // substitutions, and code that only shows in a further resolved
-        // form of the call (next to a here-string). Code that is in the
-        // trace is skipped, as evaluating it again would double the work at
-        // every nesting level; so are the substitutions inside it.
+        // A fragment that is the whole text is evaluated like a segment too.
+        // Only the code that is in the trace already is skipped, with the
+        // substitutions inside it: evaluating it again would double the work
+        // at every nesting level.
         let whole = [
             parser::normalize_whitespace(command),
             parser::normalize_whitespace(&naive_split::join_line_continuations(command)),
         ];
-        let in_codes: std::collections::HashSet<String> = codes
+        let checked: HashSet<String> = codes
             .iter()
             .flat_map(|code| parser::strip_substitutions(code).1)
+            .chain(codes.iter().cloned())
             .collect();
         let naive = naive_split::naive_text_fragments(command, usize::MAX, usize::MAX);
         let fragments = naive
@@ -108,39 +109,20 @@ impl<S: PolicyStore> FilterEngine<S> {
             .cloned()
             .enumerate()
             .map(|(index, fragment)| {
-                if !codes.is_empty() && whole.contains(&fragment) {
-                    let (literal, substitutions) = parser::strip_substitutions(&fragment);
-                    let literal = parser::normalize_whitespace(&literal);
-                    let forms = parser::resolved_segment_forms(&literal, &fragment);
-                    let source = parser::program_source_in_forms(&literal, &forms);
-                    let code_arguments = source.iter().flat_map(|source| source.codes());
-                    let mut fragment_trace = matched_fragment_trace(&fragment, rules, index);
-                    for inner in substitutions.iter().filter(|s| !in_codes.contains(*s)) {
-                        let inner_trace = as_kind(
-                            self.evaluate_parsed_explained(inner, rules, depth + 1),
-                            TraceKind::Substitution,
-                        );
-                        take_stricter(&mut fragment_trace, inner_trace);
-                    }
-                    for code in code_arguments
-                        .filter(|code| !code.trim().is_empty() && !codes.contains(code))
-                    {
-                        let inner_trace = as_kind(
-                            self.evaluate_parsed_explained(code, rules, depth + 1),
-                            TraceKind::EmbeddedCode,
-                        );
-                        take_stricter(&mut fragment_trace, inner_trace);
-                    }
-                    return fragment_trace;
-                }
-                let mut fragment_trace = self.evaluate_segment_explained(&fragment, rules, depth);
+                let skip = if whole.contains(&fragment) {
+                    &checked
+                } else {
+                    &HashSet::new()
+                };
+                let mut fragment_trace =
+                    self.evaluate_segment_explained(&fragment, rules, depth, skip);
                 fragment_trace.segment_index = Some(index);
                 fragment_trace
             })
             .collect::<Vec<_>>();
         // The same text split the way the shell reads it, without what made
         // it ambiguous: a separator inside quotes does not cut a word there.
-        let naive: std::collections::HashSet<String> = naive.into_iter().collect();
+        let naive: HashSet<String> = naive.into_iter().collect();
         let quoted = naive_split::with_inner_pieces(
             naive_split::quoted_split_segments(command)
                 .into_iter()
@@ -200,17 +182,6 @@ impl<S: PolicyStore> FilterEngine<S> {
         }
         trace
     }
-}
-
-/// Adds `inner` to `trace`: its decision combined into the trace's, its rule
-/// taken over when it made the decision stricter.
-fn take_stricter(trace: &mut EvaluationTrace, inner: EvaluationTrace) {
-    if severity(&inner.decision) > severity(&trace.decision) {
-        trace.matched_rule = inner.matched_rule.clone();
-        trace.matched_rule_origin = inner.matched_rule_origin;
-    }
-    trace.decision = combine(trace.decision.clone(), inner.decision.clone());
-    trace.sub_command_traces.push(inner);
 }
 
 /// Rules and hard blacklist for one fragment, with the same three text forms

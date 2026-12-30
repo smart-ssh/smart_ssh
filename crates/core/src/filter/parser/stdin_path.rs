@@ -6,6 +6,9 @@
 //! with `..` resolved by text. Either one is enough, because a `..` behind a
 //! symlink (`/dev/fd/..`) leads somewhere else than the text says.
 //!
+//! What the shell can turn into several words cannot be read as one path.
+//! [`mark_expansions`] and [`can_split`] find it; the caller then asks.
+//!
 //! The work for a word is linear in its length, except for brace expansion,
 //! which is capped at [`MAX_EXPANDED`] characters per word. All words of one
 //! command share [`COMMAND_BUDGET`] (see [`command_budget`]). A word over a
@@ -46,18 +49,21 @@ fn names_stdin_text(word: &str) -> bool {
         || (word.starts_with("/proc/") && word.contains("/fd/"))
 }
 
-/// Put in front of an expansion that can become several words.
+/// Put in front of an unquoted expansion by [`mark_expansions`].
 const SPLITS: char = '\u{e000}';
+/// Put in front of an unquoted `{`.
+const BRACE: char = '\u{e001}';
+/// Put in front of an unquoted `*`, `?` or `[`.
+const GLOB: char = '\u{e002}';
 
-/// `command` with [`SPLITS`] in front of every expansion that the shell can
-/// turn into several words: an unquoted one, and `$@`, `${…@…}` or `${!…}` in
-/// double quotes. `$HOME` at the start of a word is the home directory, like
-/// `~`, and is not marked. `None` if there is nothing to mark.
-pub(super) fn mark_splitting_expansions(command: &str) -> Option<String> {
+/// `command` with a mark in front of everything that the shell can turn into
+/// several words: [`SPLITS`] before an unquoted expansion (and before `$@`,
+/// `${…@…}` or `${!…}` in double quotes), [`BRACE`] and [`GLOB`] before an
+/// unquoted `{` and `*`, `?`, `[`. Command substitutions have to be replaced
+/// by an expansion before, as their own quotes are not read here.
+pub(super) fn mark_expansions(command: &str) -> String {
     let mut out = String::with_capacity(command.len());
     let (mut single, mut double, mut escaped) = (false, false, false);
-    let mut marked = false;
-    let mut previous = ' ';
     for (pos, c) in command.char_indices() {
         if escaped {
             escaped = false;
@@ -70,31 +76,40 @@ pub(super) fn mark_splitting_expansions(command: &str) -> Option<String> {
                 '"' => double = !double,
                 '$' | '`' => {
                     let rest = &command[pos..];
-                    let home = ["$HOME", "${HOME}"].iter().any(|home| {
-                        rest.strip_prefix(home)
-                            .is_some_and(|r| r.is_empty() || r.starts_with(['/', ' ', '"']))
-                    }) && matches!(previous, ' ' | '=' | '"');
-                    let several = if double {
-                        rest.starts_with("$@")
-                            || rest.strip_prefix("${").is_some_and(|braced| {
-                                braced.starts_with('!')
-                                    || braced.split('}').next().is_some_and(|b| b.contains('@'))
-                            })
-                    } else {
-                        !home
-                    };
+                    let several = !double
+                        || rest.starts_with("$@")
+                        || rest.strip_prefix("${").is_some_and(|braced| {
+                            braced.starts_with('!')
+                                || braced.split('}').next().is_some_and(|b| b.contains('@'))
+                        });
                     if several {
                         out.push(SPLITS);
-                        marked = true;
                     }
                 }
+                '{' if !double => out.push(BRACE),
+                '*' | '?' | '[' if !double => out.push(GLOB),
                 _ => {}
             }
         }
         out.push(c);
-        previous = c;
     }
-    marked.then_some(out)
+    out
+}
+
+/// `word` of a marked command without its marks.
+pub(super) fn unmarked(word: &str) -> String {
+    word.replace([SPLITS, BRACE, GLOB], "")
+}
+
+/// Whether the shell can turn this word of a marked command into several:
+/// it has an unquoted expansion or a brace list. A wildcard counts only with
+/// `wildcards`: in a script word the first name it stands for has to match
+/// the pattern, which [`is_stdin_path`] checks.
+pub(super) fn can_split(marked: &str, wildcards: bool) -> bool {
+    marked.contains(SPLITS)
+        || (wildcards && marked.contains(GLOB))
+        || (marked.contains(BRACE)
+            && first_brace_group(&unmarked(marked).chars().collect::<Vec<_>>()).is_some())
 }
 
 /// Whether `component` ends in a written extension (`$name.sh`), so that it
@@ -224,20 +239,6 @@ impl Budget {
 fn matches_stdin(word: &str, patterns: bool) -> bool {
     if names_stdin_text(word) || word.len() > MAX_WORD {
         return true;
-    }
-    if word.contains(SPLITS) {
-        // Behind an unknown beginning a split can leave any name as the
-        // first word. That counts where a wildcard would count.
-        let text = word.replace(SPLITS, "");
-        let unknown_start = matches!(
-            Path::parse(&text, true).parts.first(),
-            Some(Part::Home | Part::Any)
-        );
-        return if unknown_start {
-            patterns
-        } else {
-            matches_stdin(&text, patterns)
-        };
     }
     let after_home = word.strip_prefix("${HOME}").unwrap_or(word);
     let has_glob = after_home.contains(['*', '?', '[', '{', '(']);

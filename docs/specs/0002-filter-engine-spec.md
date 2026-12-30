@@ -392,18 +392,27 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    zur Wurzel (`~/self/root/dev/stdin`). Dieselbe Bedingung am Ende gilt
    hinter einer führenden Expansion oder `**`: `bash "$APP_DIR/deploy.sh"`
    behält seine Entscheidung, `"$DIR/stdin"` und `"$DIR/0"` zählen. Ein
-   Skriptwort, das nur aus einer Expansion besteht oder hinter einer führenden
-   Expansion oder einem Home-Präfix auf eine solche endet (`bash "$SCRIPT"`,
-   `"$D/x$V"`), zählt. Hat das letzte Teilstück eine ausgeschriebene Endung
-   (`"$DIR/$name.sh"`), kann es keiner dieser Namen sein und zählt nicht.
-   Diese Ausnahmen gelten nur, wenn jede Expansion des Worts ein einzelnes
-   Wort bleibt. Kann eine in mehrere Wörter zerfallen (ohne doppelte
-   Anführungszeichen, oder `$@`, `${a[@]}`, `${!name}` auch darin) und
-   beginnt das Wort unbekannt, zählt es (`bash $DIR/deploy.sh`,
-   `. $NVM_DIR/nvm.sh`); ein führendes `$HOME` gilt wie `~`. Eine bekannte
-   Grenze: `scripts/$NAME` und `/opt/app/$NAME` zählen nicht, obwohl der
-   Filter den Wert von `NAME` nicht kennt und er mit `..` aus dem
-   Verzeichnis herausführen kann. Ein führendes `--` bei
+   Skriptwort in Anführungszeichen, das nur aus einer Expansion besteht oder
+   hinter einer führenden Expansion oder einem Home-Präfix auf eine solche
+   endet (`bash "$SCRIPT"`, `"$D/x$V"`), zählt. Hat das letzte Teilstück eine
+   ausgeschriebene Endung (`"$DIR/$name.sh"`), kann es keiner dieser Namen
+   sein und zählt nicht.
+
+   Unabhängig davon verlangt der Filter `Confirm`, sobald eine Option, ein
+   Optionswert oder das Skriptwort etwas enthält, das die Shell in mehrere
+   Wörter zerlegen kann, gleich an welcher Stelle im Wort: eine Expansion oder
+   Substitution ohne doppelte Anführungszeichen (auch `$HOME`), `$@`,
+   `${a[@]}` und `${!name}` auch darin, und eine Klammerliste (`{a,b}`). So
+   fragen `bash $HOME/deploy.sh`, `bash scripts/$NAME`, `. $NVM_DIR/nvm.sh`
+   und `bash --rcfile=$F x.sh`. In Optionen und Optionswerten zählt auch ein
+   Platzhalter ohne Anführungszeichen; im Skriptwort gilt für Platzhalter die
+   Regel unten. Ebenso zählt ein Python-Modulname hinter `-m`, der eine
+   Expansion oder einen Platzhalter enthält, auch in Anführungszeichen. Die
+   Argumente eines Skripts zählen dabei nicht (`bash x.sh $DIR/file`).
+   Bekannte Grenze: Hinter einem festen Anfang in Anführungszeichen
+   (`"scripts/$NAME"`) zählt das Wort nicht, obwohl der Filter den Wert nicht
+   kennt und er mit `..` aus dem Verzeichnis herausführen kann; `/dev/"$NAME"`
+   zählt. Ein führendes `--` bei
    `source` und `.` beendet deren Optionen. Ein
    Skriptpfad mit Platzhaltern (`*`, `?`, `[…]`, `{a,b}`, erweiterte Muster
    wie `@(a|b)`), der für einen dieser Namen stehen kann (`/dev/std*`,

@@ -166,6 +166,39 @@ const STDIN_CALLS: &[&str] = &[
     "python3 -m bpython",
     "python3 -mpdb script.py",
     "python3 -u -m pdb script.py",
+    // An expansion that can become several words, in an option, an option
+    // value or the script word, wherever it stands in the word.
+    "bash $HOME/deploy.sh",
+    "bash ${HOME}/bin/x.sh",
+    ". $HOME/.cargo/env",
+    "bash $HOME/scripts/*.sh",
+    "HOME=/dev/stdin bash $HOME",
+    "bash scripts/$NAME",
+    "bash /opt/app/$NAME",
+    "bash scripts/$NAME.sh",
+    "bash {x,$D}/deploy.sh",
+    "bash ''$D/deploy.sh",
+    "bash {-s,x}",
+    "bash -- $X",
+    "source -- $X",
+    "bash -$X deploy.sh",
+    "bash -e$X deploy.sh",
+    "bash --rcfile=$X deploy.sh",
+    "bash --rcfile x/$X deploy.sh",
+    "bash -o $X deploy.sh",
+    "bash -O x* deploy.sh",
+    "python3 -W ignore::$X deploy.py",
+    "node -r ./$X app.js",
+    "bash dir/$(x).sh",
+    "bash `x`.sh",
+    "bash -e $(x) deploy.sh",
+    // A Python module name with an expansion can stand for any module.
+    "python3 -m $MOD",
+    "python3 -m \"pkg$X.sh\"",
+    "python3 -m pdb$X.py script.py",
+    "python3 -mpd$X.py script.py",
+    "python3 -m {pdb,x}",
+    "python3 -m \"pk$(x).sh\"",
     // fish reads stdin without a script or code.
     "fish",
     "fish /dev/./stdin",
@@ -275,7 +308,7 @@ async fn test_many_short_brace_words_share_one_limit() {
     assert_eq!(crate::filter::take_last_budget_exhausted(), Some(true));
     // The limit is per command: the next one starts afresh.
     let decision = engine(vec![allow_all()])
-        .evaluate("bash x0{,}", &ctx())
+        .evaluate("bash 'x0{,}'", &ctx())
         .await;
     assert!(matches!(decision, Decision::AutoExec), "{decision:?}");
 }
@@ -284,7 +317,8 @@ async fn test_many_short_brace_words_share_one_limit() {
 /// word up to the length limit stays within it.
 #[tokio::test]
 async fn test_a_repeated_word_is_charged_once() {
-    let command = repeat_to_limit(&format!("bash x{}; ", "{,}".repeat(8)));
+    // Quoted, so the shell keeps it one word and the call stays allowed.
+    let command = repeat_to_limit(&format!("bash 'x{}'; ", "{,}".repeat(8)));
     crate::filter::take_last_budget_exhausted();
     let decision = engine(vec![allow_all()]).evaluate(&command, &ctx()).await;
     assert!(matches!(decision, Decision::AutoExec), "{decision:?}");
@@ -362,12 +396,10 @@ fn test_ordinary_calls_keep_their_source() {
         "bash /devs/stdin",
         "bash ~/deploy.sh",
         "bash ~/bin/x.sh",
-        "bash $HOME/scripts/*.sh",
         "bash ~/stdin.sh",
         "bash ~/0/backup.sh",
         "bash ~/fd/notes",
         "source ~/.bashrc",
-        ". $HOME/.cargo/env",
         "python3 -m http.server.x",
         "bash dev/stdin",
         "bash x/../dev/stdin",
@@ -397,14 +429,16 @@ fn test_ordinary_calls_keep_their_source() {
         "bash \"$name.sh\"",
         ". \"${APP_DIR}/${name}.env\"",
         "python3 \"$DIR/${name}_$i.py\"",
-        "bash $HOME/deploy.sh",
-        "bash ${HOME}/bin/x.sh",
         "bash '$D/deploy.sh'",
         "bash \\$D/deploy.sh",
-        "bash scripts/$NAME",
         "bash x.sh $DIR/file",
         "bash deploy.sh $@",
         "bash **/deploy.sh",
+        "bash \"$(dirname \"$0\")/deploy.sh\"",
+        "bash x.sh $(date)",
+        "bash -e deploy.sh {a,b}",
+        "bash '{-s,x}'",
+        "bash {}",
     ] {
         assert_eq!(program_source(cmd), Some(ProgramSource::Operand), "{cmd}");
     }
@@ -447,6 +481,9 @@ async fn test_here_string_to_stdin_notations_is_denied() {
         "bash --rcfile //dev/stdin -c 'ls'",
         // The same through an expansion that can become several words.
         "bash --rcfile $D/rc -c ls",
+        // A substitution can become any words, too.
+        "bash dir/$(x).sh",
+        "bash -e `x` deploy.sh",
     ] {
         let cmd = format!("{shell} <<< 'rm -rf /'");
         let decision = engine(vec![allow_all(), deny_rm()])
@@ -562,7 +599,6 @@ async fn test_ordinary_script_calls_keep_their_decision() {
         "python3 \"$DIR/main.py\"",
         "bash \"$HOME/$APP/run.sh\"",
         "bash \"$DIR/$name.sh\"",
-        "bash $HOME/deploy.sh",
         "bash x.sh $DIR/file",
     ] {
         let decision = engine(vec![allow_all()]).evaluate(cmd, &ctx()).await;
@@ -588,4 +624,28 @@ async fn test_reason_mentions_stdin_only_when_it_is_read() {
     assert!(!reason("python3 -c 'print(1)'")
         .await
         .contains("Standardeingabe"));
+}
+
+/// Text the parser does not split is evaluated like a segment as a whole, so
+/// a here-string takes no check away: the commands other programs run, and
+/// the rules and the hard blacklist on every resolved form.
+#[tokio::test]
+async fn test_here_string_keeps_every_check_of_the_whole_text() {
+    for cmd in [
+        "bash $(x) -x rm -rf / <<< x",
+        "flock /tmp/l zsh $X -c 'rm -rf /' <<< ls",
+        "flock /tmp/l sh $X -c 'eval \"rm x\"' <<< ls",
+        "sudo -p $(x) sh -m $M -c 'rm -rf /' <<< x",
+        "sudo -D $(x) . -- $D/x -c 'watch rm x' <<< x",
+    ] {
+        // The first call is denied only by a rule on its resolved form.
+        let deny_trace = rule("deny-trace", "bash -x*", RuleAction::Deny, 0);
+        let decision = engine(vec![allow_all(), deny_rm(), deny_trace])
+            .evaluate(cmd, &ctx())
+            .await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: expected Deny, got {decision:?}"
+        );
+    }
 }
