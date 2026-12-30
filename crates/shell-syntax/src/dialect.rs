@@ -22,8 +22,8 @@
 //! | `;&` | syntax error | bash 3.2, dash, posh, ash, `sh` | |
 //! | `;;&` | tests the next patterns | bash 4+, mksh | bash manual 3.2.5.2 |
 //! | `;;&` | syntax error | bash 3.2, dash, posh, ash, ksh93, `sh` | |
-//! | `[[` | test command of the shell | bash, BusyBox ash, ksh93, mksh | bash manual 3.2.5.2 |
-//! | `[[` | ordinary command name | dash, posh, `sh` | POSIX XCU 2.4 (reserved words) |
+//! | `[[` | test command of the shell | bash, ksh93, mksh | bash manual 3.2.5.2 |
+//! | `[[` | ordinary command name | dash, posh, BusyBox ash, `sh` | POSIX XCU 2.4 (reserved words) |
 //! | `((` | arithmetic command (also `for ((`) | bash, ksh93, mksh | bash manual 3.2.5.2 |
 //! | `((` | two subshells | dash, posh, ash, `sh` | POSIX XCU 2.9.4 "Grouping Commands" |
 //! | `function` | defines a function | bash, BusyBox ash, ksh93, mksh | bash manual 3.3 |
@@ -272,10 +272,11 @@ impl Divergence {
             ],
             Divergence::SemiAmp => &[(FALL, Extension), (NOT_FALL, SyntaxError)],
             Divergence::DoubleSemiAmp => &[(APPEND, Extension), (NOT_APPEND, SyntaxError)],
-            Divergence::DoubleParen | Divergence::Select | Divergence::LocaleQuote => {
-                &[(KEYWORD, Extension), (NOT_KEYWORD, Plain)]
-            }
-            Divergence::DoubleBracket | Divergence::FunctionKeyword | Divergence::AnsiCQuote => {
+            Divergence::DoubleBracket
+            | Divergence::DoubleParen
+            | Divergence::Select
+            | Divergence::LocaleQuote => &[(KEYWORD, Extension), (NOT_KEYWORD, Plain)],
+            Divergence::FunctionKeyword | Divergence::AnsiCQuote => {
                 &[(BASH_ASH_KSH, Extension), (NOT_BASH_ASH_KSH, Plain)]
             }
             Divergence::Coproc => &[(NEW_BASH, Extension), (NOT_NEW_BASH, Plain)],

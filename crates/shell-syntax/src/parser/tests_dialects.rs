@@ -78,8 +78,8 @@ fn rows() -> Vec<Row> {
         (
             "[[ a ]]; c",
             vec![
-                (set(&[bash, D::ASH, ksh]), vec!["c"]),
-                (D::POSIX, vec!["[[ a ]]", "c"]),
+                (set(&[bash, ksh]), vec!["c"]),
+                (set(&[D::POSIX, D::ASH]), vec!["[[ a ]]", "c"]),
             ],
         ),
         // Arithmetic command, or two subshells.
@@ -251,13 +251,8 @@ fn arithmetic_for_and_a_test_command_as_a_function_body_split() {
 
     let input = "f() [[ a ]]; c";
     let program = parse_in(input, ALL);
-    let others = DialectSet::POSIX;
-    let known = set(&[
-        DialectSet::BASH,
-        DialectSet::ASH,
-        DialectSet::KSH93,
-        DialectSet::MKSH,
-    ]);
+    let others = set(&[DialectSet::POSIX, DialectSet::ASH]);
+    let known = set(&[DialectSet::BASH, DialectSet::KSH93, DialectSet::MKSH]);
     assert_eq!(alternatives(&program), [known, others]);
     assert_eq!(run_by(input, &program, known), ["c"]);
     assert_eq!(run_by(input, &program, others), ["a ]]", "c"]);
@@ -267,18 +262,14 @@ fn arithmetic_for_and_a_test_command_as_a_function_body_split() {
 fn groups_that_end_a_nested_list_apart_split_the_element_around_it() {
     let input = "x $(case y in y) a ;; esac; [[ b ) ]]) z; c";
     let program = parse_in(input, ALL);
-    let known = set(&[
-        DialectSet::BASH,
-        DialectSet::ASH,
-        DialectSet::KSH93,
-        DialectSet::MKSH,
-    ]);
-    assert_eq!(alternatives(&program), [known, DialectSet::POSIX]);
+    let known = set(&[DialectSet::BASH, DialectSet::KSH93, DialectSet::MKSH]);
+    let others = set(&[DialectSet::POSIX, DialectSet::ASH]);
+    assert_eq!(alternatives(&program), [known, others]);
     assert_eq!(
         run_by(input, &program, known),
         ["x $(case y in y) a ;; esac; [[ b ) ]]) z", "a", "]]", "c"]
     );
-    assert_eq!(run_by(input, &program, DialectSet::POSIX), ["z", "c"]);
+    assert_eq!(run_by(input, &program, others), ["z", "c"]);
 }
 
 #[test]
@@ -551,4 +542,25 @@ fn the_tree_does_not_double_with_the_nesting() {
     };
     let (shallow, deep) = (size(6), size(12));
     assert!(deep <= 3 * shallow, "{shallow} commands, then {deep}");
+}
+
+/// bash and mksh join the two `(` over a line continuation, ksh93 does not:
+/// nothing after the first one is read.
+#[test]
+fn a_line_continuation_between_two_parentheses_is_refused() {
+    for input in [
+        "(\\\n( a ) )",
+        "(\\\n\\\n(1)) && a",
+        "for (\\\n(i=0;i<1;i++)); do a; done",
+    ] {
+        let program = parse_in(input, ALL);
+        assert!(
+            run_by(input, &program, DialectSet::BASH5).is_empty(),
+            "{input:?}"
+        );
+        assert!(
+            format!("{program:?}").contains("AmbiguousConstruct"),
+            "{input:?}"
+        );
+    }
 }

@@ -92,8 +92,8 @@ impl Parser<'_, '_> {
 
     /// After a `(`: `((expression))` or a subshell.
     fn paren_clause(&mut self) -> Parse<CompoundKind> {
-        if self.buf.is_empty()
-            && self.lex.peek_raw() == Some(b'(')
+        self.refuse_continued_paren()?;
+        if self.second_paren_follows()
             && self.dialect_reading(Divergence::DoubleParen)? == Reading::Extension
         {
             self.lex.bump_raw();
@@ -117,11 +117,34 @@ impl Parser<'_, '_> {
         Ok(CompoundKind::Subshell(body))
     }
 
-    /// After the first `(` of `((` was consumed: consumes the second one if it
-    /// follows directly. The raw cursor stands right behind the first `(` only
-    /// while no token is buffered, so a non-empty buffer is no `((`.
+    /// Whether the second `(` of `((` follows the consumed one directly. The
+    /// raw cursor stands right behind the first `(` only while no token is
+    /// buffered, so a non-empty buffer is no `((`.
+    fn second_paren_follows(&self) -> bool {
+        self.buf.is_empty() && self.lex.peek_raw() == Some(b'(')
+    }
+
+    /// A line continuation between the two `(`: some shells join them to `((`,
+    /// others read two subshells (DIALECT), so the rest is refused.
+    fn refuse_continued_paren(&mut self) -> Parse<()> {
+        if !self.buf.is_empty() {
+            return Ok(());
+        }
+        let mut rest = self.lex.text_from(self.lex.pos());
+        let mut continued = false;
+        while let Some(after) = rest.strip_prefix("\\\n") {
+            rest = after;
+            continued = true;
+        }
+        if continued && rest.starts_with('(') {
+            return Err(self.refuse_rest(self.last_end.saturating_sub(1)));
+        }
+        Ok(())
+    }
+
+    /// Consumes the second `(` of `((` if it follows.
     fn arithmetic_open(&mut self) -> bool {
-        if self.buf.is_empty() && self.lex.peek_raw() == Some(b'(') {
+        if self.second_paren_follows() {
             self.lex.bump_raw();
             return true;
         }
@@ -206,6 +229,7 @@ impl Parser<'_, '_> {
             self.bump();
             // A syntax error for the others.
             self.extension_only(Divergence::DoubleParen)?;
+            self.refuse_continued_paren()?;
             if !self.arithmetic_open() {
                 return Err(self.fail());
             }
