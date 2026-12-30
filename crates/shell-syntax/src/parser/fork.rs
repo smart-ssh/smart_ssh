@@ -339,14 +339,16 @@ fn merged_bodies(branches: &[Branch]) -> Vec<(HereDocBody, Span)> {
                 .all(|b| b.bodies.get(index).is_some_and(|(read, _)| *read == body));
             if !same {
                 // A group that stopped before the body reads nothing in it.
-                let readings = branches
-                    .iter()
-                    .map(|b| {
-                        let read = b.bodies.get(index);
-                        let parts = read.map_or_else(Vec::new, |(read, _)| read.parts.clone());
-                        (b.dialects, parts)
-                    })
-                    .collect();
+                // Groups that read the same parts share one reading.
+                let mut readings: Vec<(DialectSet, Vec<WordPart>)> = Vec::new();
+                for branch in branches {
+                    let read = branch.bodies.get(index);
+                    let parts = read.map_or_else(Vec::new, |(read, _)| read.parts.clone());
+                    match readings.iter_mut().find(|(_, known)| *known == parts) {
+                        Some((set, _)) => *set = set.union(branch.dialects),
+                        None => readings.push((branch.dialects, parts)),
+                    }
+                }
                 body.parts = vec![WordPart {
                     kind: PartKind::Alternative(readings),
                     span: body.content,

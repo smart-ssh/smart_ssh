@@ -62,23 +62,30 @@ fn rows() -> Vec<Row> {
     let bash = D::BASH;
     let new_bash = set(&[D::BASH5, D::BASH53]);
     let ksh = set(&[D::KSH93, D::MKSH]);
+    // The Korn shells outside and in POSIX mode.
+    let ksh93 = DialectSet::only(crate::Dialect::Ksh93);
+    let mksh = DialectSet::only(crate::Dialect::Mksh);
+    let ksh_posix = set(&[
+        DialectSet::only(crate::Dialect::Ksh93Posix),
+        DialectSet::only(crate::Dialect::MkshPosix),
+    ]);
     vec![
         // Bash-only redirection operator followed by more words.
         (
             "a &>f b; c",
             vec![
-                (set(&[bash, D::ASH, ksh]), vec!["a &>f b", "c"]),
-                (D::POSIX, vec!["a", ">f b", "c"]),
+                (set(&[bash, D::ASH, ksh93, mksh]), vec!["a &>f b", "c"]),
+                (set(&[D::POSIX, ksh_posix]), vec!["a", ">f b", "c"]),
             ],
         ),
         // Its appending form.
         (
             "a &>>f b; c",
             vec![
-                (set(&[new_bash, D::MKSH]), vec!["a &>>f b", "c"]),
-                (D::POSIX, vec!["a", ">>f b", "c"]),
+                (set(&[new_bash, mksh]), vec!["a &>>f b", "c"]),
+                (set(&[D::POSIX, ksh_posix]), vec!["a", ">>f b", "c"]),
                 // The refused list is one opaque node.
-                (set(&[D::BASH32, D::ASH, D::KSH93]), vec!["f b", "c"]),
+                (set(&[D::BASH32, D::ASH, ksh93]), vec!["f b", "c"]),
             ],
         ),
         // Test command: a command name for the plain POSIX shells.
@@ -346,16 +353,8 @@ fn several_points_in_one_element_stay_within_the_dialect_count() {
     let (program, work) = parse_with_work(&input, &ParseOptions::default());
     let dialects = crate::Dialect::ALL.len();
     assert!(work <= 4 * dialects * input.len(), "work {work}");
-    let mut readings = vec![0usize; input.len()];
-    for command in program.simple_commands() {
-        let span = command.command.span;
-        if !at(&input, span).contains("${ ") {
-            readings[span.start..span.end]
-                .iter_mut()
-                .for_each(|n| *n += 1);
-        }
-    }
-    assert!(readings.iter().all(|n| *n <= dialects));
+    let most = most_readings(&input, &program, &["${ "]);
+    assert!(most <= 3, "{most} readings of one byte");
 }
 
 #[test]
@@ -433,6 +432,22 @@ fn one_dialect_never_splits() {
     }
 }
 
+/// The most readings any byte has: the distinct commands it is part of. The
+/// same command listed for several groups of dialects is one reading. Commands
+/// holding `skip` are left out, as they cover the commands of a substitution.
+fn most_readings(input: &str, program: &Program, skip: &[&str]) -> usize {
+    let spans: std::collections::HashSet<(usize, usize)> = program
+        .simple_commands()
+        .map(|c| (c.command.span.start, c.command.span.end))
+        .filter(|(start, end)| !skip.iter().any(|s| input[*start..*end].contains(s)))
+        .collect();
+    let mut readings = vec![0usize; input.len()];
+    for (start, end) in spans {
+        readings[start..end].iter_mut().for_each(|n| *n += 1);
+    }
+    readings.into_iter().max().unwrap_or(0)
+}
+
 /// `work ≤ c · 3 · len`; `c` as in `tests_properties`.
 fn assert_linear(input: &str) {
     let (program, work) = parse_with_work(input, &ParseOptions::default());
@@ -441,18 +456,9 @@ fn assert_linear(input: &str) {
         "work {work} for {} bytes",
         input.len()
     );
-    let mut readings = vec![0u8; input.len()];
-    for command in program.simple_commands() {
-        let span = command.command.span;
-        // Only the innermost commands: an outer one covers its substitutions.
-        let text = at(input, span);
-        if !text.contains("$(") && !text.contains("${ ") {
-            readings[span.start..span.end]
-                .iter_mut()
-                .for_each(|n| *n += 1);
-        }
-    }
-    assert!(readings.iter().all(|n| *n <= 3));
+    // Only the innermost commands: an outer one covers its substitutions.
+    let most = most_readings(input, &program, &["$(", "${ "]);
+    assert!(most <= 3, "{most} readings of one byte");
 }
 
 #[test]
@@ -474,7 +480,7 @@ fn divergences_nested_in_substitutions_are_linear() {
         assert_linear(&input);
         let program = parse_in(&input, ALL);
         assert!(
-            run_by(&input, &program, DialectSet::MKSH).contains(&"x &>f y"),
+            run_by(&input, &program, DialectSet::only(crate::Dialect::Mksh)).contains(&"x &>f y"),
             "{open:?}"
         );
     }

@@ -10,11 +10,11 @@
 //!
 //! | Point | Reading | Dialects | Reference |
 //! |---|---|---|---|
-//! | `&>` | redirects both outputs | bash, BusyBox ash, ksh93, mksh | bash manual 3.6.4; mksh(1) "Input/output redirection" |
-//! | `&>` | `&`, then `>` | dash, posh, `sh` | POSIX XCU 2.9.3 "Asynchronous Lists" |
-//! | `&>>` | appends both outputs | bash 4+, mksh | bash manual 3.6.5 |
-//! | `&>>` | `&`, then `>>` | dash, posh, `sh` | POSIX XCU 2.9.3 |
-//! | `&>>` | syntax error | bash 3.2, BusyBox ash, ksh93 | observed; not in ksh93(1) |
+//! | `&>` | redirects both outputs | bash, BusyBox ash, ksh93, mksh (not their POSIX modes) | bash manual 3.6.4; mksh(1) "Input/output redirection" |
+//! | `&>` | `&`, then `>` | dash, posh, `sh`, ksh93 and mksh in POSIX mode | POSIX XCU 2.9.3 "Asynchronous Lists" |
+//! | `&>>` | appends both outputs | bash 4+, mksh (not its POSIX mode) | bash manual 3.6.5 |
+//! | `&>>` | `&`, then `>>` | dash, posh, `sh`, ksh93 and mksh in POSIX mode | POSIX XCU 2.9.3 |
+//! | `&>>` | syntax error | bash 3.2, BusyBox ash, ksh93 (not its POSIX mode) | observed; not in ksh93(1) |
 //! | `\|&` | pipes both outputs | bash 4+ | bash manual 3.2.3 "Pipelines" |
 //! | `\|&` | ends the list, starts a coprocess | ksh93, mksh | ksh93(1) "Coprocesses"; mksh(1) "Co-processes" |
 //! | `\|&` | syntax error | bash 3.2, dash, posh, ash, `sh` | POSIX XCU 2.10 (no such operator) |
@@ -53,6 +53,9 @@
 //! with a redirection elsewhere: no dialect runs a command, so the tree is the
 //! same for all of them and there is no table entry.
 //!
+//! "ksh93" and "mksh" in the other rows include their POSIX modes (`set -o
+//! posix`, or run as `sh`), which read only `&>` and `&>>` differently.
+//!
 //! Every other place where the dialects differ is still kept unread by the
 //! tokenizer or the parser (ADR 0179, ADR 0184); the code marks those with
 //! `DIALECT`.
@@ -71,13 +74,19 @@ pub enum Dialect {
     Posix,
     /// BusyBox ash.
     Ash,
+    /// ksh93 outside its POSIX mode.
     Ksh93,
+    /// mksh outside its POSIX mode.
     Mksh,
+    /// ksh93 in POSIX mode.
+    Ksh93Posix,
+    /// mksh in POSIX mode.
+    MkshPosix,
 }
 
 impl Dialect {
     /// All dialects, in bit order.
-    pub const ALL: [Dialect; 7] = [
+    pub const ALL: [Dialect; 9] = [
         Dialect::Bash32,
         Dialect::Bash5,
         Dialect::Bash53,
@@ -85,16 +94,18 @@ impl Dialect {
         Dialect::Ash,
         Dialect::Ksh93,
         Dialect::Mksh,
+        Dialect::Ksh93Posix,
+        Dialect::MkshPosix,
     ];
 
-    const fn bit(self) -> u8 {
+    const fn bit(self) -> u16 {
         1 << self as u8
     }
 }
 
 /// A set of dialects a command is read as.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct DialectSet(u8);
+pub struct DialectSet(u16);
 
 impl DialectSet {
     pub const EMPTY: DialectSet = DialectSet(0);
@@ -103,8 +114,12 @@ impl DialectSet {
     pub const BASH53: DialectSet = DialectSet::only(Dialect::Bash53);
     pub const POSIX: DialectSet = DialectSet::only(Dialect::Posix);
     pub const ASH: DialectSet = DialectSet::only(Dialect::Ash);
-    pub const KSH93: DialectSet = DialectSet::only(Dialect::Ksh93);
-    pub const MKSH: DialectSet = DialectSet::only(Dialect::Mksh);
+    /// ksh93 in either mode.
+    pub const KSH93: DialectSet =
+        DialectSet::only(Dialect::Ksh93).union(DialectSet::only(Dialect::Ksh93Posix));
+    /// mksh in either mode.
+    pub const MKSH: DialectSet =
+        DialectSet::only(Dialect::Mksh).union(DialectSet::only(Dialect::MkshPosix));
     /// Every bash version.
     pub const BASH: DialectSet = Self::BASH32.union(Self::BASH5).union(Self::BASH53);
     /// Every dialect a remote `sh`, `bash`, `dash`, `ash`, `ksh`, `mksh` or
@@ -203,13 +218,21 @@ pub enum Reading {
 
 const NEW_BASH: DialectSet = DialectSet::BASH5.union(DialectSet::BASH53);
 const KSH: DialectSet = DialectSet::KSH93.union(DialectSet::MKSH);
-const AMP_GREAT: DialectSet = DialectSet::BASH.union(DialectSet::ASH).union(KSH);
-const APPEND: DialectSet = NEW_BASH.union(DialectSet::MKSH);
+const KSH_POSIX: DialectSet =
+    DialectSet::only(Dialect::Ksh93Posix).union(DialectSet::only(Dialect::MkshPosix));
+const AMP_GREAT: DialectSet = DialectSet::BASH
+    .union(DialectSet::ASH)
+    .union(DialectSet::only(Dialect::Ksh93))
+    .union(DialectSet::only(Dialect::Mksh));
+const APPEND: DialectSet = NEW_BASH.union(DialectSet::only(Dialect::Mksh));
+/// `;;&` is read by these.
+const NEXT_PATTERN: DialectSet = NEW_BASH.union(DialectSet::MKSH);
 const FALL: DialectSet = NEW_BASH.union(KSH);
 const NOT_AMP_GREAT: DialectSet = rest(AMP_GREAT);
-const NOT_APPEND: DialectSet = rest(APPEND);
+const NOT_NEXT_PATTERN: DialectSet = rest(NEXT_PATTERN);
 const NOT_FALL: DialectSet = rest(FALL);
-const APPEND_REFUSED: DialectSet = rest(APPEND.union(DialectSet::POSIX));
+const BACKGROUND: DialectSet = DialectSet::POSIX.union(KSH_POSIX);
+const APPEND_REFUSED: DialectSet = rest(APPEND.union(BACKGROUND));
 const PIPE_REFUSED: DialectSet = rest(NEW_BASH.union(KSH));
 
 const KEYWORD: DialectSet = DialectSet::BASH.union(KSH);
@@ -262,7 +285,7 @@ impl Divergence {
             Divergence::AmpGreat => &[(AMP_GREAT, Extension), (NOT_AMP_GREAT, Background)],
             Divergence::AmpDoubleGreat => &[
                 (APPEND, Extension),
-                (DialectSet::POSIX, Background),
+                (BACKGROUND, Background),
                 (APPEND_REFUSED, SyntaxError),
             ],
             Divergence::PipeAmp => &[
@@ -271,7 +294,9 @@ impl Divergence {
                 (PIPE_REFUSED, SyntaxError),
             ],
             Divergence::SemiAmp => &[(FALL, Extension), (NOT_FALL, SyntaxError)],
-            Divergence::DoubleSemiAmp => &[(APPEND, Extension), (NOT_APPEND, SyntaxError)],
+            Divergence::DoubleSemiAmp => {
+                &[(NEXT_PATTERN, Extension), (NOT_NEXT_PATTERN, SyntaxError)]
+            }
             Divergence::DoubleBracket
             | Divergence::DoubleParen
             | Divergence::Select
