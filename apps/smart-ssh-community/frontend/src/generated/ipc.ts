@@ -10,7 +10,7 @@ export type ActionOrigin = { "kind": "internal" } | { "kind": "mcp", clientName:
 
 export type ActionResultPayload = { "kind": "command", command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "kind": "noteUpdate", summary: string, } | { "kind": "fileRead", path: string, content: string, } | { "kind": "fileWrite", path: string, backupPath: string | null, usedSudoPassword: boolean, };
 
-export type ActionUserDecision = { "decision": "approve" } | { "decision": "deny" } | { "decision": "editThenApprove", command: string, };
+export type ActionUserDecision = { "decision": "approve" } | { "decision": "deny" } | { "decision": "editThenApprove", command: string, shownPreviewToken: string | null, };
 
 export type Activity = { id: string, kind: string, key: string, titleKey: string, titleParams: { [key in string]: string }, state: ActivityState, done: number, total: number | null, statusKey: string | null, errorCode: string | null, errorMessage: string | null, cancellable: boolean, resumable: boolean, startedAt: number, dismissed: boolean, };
 
@@ -104,7 +104,7 @@ export type ChatTextDeltaPayload = { sessionId: string, delta: string, };
 
 export type ChatWebActivityPayload = { sessionId: string, activityId: string, activity: WebActivityDto, };
 
-export type ConfirmationExplanationDto = { segments: Array<SegmentCoverageDto>, suggestions: Array<ExplainedSuggestionDto>, };
+export type ConfirmationExplanationDto = { segments: Array<SegmentCoverageDto>, suggestions: Array<ExplainedSuggestionDto>, outgoingPreview: string | null, outgoingPreviewToken: string | null, };
 
 export type ConfirmationSettledReason = "reconnect" | "timeout";
 
@@ -158,7 +158,7 @@ export type ElevationFailureDto = { kind: ElevationFailureKind, sudoersLine: str
 
 export type ElevationFailureKind = "unsupported" | "invalidUser" | "invalidPath" | "sftpServerNotFound" | "sftpServerUnsafe" | "passwordRequired" | "wrongSudoPassword" | "notAllowed" | "requireTty" | "sudoMissing" | "checkFailed" | "startFailed" | "disabledForServer";
 
-export type ElevationResultDto = { active: boolean, targetUser: string, sftpServerPath: string | null, failure: ElevationFailureDto | null, warning: ElevationWarningDto | null, runningOperations: Array<RunningOperationDto>, serverLogging: boolean, sudoAuth: string | null, unsafeSftpServerConfirmation: string | null, unsafeSftpServerAuth: string | null, };
+export type ElevationResultDto = { active: boolean, targetUser: string, sftpServerPath: string | null, failure: ElevationFailureDto | null, warning: ElevationWarningDto | null, runningOperations: Array<RunningOperationDto>, serverLogging: boolean, sudoAuth: string | null, unsafeSftpServerConfirmation: string | null, unsafeSftpServerAuth: string | null, unsafeSftpServerKind: string | null, };
 
 export type ElevationWarningDto = { kind: ElevationWarningKind, path: string, };
 
@@ -312,7 +312,7 @@ export type SftpFolderProgress = { filesDone: number, filesTotal: number, bytesD
 
 export type SftpProgress = { "kind": "bytes", bytesDone: number, totalBytes: number | null, folder: SftpFolderProgress | null, } | { "kind": "entries", done: number, total: number | null, onServer: boolean, };
 
-export type SftpTransferEnd = { "state": "finished" } | { "state": "cancelled", incompleteRemotePath: string | null, } | { "state": "stopped", incompleteRemotePath: string | null, } | { "state": "failed", error: string, errorCode: string | null, };
+export type SftpTransferEnd = { "state": "finished" } | { "state": "cancelled", incompleteRemotePath: string | null, } | { "state": "stopped", incompleteRemotePath: string | null, } | { "state": "failed", error: string, errorCode: string | null, incompleteRemotePath: string | null, };
 
 export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, end: SftpTransferEnd, entriesDone: number | null, };
 
@@ -347,6 +347,8 @@ export type TestConnectionResult = { "kind": "success" } | { "kind": "authentica
 export type TierId = string;
 
 export type TraceKind = "Segment" | "Substitution" | "EmbeddedCode";
+
+export type UnsafeSftpServerConsentDto = { path: string | null, sudoAuth: string | null, kind: string | null, };
 
 export type UnusableReasonDto = "unknown_auth_method" | "unreadable_auth_method";
 

@@ -9,10 +9,12 @@
 //! rounds or note scopes.
 //!
 //! Only the *copy* of the context handed to
-//! [`ssh_manager_core::ai::AiProvider::send`] is shortened: neither
-//! `session.ai.context` (the full history shown in the frontend), nor the
+//! [`ssh_manager_core::ai::AiProvider::send`] is shortened: neither the
+//! history of `session.ai.context` (shown in full in the frontend), nor the
 //! stored note, nor the ledger is ever changed (Spec 0057, §3.3/§6), see
-//! [`compact_for_send`]. The rolling summary is stored per chat session
+//! [`compact_for_send`]. One exception (Issue #2047): once the trigger is
+//! reached, the note snapshot in the session's `system_context` is
+//! replaced. The rolling summary is stored per chat session
 //! (reloaded on resume, cleared by New Chat; Spec 0057, §2.3), independently
 //! of `session.ai.context` and the ledger, see
 //! [`RollingSummary`].
@@ -21,14 +23,15 @@ use ssh_manager_core::ai::{
     fence_untrusted, ChatMessage, MessageContent, OutputRedactor, Role, SessionContext,
     UntrustedKind,
 };
+use ssh_manager_core::profiles::NoteSection;
 use ssh_manager_core::sync::lock_tolerating_poison;
 
 use crate::events::EventEmitter;
 use crate::orchestration::{
     seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget,
 };
-use crate::second_opinion::{collect_session_side_call_text, SideCallEnd};
 use crate::session::Session;
+use crate::side_call::{collect_session_side_call_text, SideCallEnd};
 use crate::state::SessionId;
 use crate::system_prompt::PromptLanguage;
 
@@ -101,7 +104,7 @@ fn split_into_rounds(history: Vec<ChatMessage>) -> Vec<Vec<ChatMessage>> {
 /// Runde, nicht rundenweise.
 ///
 /// `mcp_flags` kürzer als `history` (sollte strukturell nie vorkommen,
-/// s. `orchestration::push_history_scoped`, das beide Vektoren atomar im
+/// s. `orchestration::push_history_at`, das beide Vektoren atomar im
 /// selben `context`-Lock pflegt) wird defensiv als "ab hier MCP"
 /// behandelt — die sichere Fehlrichtung für ein Ausschluss-Feature ist
 /// "im Zweifel ausschließen", nicht "im Zweifel durchlassen".
@@ -114,7 +117,7 @@ fn group_mcp_flags_by_round(history: &[ChatMessage], mcp_flags: &[bool]) -> Vec<
         tracing::warn!(
             history_len = history.len(),
             mcp_flags_len = mcp_flags.len(),
-            "mcp_origin_flags kürzer als history — sollte durch push_history_scoped's \
+            "mcp_origin_flags kürzer als history — sollte durch push_history_at's \
              atomares Pflegen beider Vektoren nie vorkommen; behandle fehlende Einträge \
              defensiv als MCP-originiert"
         );
@@ -305,7 +308,7 @@ async fn compact_rounds_with_summary(
 ) {
     let history = std::mem::take(&mut context.history);
     // Snapshot of the MCP flags kept in parallel to the history by
-    // `push_history_scoped` (see `SafetyState::mcp_origin_flags`). Must be read
+    // `push_history_at` (see `SafetyState::mcp_origin_flags`). Must be read
     // BEFORE `split_into_rounds`, which consumes `history`.
     // Spec 0088, A4.1: poison-tolerant. `context` is always the request
     // copy (never `session.ai.context`), so a panic here cannot empty the
@@ -365,7 +368,7 @@ async fn compact_rounds_with_summary(
             // Runde aus dem gesendeten Kontext entfernt — nur die
             // MCP-Nachrichten darin gehen nicht in den KI-Aufruf/die
             // Summary ein, ihre Chat-Geschwister in derselben Runde schon.
-            let new_rounds: Vec<ChatMessage> = rounds[already_covered..cut_count]
+            let mut new_rounds: Vec<ChatMessage> = rounds[already_covered..cut_count]
                 .iter()
                 .zip(&mcp_flags_by_round[already_covered..cut_count])
                 .flat_map(|(round, flags)| {
@@ -376,6 +379,10 @@ async fn compact_rounds_with_summary(
                         .map(|(message, _)| message.clone())
                 })
                 .collect();
+            // Issue #2047: the system text holds the notes after a compaction,
+            // so the summary (persisted, read again on resume) gets no note
+            // text that could later contradict them.
+            crate::note_entries::neutralize_note_entries(&mut new_rounds, language);
 
             if new_rounds.is_empty() {
                 // Nach der nachrichtenweisen Filterung blieb NICHTS
@@ -506,7 +513,7 @@ pub(crate) async fn generate_rolling_summary_for_tests(
 ///
 /// **Redaction (Spec 0057, §2.1):** `new_rounds` sind bereits redigiert
 /// (dieselbe Redaction, die beim ursprünglichen Ausführen/Speichern lief,
-/// s. `orchestration::execute_suggested_command`) — hier zusätzlich
+/// s. `orchestration::run_suggested_command`) — hier zusätzlich
 /// dieselbe additive Re-Redaction wie vor jedem normalen `send()`
 /// (`reapply_redaction_for_send`) angewendet, bevor sie den Provider
 /// erreichen. Die ZURÜCKKOMMENDE Zusammenfassung wird ebenfalls redigiert,
@@ -721,14 +728,18 @@ pub struct SystemContextParts {
     /// Einleitung + Werkzeug-Anweisungen + Freigegebene-Befehle-Block + (nur bei
     /// fehlender Fähigkeit, Issue #1667) Server-Fähigkeiten — stabil, nie kompaktiert.
     pub base: String,
-    /// (Label, Notiztext)-Paare, UNGEFENCT, in aufsteigender Scope-
+    /// Notiz-Abschnitte, UNGEFENCT, in aufsteigender Scope-
     /// Reichweite (allgemeinster Gruppen-Scope zuerst, server-spezifisch
     /// zuletzt — dieselbe Reihenfolge wie
     /// `ssh_manager_core::profiles::effective_notes_sections`). Spec 0057
     /// §4.1: bei Kürzung werden frühere (allgemeinere) Einträge zuerst
     /// gekürzt/entfernt, der letzte (server-spezifische) bleibt am
     /// längsten erhalten.
-    pub note_sections: Vec<(String, String)>,
+    ///
+    /// Issue #2047: during a chat the sections are a snapshot (first answered request,
+    /// last compaction or the reload on disconnect), not the live notes; later changes reach the model
+    /// as history entries, see `announced_notes`.
+    pub note_sections: Vec<NoteSection>,
     /// Issue #1953: the section listing the backups of this chat (already
     /// fenced, empty without entries). Appended after the notes so the stable
     /// `base` stays as it is; the compaction never shortens it.
@@ -760,13 +771,13 @@ impl SystemContextParts {
     /// note_sections` selbst zu verändern (die gespeicherte, vollständige
     /// Fassung bleibt in `SystemContextParts` unangetastet, Spec 0057
     /// §4.1: "gespeicherte Notiz bleibt unangetastet").
-    pub fn assemble_with_notes(&self, note_sections: &[(String, String)]) -> String {
+    pub fn assemble_with_notes(&self, note_sections: &[NoteSection]) -> String {
         let mut context = self.base.clone();
         if !note_sections.is_empty() {
             context.push_str(crate::system_prompt::notes_heading(self.language));
             let fenced_sections: Vec<String> = note_sections
                 .iter()
-                .map(|(label, notes)| fence_untrusted(UntrustedKind::ServerNote, label, notes))
+                .map(|s| fence_untrusted(UntrustedKind::ServerNote, &s.label, &s.text))
                 .collect();
             context.push_str(&fenced_sections.join("\n\n"));
         }
@@ -804,7 +815,7 @@ fn compact_notes_for_budget(
         context.system_context = parts.assemble_with_notes(&sections);
     }
     if sections.len() == 1 && estimate_request_tokens(context) > budget_tokens {
-        let (label, text) = sections[0].clone();
+        let text = sections[0].text.clone();
         // Grobe Ziel-Byte-Zahl aus dem Token-Überschuss zurückgerechnet
         // (dieselbe ~4-Byte-pro-Token-Heuristik wie `estimate_tokens`) —
         // muss nicht exakt sein, die `while`-Schleife oben deckt bereits
@@ -817,7 +828,7 @@ fn compact_notes_for_budget(
             .min(text.len());
         let mut truncated_text = truncate_to_char_boundary(&text, target_bytes).to_string();
         truncated_text.push_str(crate::system_prompt::note_truncated_notice(parts.language));
-        sections[0] = (label, truncated_text);
+        sections[0].text = truncated_text;
         context.system_context = parts.assemble_with_notes(&sections);
     }
 }
@@ -907,15 +918,19 @@ impl ContextUsageTracker {
 /// on_disconnect`/`suggest_note_update_on_disconnect`), NIE auf
 /// `session.ai.context` selbst — die im Frontend angezeigte, vollständige
 /// Historie und die gespeicherte Notiz bleiben in jedem Fall unverändert
-/// (Spec 0057, §3.3/§4.1/§6). Das Ledger bekommt diese Kürzung
+/// (Spec 0057, §3.3/§4.1/§6). Einzige Ausnahme (Issue #2047, Spec 0064 Teil 8):
+/// Sobald der Kompaktierungs-Trigger erreicht ist, wird der Notiz-Snapshot im
+/// System-Text durch die Notizen ersetzt, die dem Modell bisher mitgeteilt
+/// wurden (`announced_notes`), auch in `session.ai.context` (nur
+/// `system_context`, nie die Historie). Das Ledger bekommt diese Kürzung
 /// nie zu Gesicht — es protokolliert an ganz anderer Stelle
 /// (`orchestration::emit_activity`), unabhängig davon, ob hier je
 /// kompaktiert wird oder nicht (Spec 0057, §3.3: "Kompaktierung betrifft
 /// nur den an die KI gesendeten Kontext, nie den Ledger").
 ///
-/// No-op (gibt `context` unverändert zurück), wenn die geschätzte
-/// Anfragegröße bereits unter [`COMPACTION_TRIGGER_RATIO`] des
-/// Kontextfensters liegt — der Regelfall für die meisten Anfragen.
+/// Below the trigger ([`COMPACTION_TRIGGER_RATIO`] of the context window, the
+/// usual case) no compaction happens; only note entries within
+/// `outdated_note_prefix` are sent without their note text (Issue #2047).
 /// Andernfalls die Kürzungs-Reihenfolge aus Spec 0057 §3.2, jeweils nur so
 /// weit wie nötig:
 /// 1. Alte Runden → Zusammenfassung, mit Fallback auf einen reinen
@@ -933,10 +948,21 @@ pub(crate) async fn compact_for_send(
     session: &Session,
     session_id: SessionId,
     emitter: &dyn EventEmitter,
-    context: SessionContext,
+    mut context: SessionContext,
     system_context_parts: &SystemContextParts,
     model_context_window_tokens: usize,
 ) -> SessionContext {
+    // Issue #2047: note entries older than the system text's notes, before
+    // anything (the summary call included) reads them.
+    let outdated = session
+        .ai
+        .outdated_note_prefix
+        .load(std::sync::atomic::Ordering::SeqCst)
+        .min(context.history.len());
+    crate::note_entries::neutralize_note_entries(
+        &mut context.history[..outdated],
+        system_context_parts.language,
+    );
     let (context, compacted) = compact_for_send_inner(
         session,
         session_id,
@@ -962,6 +988,37 @@ pub(crate) async fn compact_for_send(
         }
     }
     context
+}
+
+/// Issue #2047: replaces the frozen note snapshot of the system text by the
+/// notes the model has been told about (`announced_notes`), in the session and
+/// in `context`. Returns the parts to compact with. Without a difference
+/// nothing changes.
+async fn refresh_note_snapshot(
+    session: &Session,
+    context: &mut SessionContext,
+    parts: &SystemContextParts,
+) -> SystemContextParts {
+    let announced = session.ai.announced_notes.lock().await.clone();
+    if announced == parts.note_sections {
+        return parts.clone();
+    }
+    let mut refreshed = parts.clone();
+    refreshed.note_sections = announced;
+    let assembled = refreshed.assemble();
+    session.ai.system_context_parts.lock().await.note_sections = refreshed.note_sections.clone();
+    session.ai.context.lock().await.system_context = assembled.clone();
+    context.system_context = assembled;
+    refreshed
+}
+
+#[cfg(test)]
+pub(crate) async fn refresh_note_snapshot_for_tests(
+    session: &Session,
+    context: &mut SessionContext,
+    parts: &SystemContextParts,
+) -> SystemContextParts {
+    refresh_note_snapshot(session, context, parts).await
 }
 
 async fn compact_for_send_inner(
@@ -997,6 +1054,12 @@ async fn compact_for_send_inner(
         model_context_window_tokens,
         "estimated request size exceeds the compaction trigger — compacting context for this send"
     );
+    // Issue #2047 (Spec 0064, Part 8): the trigger is reached, so this send may
+    // rewrite the history (the cache is lost then anyway): the system text takes over the notes the model has been told about
+    // (`announced_notes`, not necessarily the stored ones) here and the
+    // snapshot is replaced for the following requests too.
+    let refreshed_parts = refresh_note_snapshot(session, &mut context, system_context_parts).await;
+    let system_context_parts = &refreshed_parts;
 
     compact_rounds_with_summary(
         session,

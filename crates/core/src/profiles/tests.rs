@@ -21,6 +21,38 @@ fn group(name: &str, parent: Option<GroupId>, notes: &str) -> Group {
 
 // --- effective_notes() ----------------------------------------------------
 
+/// Issue #2047: every section carries the id of the group or server it belongs
+/// to, also when the names are the same.
+#[tokio::test]
+async fn test_effective_notes_sections_carry_their_own_target() {
+    let root = group("prod", None, "root");
+    let leaf = group("prod", Some(root.id), "leaf");
+    let srv = ServerBuilder::new()
+        .group_id(Some(leaf.id))
+        .notes("server")
+        .build();
+    let store = InMemoryProfileStore::new()
+        .with_group(root.clone())
+        .with_group(leaf.clone())
+        .with_server(srv.clone());
+
+    let targets: Vec<NoteTarget> = effective_notes_sections(&srv, &store)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|section| section.target)
+        .collect();
+
+    assert_eq!(
+        targets,
+        [
+            NoteTarget::Group(root.id),
+            NoteTarget::Group(leaf.id),
+            NoteTarget::Server(srv.id),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn test_effective_notes_orders_root_first_server_last() {
     let root = group("Kunde A", None, "Kunde A: Ansprechpartner ist Team X.");

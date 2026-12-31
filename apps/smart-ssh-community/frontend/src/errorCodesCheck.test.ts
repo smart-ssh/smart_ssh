@@ -13,6 +13,7 @@ import {
   RUST_ONLY,
   checkMappings,
   checkRepo,
+  collectStrConsts,
   findMismatches,
   parseCodeLists,
   parseFrontendCodes,
@@ -24,6 +25,42 @@ import {
 } from "../../../../scripts/check-error-codes.mjs";
 
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
+
+const copyRepo = (edits: Record<string, (text: string) => string>) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "error-codes-"));
+  try {
+    const feRel = "apps/smart-ssh-community/frontend/src/api/errorCodes.ts";
+    fs.cpSync(path.join(REPO_ROOT, "crates"), path.join(root, "crates"), {
+      recursive: true,
+      filter: (src) =>
+        fs.statSync(src).isDirectory()
+          ? !/[\\/](target|node_modules)$/.test(src)
+          : src.endsWith(".rs"),
+    });
+    fs.mkdirSync(path.dirname(path.join(root, feRel)), { recursive: true });
+    fs.copyFileSync(path.join(REPO_ROOT, feRel), path.join(root, feRel));
+    for (const [rel, edit] of Object.entries(edits)) {
+      const p = path.join(root, rel);
+      const before = fs.readFileSync(p, "utf8");
+      const after = edit(before);
+      expect(after).not.toBe(before);
+      fs.writeFileSync(p, after);
+    }
+    return spawnSync(
+      "node",
+      [path.join(REPO_ROOT, "scripts/check-error-codes.mjs"), "--root", root],
+      { encoding: "utf8", timeout: 60_000 },
+    );
+  } finally {
+    // Also when an edit or assertion above throws; retries cover a briefly locked file (Windows).
+    fs.rmSync(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
+  }
+};
 
 const RUST = `
 pub const STORE_BUSY: &str = "STORE_BUSY";
@@ -140,13 +177,13 @@ describe("with_code calls", () => {
   });
   it("fails on a computed .or_code argument that is not listed", () => {
     const src = `fn f() { a().or_code(pick()); }`;
-    expect(() => parseWithCodeCalls(src, new Map(), "x.rs", {})).toThrow(
+    expect(() => parseWithCodeCalls(src, parseStrConsts(""), "x.rs", {})).toThrow(
       /or_code.*computed code.*x\.rs::pick\(\)/,
     );
   });
   it("fails on a computed code whose call site is not listed", () => {
     const src = `fn f() { CommandError::with_code(msg, code); }`;
-    expect(() => parseWithCodeCalls(src, new Map(), "x.rs", {})).toThrow(
+    expect(() => parseWithCodeCalls(src, parseStrConsts(""), "x.rs", {})).toThrow(
       /computed code.*x\.rs::code/,
     );
   });
@@ -248,12 +285,187 @@ describe("computed-site caller arguments", () => {
   it("fails on a stale list entry", () => {
     const problems = checkMappings(files, consts, entry(["C_ONE", "C_TWO", "C_STALE"]));
     expect(problems.map((p) => p.name)).toEqual(["C_STALE"]);
-    expect(problems[0].kind).toMatch(/does not hand out/);
+    expect(problems[0].kind).toMatch(/no call of `pick` passes/);
   });
   it("fails on a computed caller argument", () => {
     expect(() => parseCallerCodes(src.replace('"C_ONE"', "some_var"), "pick", 1, consts, "x.rs")).toThrow(
       /not a string literal/,
     );
+  });
+});
+
+describe("constants of one name", () => {
+  const file = (name: string, value: string) => ({
+    file: `crates/${name}.rs`,
+    src: `pub const SAME: &str = "${value}";`,
+  });
+  const lookedUp = (files: { file: string; src: string }[]) => {
+    const consts = collectStrConsts(files);
+    consts.resolve("SAME");
+    return consts.clashes();
+  };
+  it("fails when a looked-up name has two values, naming both files", () => {
+    const problems = lookedUp([file("a", "ONE"), file("b", "TWO")]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0].name).toBe("SAME");
+    expect(problems[0].kind).toContain("crates/a.rs");
+    expect(problems[0].kind).toContain("crates/b.rs");
+  });
+  it("passes when the values are equal", () => {
+    expect(lookedUp([file("a", "ONE"), file("b", "ONE")])).toEqual([]);
+  });
+  it("ignores a clash nobody resolves", () => {
+    const consts = collectStrConsts([file("a", "ONE"), file("b", "TWO")]);
+    expect(consts.clashes()).toEqual([]);
+  });
+  it("fails on a copy of the repo where a code constant is defined twice", () => {
+    const res = copyRepo({
+      "crates/app-shell/src/commands/master_password.rs": (t) =>
+        `${t}\npub const MASTER_PASSWORD_REJECTED_CODE: &str = "OTHER_VALUE";\n`,
+    });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("MASTER_PASSWORD_REJECTED_CODE");
+    expect(res.stderr).toContain("different values");
+  }, 90_000);
+});
+
+describe("delegating arms", () => {
+  const src = `
+    fn map(e: E) -> &'static str {
+        match e {
+            E::A => "X_ONE",
+            E::B => { "X_TWO" }
+            E::C => X_THREE,
+        }
+    }
+    const X_THREE: &str = "X_THREE";`;
+  const consts = parseStrConsts(src);
+  it("reads literal, block and constant arms", () => {
+    expect([...parseMappedCodes(src, "map", consts, "x.rs")].sort()).toEqual([
+      "X_ONE",
+      "X_THREE",
+      "X_TWO",
+    ]);
+  });
+  it("fails on an arm that delegates, naming arm and function", () => {
+    const delegating = src.replace('E::A => "X_ONE"', "E::A => inner.code()");
+    expect(() => parseMappedCodes(delegating, "map", consts, "x.rs")).toThrow(
+      /`fn map`.*`inner\.code\(\)`/,
+    );
+  });
+  it("reports the file line of a delegating arm", () => {
+    const delegating = src.replace('E::A => "X_ONE"', "E::A => inner.code()");
+    expect(() => parseMappedCodes(delegating, "map", consts, "x.rs")).toThrow(/^x\.rs:4: /);
+    const block = src.replace('{ "X_TWO" }', "{ other::code(&e) }");
+    expect(() => parseMappedCodes(block, "map", consts, "x.rs")).toThrow(/^x\.rs:5: /);
+  });
+  it("fails on a delegating arm in a block", () => {
+    const delegating = src.replace('{ "X_TWO" }', "{ other::code(&e) }");
+    expect(() => parseMappedCodes(delegating, "map", consts, "x.rs")).toThrow(
+      /other::code/,
+    );
+  });
+  it("fails on a copy of the repo where a real mapping function delegates", () => {
+    const res = copyRepo({
+      "crates/app-shell/src/speech_models.rs": (t) =>
+        t.replace(
+          'ModelManagerError::Io => "speech_model_io",',
+          "ModelManagerError::Io => other_code(&err),",
+        ),
+    });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("manager_error");
+    expect(res.stderr).toContain("other_code(&err)");
+  }, 90_000);
+});
+
+describe("entries without mapping or callers", () => {
+  it("fails when such an entry lists codes", () => {
+    const site = { "x.rs::err.code()": { reason: "r", codes: ["SOME_CODE"] } };
+    const problems = checkMappings([], parseStrConsts(""), site);
+    expect(problems).toHaveLength(1);
+    expect(problems[0].kind).toMatch(/neither `mapping` nor `callers`/);
+    expect(problems[0].name).toBe("SOME_CODE");
+  });
+  it("passes with an empty list", () => {
+    expect(
+      checkMappings([], parseStrConsts(""), {
+        "x.rs::err.code()": { reason: "r", codes: [] },
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("messages and lines of code lists", () => {
+  it("names the calls, not the callee, for a callers entry", () => {
+    const src = 'fn pick(a: u8, c: &str) {}\nfn t() { pick(1, "C_ONE"); }';
+    const site = {
+      "x.rs::code": {
+        reason: "r",
+        codes: ["C_STALE"],
+        callers: { fn: "pick", arg: 1 },
+      },
+    };
+    const problems = checkMappings([{ file: "x.rs", src }], parseStrConsts(""), site);
+    expect(problems.map((p) => p.kind).join("\n")).toMatch(
+      /a call of `pick` passes this code/,
+    );
+    expect(problems.map((p) => p.kind).join("\n")).toMatch(
+      /no call of `pick` passes/,
+    );
+    expect(problems.map((p) => p.kind).join("\n")).not.toMatch(/hands out/);
+  });
+  it("reports an item of a multi-line list at its own line", () => {
+    const src = [
+      "pub const CODES: &[&str] = &[",
+      '    "A_ONE",',
+      '    "A_TWO",',
+      "",
+      '    "A_THREE",',
+      "];",
+    ].join("\n");
+    const lines = Object.fromEntries(
+      parseCodeLists(src, parseStrConsts(""), "x.rs").map((c) => [c.code, c.where]),
+    );
+    expect(lines).toEqual({
+      A_ONE: "x.rs:2",
+      A_TWO: "x.rs:3",
+      A_THREE: "x.rs:5",
+    });
+  });
+  it("reports a repeated item at its own line", () => {
+    const src =
+      'pub const CODES: &[&str] = &[\n    "A",\n    "B",\n    "A",\n];';
+    expect(parseCodeLists(src, parseStrConsts(""), "x.rs").map((c) => c.where)).toEqual([
+      "x.rs:2",
+      "x.rs:3",
+      "x.rs:4",
+    ]);
+  });
+  it("fails on a CODES array type or static instead of skipping it", () => {
+    expect(() =>
+      parseCodeLists(
+        'pub const CODES: [&str; 1] = ["A_ONE"];',
+        parseStrConsts(""),
+        "x.rs",
+      ),
+    ).toThrow(/x\.rs:1.*unsupported/);
+    expect(() =>
+      parseCodeLists(
+        'pub static CODES: &[&str] = &["A_ONE"];',
+        parseStrConsts(""),
+        "x.rs",
+      ),
+    ).toThrow(/unsupported/);
+  });
+  it("still skips a plain string item named like a list", () => {
+    expect(
+      parseCodeLists(
+        'const PREVIOUS_CODES: &str = "en de";',
+        parseStrConsts(""),
+        "x.rs",
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -326,34 +538,7 @@ describe("the repository", () => {
     ]) {
       expect(reason.trim()).not.toBe("");
     }
-  });
-  const copyRepo = (edits: Record<string, (text: string) => string>) => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "error-codes-"));
-    const feRel = "apps/smart-ssh-community/frontend/src/api/errorCodes.ts";
-    fs.cpSync(path.join(REPO_ROOT, "crates"), path.join(root, "crates"), {
-      recursive: true,
-      filter: (src) =>
-        fs.statSync(src).isDirectory()
-          ? !/[\\/](target|node_modules)$/.test(src)
-          : src.endsWith(".rs"),
-    });
-    fs.mkdirSync(path.dirname(path.join(root, feRel)), { recursive: true });
-    fs.copyFileSync(path.join(REPO_ROOT, feRel), path.join(root, feRel));
-    for (const [rel, edit] of Object.entries(edits)) {
-      const p = path.join(root, rel);
-      const before = fs.readFileSync(p, "utf8");
-      const after = edit(before);
-      expect(after).not.toBe(before);
-      fs.writeFileSync(p, after);
-    }
-    const res = spawnSync(
-      "node",
-      [path.join(REPO_ROOT, "scripts/check-error-codes.mjs"), "--root", root],
-      { encoding: "utf8", timeout: 60_000 },
-    );
-    fs.rmSync(root, { recursive: true, force: true });
-    return res;
-  };
+  }, 60_000);
   it("fails on a copy of the repo where a Rust code has no frontend entry", () => {
     const rel = "crates/core/src/ai/error_codes.rs";
     const res = copyRepo({

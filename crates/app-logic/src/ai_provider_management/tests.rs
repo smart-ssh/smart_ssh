@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use persistence_sqlite::SqliteProfileStore;
+use secrecy::SecretString;
 use ssh_manager_core::ai::{AiProvider, ProviderType};
-use ssh_manager_core::profiles::CredentialStore;
+use ssh_manager_core::profiles::{CredentialResult, CredentialStore};
 
 use super::*;
 use crate::ai_provider_factory::{build_ai_provider_from_config, AiProviderBuildError};
@@ -123,7 +124,6 @@ async fn test_add_list_update_activate_delete_extension_config() {
 
     update(
         &store,
-        &creds,
         &kinds,
         id,
         input("acme", serde_json::json!({"region": "us"}), ""),
@@ -348,9 +348,7 @@ async fn test_update_cannot_switch_between_builtin_and_extension() {
     to_builtin.provider_type = ProviderType::Ollama;
     to_builtin.extension_kind = None;
     to_builtin.extension_settings = None;
-    let err = update(&store, &creds, &kinds, id, to_builtin)
-        .await
-        .unwrap_err();
+    let err = update(&store, &kinds, id, to_builtin).await.unwrap_err();
     assert_eq!(code(&err), AI_PROVIDER_EXTENSION_INVALID);
 }
 
@@ -518,4 +516,188 @@ async fn test_failing_key_delete_keeps_provider_and_key_and_backup_validates() {
     )
     .await
     .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_update_with_new_key_changes_both_and_without_keeps_the_key() {
+    use secrecy::ExposeSecret;
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let kinds = registry(&Acme::arc(true));
+    let id = add_acme_with_key(&store, &creds).await;
+    let key = || creds.get(&credential_ref_for(id)).unwrap();
+
+    update(
+        &store,
+        &kinds,
+        id,
+        input("acme", serde_json::json!({"region": "us"}), "key-2"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(key().expose_secret(), "key-2");
+    assert_eq!(
+        store.get(&id).await.unwrap().extension_settings,
+        Some(serde_json::json!({"region": "us"}))
+    );
+
+    update(
+        &store,
+        &kinds,
+        id,
+        input("acme", serde_json::json!({"region": "ap"}), ""),
+    )
+    .await
+    .unwrap();
+    assert_eq!(key().expose_secret(), "key-2");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_update_of_a_deleted_provider_is_not_found_and_stores_no_key() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let kinds = registry(&Acme::arc(true));
+    let id = add_acme_with_key(&store, &creds).await;
+    delete(&store, id).await.unwrap();
+
+    let err = update(
+        &store,
+        &kinds,
+        id,
+        input("acme", serde_json::json!({"region": "us"}), "late"),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(code(&err), "AI_PROVIDER_NOT_FOUND");
+    assert!(creds.get(&credential_ref_for(id)).is_err());
+}
+
+/// Outcome check: after a delete, with or without a following update, neither
+/// the provider nor its key exists. Atomicity of the row and key writes is
+/// proven in `persistence-sqlite` by
+/// `test_update_with_failing_key_write_changes_nothing`.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_update_after_delete_leaves_no_key() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let kinds = registry(&Acme::arc(true));
+    let id = add_acme_with_key(&store, &creds).await;
+    let new = || input("acme", serde_json::json!({"region": "us"}), "key-2");
+
+    update(&store, &kinds, id, new()).await.unwrap();
+    delete(&store, id).await.unwrap();
+    assert!(store.get(&id).await.is_err());
+    assert!(
+        creds.get(&credential_ref_for(id)).is_err(),
+        "no orphaned key"
+    );
+
+    assert!(update(&store, &kinds, id, new()).await.is_err());
+    assert!(
+        creds.get(&credential_ref_for(id)).is_err(),
+        "no key after a late update"
+    );
+}
+
+/// Runs a backup change set right after the key is stored, i.e. in the window
+/// between the two writes of `add`.
+struct ChangeSetAfterSet<'a> {
+    inner: &'a (dyn CredentialStore + Sync),
+    db: &'a SqliteProfileStore,
+}
+
+impl CredentialStore for ChangeSetAfterSet<'_> {
+    fn get(&self, r: &ssh_manager_core::profiles::CredentialRef) -> CredentialResult<SecretString> {
+        self.inner.get(r)
+    }
+    fn set(
+        &self,
+        r: &ssh_manager_core::profiles::CredentialRef,
+        value: SecretString,
+    ) -> CredentialResult<()> {
+        self.inner.set(r, value)?;
+        let host_keys = tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(async {
+                let host_keys = crate::host_key_store::DatabaseHostKeyStore::load(
+                    self.db.security_store(tokio::runtime::Handle::current()),
+                )
+                .await
+                .unwrap();
+                crate::backup::apply_changes(
+                    &self.db.backup_store(),
+                    &host_keys,
+                    &crate::backup::ChangeSet::default(),
+                )
+                .await
+                .unwrap();
+                host_keys
+            })
+        });
+        drop(host_keys);
+        Ok(())
+    }
+    fn delete(&self, r: &ssh_manager_core::profiles::CredentialRef) -> CredentialResult<()> {
+        self.inner.delete(r)
+    }
+}
+
+/// Issue #2272: a change set between the key write and the row write must not
+/// drop the new key as unowned; the row is written first.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_add_writes_the_row_first_so_a_change_set_between_the_writes_keeps_the_key() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let wrapped = ChangeSetAfterSet {
+        inner: &creds,
+        db: &db,
+    };
+    let id = add_acme_with_key(&store, &wrapped).await;
+    assert!(creds.get(&credential_ref_for(id)).is_ok());
+}
+
+/// A credential store whose `set` always fails.
+struct FailingSet;
+
+impl CredentialStore for FailingSet {
+    fn get(&self, r: &ssh_manager_core::profiles::CredentialRef) -> CredentialResult<SecretString> {
+        Err(ssh_manager_core::profiles::CredentialError::NotFound(
+            r.clone(),
+        ))
+    }
+    fn set(
+        &self,
+        _r: &ssh_manager_core::profiles::CredentialRef,
+        _value: SecretString,
+    ) -> CredentialResult<()> {
+        Err(ssh_manager_core::profiles::CredentialError::Backend(
+            "store refused".into(),
+        ))
+    }
+    fn delete(&self, _r: &ssh_manager_core::profiles::CredentialRef) -> CredentialResult<()> {
+        Ok(())
+    }
+}
+
+/// Spec 0007: when the key cannot be stored, `add` fails and leaves no
+/// provider row behind (the row is written first and removed again).
+#[tokio::test(flavor = "multi_thread")]
+async fn test_add_removes_the_row_when_storing_the_key_fails() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let acme = Acme::arc(true);
+    let result = add(
+        &store,
+        &FailingSet,
+        &registry(&acme),
+        input("acme", serde_json::json!({"region": "eu"}), "key-1"),
+    )
+    .await;
+    assert!(result.is_err());
+    let rows = list(&store, &registry(&acme)).await.unwrap();
+    assert!(rows.is_empty(), "no provider row is left behind");
 }

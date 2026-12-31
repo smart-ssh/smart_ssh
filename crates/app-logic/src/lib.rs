@@ -83,6 +83,7 @@ pub mod mcp_lookup;
 pub mod mcp_sessions;
 /// Spec 0101, A12: das MCP-Server-Token im Secret-Speicher.
 pub mod mcp_token;
+pub(crate) mod note_entries;
 pub mod orchestration;
 /// Issue #653: owner/group names for the file browser's Owner column.
 pub mod owner_names;
@@ -116,6 +117,7 @@ pub mod session;
 pub mod session_extension;
 pub(crate) mod sftp_open;
 pub mod sftp_ops;
+pub(crate) mod side_call;
 pub mod single_instance;
 pub mod ssh_config_import;
 /// Spec 0102: Startverzeichnis für Terminal und Dateibrowser.

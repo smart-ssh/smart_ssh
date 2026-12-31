@@ -2,6 +2,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use futures::Stream;
+use ssh_manager_core::ai::AiEvent;
 
 use super::*;
 

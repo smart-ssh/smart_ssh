@@ -67,13 +67,14 @@ impl RusshSftpSession {
                 {
                     return Err(SshError::SftpAlreadyExists(path.to_string()));
                 }
-                Err(self.map_error(path, e))
+                Err(map_open_error(path, e, self.session.is_closed()))
             }
         }
     }
 }
 
-/// Writer over the handle of an exclusively created file (issue #1785).
+/// Writer over the handle of an exclusively created file (issue #1785) or of
+/// a file opened for a full rewrite (issue #2270).
 struct RusshExclusiveWriter {
     file: RusshFile,
     session: SessionProbe,
@@ -249,6 +250,32 @@ fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
     }
 }
 
+/// [`map_sftp_error`] for an open for writing: a status the server sent that
+/// would be a `ChannelError` is [`SshError::SftpRefused`], and an error the
+/// client raised before sending the request is marked as such
+/// ([`SshError::into_unsent_open`], issue #2270).
+fn map_open_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshError {
+    // `russh-sftp` 2.4.0 raises these only before the request is queued: the
+    // server's handle and packet limits, and a session already closed.
+    let unsent = match &e {
+        RusshSftpError::Limited(_) => true,
+        RusshSftpError::UnexpectedBehavior(message) => message == "session closed",
+        _ => false,
+    };
+    let answered = matches!(
+        &e,
+        RusshSftpError::Status(s) if !matches!(
+            s.status_code,
+            StatusCode::NoConnection | StatusCode::ConnectionLost
+        )
+    );
+    match map_sftp_error(path, e, session_closed) {
+        SshError::ChannelError(message) if answered => SshError::SftpRefused(message),
+        other if unsent => other.into_unsent_open(),
+        other => other,
+    }
+}
+
 /// Issue #155: Abbildung eines gescheiterten SFTP-Handshakes auf einem
 /// bereits offenen Kanal (`open_sftp`, `open_sftp_via_exec`). Ist die
 /// Sitzung weg ([`is_session_gone`]), wird es `SessionClosed`; sonst bleibt
@@ -403,6 +430,7 @@ fn remote_entry(name: String, path: String, metadata: &FileAttributes) -> Remote
         group: metadata.group.clone(),
         is_symlink: metadata.is_symlink(),
         is_regular_file: metadata.permissions.map(is_regular_mode),
+        size_reported: metadata.size.is_some(),
     }
 }
 
@@ -722,6 +750,23 @@ impl SftpSession for RusshSftpSession {
         }))
     }
 
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        // `create()` is CREATE|TRUNCATE|WRITE, as in `write_file`.
+        let file = self
+            .inner
+            .create(path)
+            .await
+            .map_err(|e| map_open_error(path, e, self.session.is_closed()))?;
+        Ok(Box::new(RusshExclusiveWriter {
+            file,
+            session: self.session.clone(),
+            path: path.to_string(),
+        }))
+    }
+
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
         self.inner
             .remove_dir(path)
@@ -835,6 +880,17 @@ mod regular_mode_tests {
         assert!(!is_regular_mode(0o060644), "block device");
         assert!(!is_regular_mode(0o020644), "char device");
         assert!(!is_regular_mode(0o000644), "no type bits");
+    }
+
+    /// Issue #2032: a server that sends no size is not taken for an empty file.
+    #[test]
+    fn test_remote_entry_without_size_is_not_reported() {
+        let mut attrs = FileAttributes::default();
+        let entry = remote_entry("f".into(), "/f".into(), &attrs);
+        assert!(!entry.size_reported);
+        assert_eq!(entry.size, 0);
+        attrs.size = Some(0);
+        assert!(remote_entry("f".into(), "/f".into(), &attrs).size_reported);
     }
 
     /// Issue #1787: without permissions the type stays unknown.

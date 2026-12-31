@@ -4,6 +4,16 @@ use uuid::Uuid;
 use super::store::{ProfileResult, ProfileStore};
 use super::types::{NoteEditor, NoteRevision, NoteTarget, Server};
 
+/// Ein nicht leerer Abschnitt der effektiven Notizen. `target` sagt, wessen
+/// Notiz das ist; `label` ist nur der Anzeigename und kann sich wiederholen
+/// (gleichnamige Gruppen), taugt also nicht zum Wiedererkennen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteSection {
+    pub target: NoteTarget,
+    pub label: String,
+    pub text: String,
+}
+
 /// Baut den effektiven LLM-Kontext für eine Session zu `server` (Spec 0003,
 /// Abschnitt 5.1): Gruppenkette von der Wurzel bis zur unmittelbaren Gruppe,
 /// danach der Server selbst — vom Allgemeinen zum Spezifischen. Leere (oder
@@ -21,27 +31,23 @@ use super::types::{NoteEditor, NoteRevision, NoteTarget, Server};
 /// zusammengesetzte Text wird zurückgegeben, egal wie tief die
 /// Gruppenhierarchie oder wie lang die einzelnen Notizen sind. Begründung:
 /// ein sinnvolles Limit hängt vom tatsächlich verwendeten KI-Modell ab
-/// (Kontextfenster, Preis pro Token) — das ist Sache der noch nicht
-/// existierenden KI-Provider-Spec, die den Aufrufer dieser Funktion bilden
-/// wird. Würde hier vorab künstlich gekürzt, müsste die Provider-Spec diese
+/// (Kontextfenster, Preis pro Token) — das ist Sache des KI-Kontext-Aufbaus
+/// beim Aufrufer dieser Funktion. Würde hier vorab künstlich gekürzt, müsste der Aufrufer diese
 /// Kürzung ggf. wieder umgehen oder doppelt Buchhaltung führen. Siehe
 /// `docs/adr/0004-effective-notes-kein-truncation-mvp.md`.
 ///
-/// `async`, weil [`ProfileStore::group_chain`] seit der Umstellung auf
-/// `async-trait` (Teil 1 der SQLite-Persistenz-Anbindung, Spec 0004)
-/// selbst `async` ist — diese Funktion ruft es auf und muss das Ergebnis
-/// awaiten, kann also nicht mehr synchron bleiben.
+/// `async`, weil [`ProfileStore::group_chain`] selbst `async` ist.
 pub async fn effective_notes(server: &Server, store: &dyn ProfileStore) -> ProfileResult<String> {
     let sections = effective_notes_sections(server, store).await?;
     Ok(sections
         .into_iter()
-        .map(|(label, notes)| format!("## Kontext: {label}\n{notes}"))
+        .map(|section| format!("## Kontext: {}\n{}", section.label, section.text))
         .collect::<Vec<_>>()
         .join("\n\n"))
 }
 
 /// Wie [`effective_notes`], liefert die einzelnen Abschnitte aber
-/// unformatiert als (Quelle, Notiztext)-Paare statt als einen
+/// unformatiert als [`NoteSection`]s statt als einen
 /// zusammengefügten String — Grundlage für den KI-Kontext-Aufbau (Spec
 /// 0039): dort muss jeder Abschnitt einzeln über `ai::fence_untrusted`
 /// laufen, bevor er in den System-Prompt eingebettet wird, was mit einem
@@ -53,17 +59,19 @@ pub async fn effective_notes(server: &Server, store: &dyn ProfileStore) -> Profi
 pub async fn effective_notes_sections(
     server: &Server,
     store: &dyn ProfileStore,
-) -> ProfileResult<Vec<(String, String)>> {
+) -> ProfileResult<Vec<NoteSection>> {
     let mut sections = Vec::new();
 
     if let Some(group_id) = server.group_id {
         for group in store.group_chain(&group_id).await? {
-            push_section(&mut sections, group.name, group.notes);
+            let target = NoteTarget::Group(group.id);
+            push_section(&mut sections, target, group.name, group.notes);
         }
     }
 
     push_section(
         &mut sections,
+        NoteTarget::Server(server.id),
         format!("Server \"{}\"", server.name),
         server.notes.clone(),
     );
@@ -71,16 +79,20 @@ pub async fn effective_notes_sections(
     Ok(sections)
 }
 
-fn push_section(sections: &mut Vec<(String, String)>, label: String, notes: String) {
-    if notes.trim().is_empty() {
+fn push_section(sections: &mut Vec<NoteSection>, target: NoteTarget, label: String, text: String) {
+    if text.trim().is_empty() {
         return;
     }
-    sections.push((label, notes));
+    sections.push(NoteSection {
+        target,
+        label,
+        text,
+    });
 }
 
 /// Erzeugt einen neuen [`NoteRevision`]-Eintrag mit Zeitstempel (Spec 0003,
-/// Abschnitt 5.3). Persistiert nichts selbst — das ist Aufgabe der
-/// (künftigen) Store-Anbindung, hier entsteht nur die Struktur.
+/// Abschnitt 5.3). Persistiert nichts selbst — das übernimmt
+/// [`ProfileStore::record_note_revision`], hier entsteht nur die Struktur.
 pub fn record_revision(target: NoteTarget, content: String, editor: NoteEditor) -> NoteRevision {
     NoteRevision {
         id: Uuid::new_v4(),

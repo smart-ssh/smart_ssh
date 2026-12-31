@@ -1859,6 +1859,7 @@ async fn test_confirm_path_waits_for_respond_to_action_before_executing() {
                         &action_id,
                         ActionUserDecision::EditThenApprove {
                             command: "rm -rf /tmp/build-edited".to_string(),
+                            shown_preview_token: None,
                         },
                     )
                     .unwrap();
@@ -1943,6 +1944,7 @@ async fn test_edited_command_that_hits_deny_rule_is_blocked_not_executed() {
                         &action_id,
                         ActionUserDecision::EditThenApprove {
                             command: "echo hi-edited".to_string(),
+                            shown_preview_token: None,
                         },
                     )
                     .unwrap();

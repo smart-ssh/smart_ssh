@@ -12,9 +12,9 @@ use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::testing::ServerBuilder;
 
 use crate::dto::ActionUserDecision;
-use crate::events::TestEmitter;
 use crate::orchestration::run_chat_turn;
 use crate::state::ActionId;
+use crate::{events::TestEmitter, test_support::server_note_section};
 
 use super::super::test_support::*;
 use super::*;
@@ -146,9 +146,10 @@ async fn test_disconnect_suggestion_skipped_when_compaction_shortens_the_note() 
         .push(command_result_message());
     // Winziges Fenster + große Notiz erzwingt Schritt 3 (Notiz-Kürzung).
     session.set_model_context_window_tokens_for_tests(2_000);
+    let big = "n".repeat(50_000); // the reload keeps it: only compaction shortens
     let parts = crate::compaction::SystemContextParts {
         base: "Basis".to_string(),
-        note_sections: vec![("Server \"web-01\"".to_string(), "n".repeat(50_000))],
+        note_sections: vec![server_note_section(session.server_id, "web-01", &big)],
         ..Default::default()
     };
     {
@@ -158,7 +159,6 @@ async fn test_disconnect_suggestion_skipped_when_compaction_shortens_the_note() 
     session.set_system_context_parts_for_tests(AsyncMutex::new(parts));
 
     let emitter = TestEmitter::default();
-    let big = "n".repeat(50_000); // the reload keeps it: only compaction shortens
     let server = ServerBuilder::new()
         .id(session.server_id)
         .notes(&big)
@@ -1633,9 +1633,7 @@ async fn test_edit_then_approve_executes_the_edited_command() {
             }),
             AiEvent::Done,
         ],
-        // Bewusst NUR auf das bearbeitete Kommando konfiguriert — liefe
-        // stattdessen das ursprüngliche `rm -rf /var/log/*`, schlägt
-        // der Mock mit einem Fehler statt einer Antwort fehl.
+        // Bewusst NUR auf das bearbeitete Kommando konfiguriert (sonst Mock-Fehler).
         MockSshTransport::default().with_response("ls /var/log", output("access.log")),
     );
     let emitter = TestEmitter::default();
@@ -1666,6 +1664,7 @@ async fn test_edit_then_approve_executes_the_edited_command() {
                         &action_id,
                         ActionUserDecision::EditThenApprove {
                             command: "ls /var/log".to_string(),
+                            shown_preview_token: None,
                         },
                     )
                     .unwrap();

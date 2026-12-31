@@ -146,6 +146,10 @@ fn session_with_ai_transport_and_server_id(
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            announced_notes: Default::default(),
+            // As after a first answered request; tests of the time before set it.
+            note_snapshot_open: Default::default(),
+            outdated_note_prefix: Default::default(),
             // Issue #2120: armed, so a test of the note suggestion on disconnect
             // starts from "a command ran"; tests of the gate set it themselves.
             commands_since_note_update: std::sync::atomic::AtomicBool::new(true),
@@ -188,6 +192,7 @@ fn session_with_ai_transport_and_server_id(
             terminal: std::sync::Mutex::new(None),
             status: std::sync::Mutex::new(crate::events::ConnectionStatus::Connected),
             pending_action: std::sync::Mutex::new(None),
+            open_actions: std::sync::Mutex::new(Default::default()),
             auto_continue_stop: std::sync::atomic::AtomicBool::new(false),
             auto_continue_stop_notify: tokio::sync::Notify::new(),
             user_decided_in_turn: std::sync::atomic::AtomicBool::new(false),
@@ -506,4 +511,43 @@ pub async fn security_store(dir: &std::path::Path) -> persistence_sqlite::Sqlite
         .await
         .expect("test database")
         .security_store(tokio::runtime::Handle::current())
+}
+
+/// The note section of the server `id`, labeled as
+/// `effective_notes_sections` labels it.
+pub fn server_note_section(
+    id: ServerId,
+    name: &str,
+    text: &str,
+) -> ssh_manager_core::profiles::NoteSection {
+    ssh_manager_core::profiles::NoteSection {
+        target: ssh_manager_core::profiles::NoteTarget::Server(id),
+        label: format!("Server \"{name}\""),
+        text: text.to_string(),
+    }
+}
+
+/// The note section of the group `id`.
+pub fn group_note_section(
+    id: ssh_manager_core::profiles::GroupId,
+    name: &str,
+    text: &str,
+) -> ssh_manager_core::profiles::NoteSection {
+    ssh_manager_core::profiles::NoteSection {
+        target: ssh_manager_core::profiles::NoteTarget::Group(id),
+        label: name.to_string(),
+        text: text.to_string(),
+    }
+}
+
+/// (label, text) pairs as sections of as many different groups, for tests
+/// that do not care whose note a section is.
+pub fn distinct_note_sections(
+    list: Vec<(String, String)>,
+) -> Vec<ssh_manager_core::profiles::NoteSection> {
+    list.into_iter()
+        .map(|(label, text)| {
+            group_note_section(ssh_manager_core::profiles::GroupId::new(), &label, &text)
+        })
+        .collect()
 }

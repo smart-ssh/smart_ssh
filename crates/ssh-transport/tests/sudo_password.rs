@@ -106,10 +106,10 @@ fn pw_command(dir: &str) -> String {
     format!("sudo -S -k -p '{MARKER}' /{dir}/sftp-server")
 }
 
-/// Issue #1191: the password is written after the marker, exactly once, and
-/// SFTP then runs on the same channel.
+/// Issue #1191: the password is written once the marker is the whole last
+/// line, exactly once, and SFTP then runs on the same channel.
 #[tokio::test]
-async fn test_sudo_password_path_writes_password_once_after_marker() {
+async fn test_sudo_password_path_writes_password_once_marker_is_last_line() {
     let server = RunningTestServer::start().await;
     std::fs::create_dir(sftp_local_path(&server, "/elevated")).unwrap();
     std::fs::write(
@@ -232,6 +232,21 @@ async fn test_ai_command_gets_the_password_only_at_the_prompt_then_eof() {
     assert_eq!(outcome.output.stdout, format!("{DONE}\nran\n").into_bytes());
     assert_eq!(outcome.output.exit_code, Some(0));
     assert_eq!(server.sudo_stdin.lock().unwrap().as_slice(), b"secret\n");
+    assert_eq!(outcome.sudo_password_written, Some(true));
+}
+
+/// Issue #2023: stderr text without a newline right before the prompt: the
+/// marker is not the whole last line, so nothing is written and the result
+/// says so (the marker is in the output all the same).
+#[tokio::test]
+async fn test_ai_command_with_text_glued_to_the_prompt_reports_not_written() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+
+    let outcome = run_ai_command(transport.as_mut(), "glued").await;
+    assert!(server.sudo_stdin.lock().unwrap().is_empty());
+    assert_eq!(outcome.sudo_password_written, Some(false));
+    assert!(String::from_utf8_lossy(&outcome.output.stderr).contains(MARKER));
 }
 
 /// Spec 0018: when sudo does not ask (cached credentials, NOPASSWD), not one
@@ -244,6 +259,7 @@ async fn test_ai_command_without_prompt_gets_no_password() {
     let outcome = run_ai_command(transport.as_mut(), "noprompt").await;
     assert_eq!(outcome.output.stdout, format!("{DONE}\nran\n").into_bytes());
     assert!(server.sudo_stdin.lock().unwrap().is_empty());
+    assert_eq!(outcome.sudo_password_written, Some(false));
 }
 
 /// Spec 0018: the started command prints the prompt marker itself (sudo did

@@ -16,6 +16,7 @@ import type {
   DownloadResultDto,
   ElevationDisableDto,
   ElevationResultDto,
+  UnsafeSftpServerConsentDto,
   DeleteServerResult,
   DeleteUnusableServerResult,
   DocumentFormat,
@@ -631,9 +632,17 @@ export const sftpDownloadDir = (
 /** Issue #89: `localPath` must be a path the backend granted to this
  * session — returned by `pickUploadFiles` or `claimDroppedPaths`, or the
  * session's own edit copy. Any other path is refused before it is read
- * (s. `crate::commands::sftp_upload`). */
-export const sftpUpload = (sessionId: string, localPath: string, remotePath: string, elevatedUser: string | null = null) =>
-  invoke<void>("sftp_upload", { sessionId, localPath, remotePath, elevatedUser });
+ * (s. `crate::commands::sftp_upload`). Issue #2270: without `overwrite` the
+ * upload only creates a new file; a taken name ends with
+ * `SSH_SFTP_ALREADY_EXISTS` and changes nothing. Pass `overwrite` only after
+ * the user confirmed the overwrite preview. */
+export const sftpUpload = (
+  sessionId: string,
+  localPath: string,
+  remotePath: string,
+  elevatedUser: string | null = null,
+  overwrite = false,
+) => invoke<void>("sftp_upload", { sessionId, localPath, remotePath, overwrite, elevatedUser });
 
 /** Issue #89: the upload button's native open dialog, run in the backend.
  * Only a title goes in; the picked paths come back already granted to this
@@ -696,6 +705,19 @@ export const claimDroppedPaths = (sessionId: string) =>
 export const clipboardWriteText = (text: string) =>
   invoke<void>("clipboard_write_text", { text });
 export const clipboardHasFiles = () => invoke<boolean>("clipboard_has_files");
+
+/** Texts of the native confirmation dialog (plain text, already translated). */
+export interface ConfirmDialogRequest {
+  title: string;
+  message: string;
+  okLabel: string;
+  cancelLabel: string;
+}
+
+/** Shows the native confirmation; `true` only after OK. Use `confirmAction`
+ * from `confirmDialog.ts` instead of calling this directly. */
+export const confirmNativeDialog = (request: ConfirmDialogRequest) =>
+  invoke<boolean>("confirm_native_dialog", { request });
 
 /** Wording of the native paste confirmation (the backend adds the file list
  * and the target directory; `{count}` in `moreLabel` is replaced). */
@@ -806,7 +828,9 @@ export const sftpCancelCopyContent = (requestId: string) =>
   invoke<void>("sftp_cancel_copy_content", { requestId });
 
 /** Spec 0054, Teil 3: existiert `path` bereits? Grundlage für die
- * Kollisionsprüfung bei Umbenennen/Verschieben/Hochladen. */
+ * Kollisionsprüfung bei Umbenennen/Verschieben/Hochladen. Ein Link zählt als
+ * vorhanden; nur „nicht gefunden" ist `false`, jeder andere Fehler wird
+ * abgelehnt (Issue #2270). */
 export const sftpExists = (sessionId: string, path: string, elevatedUser: string | null = null) =>
   invoke<boolean>("sftp_exists", { sessionId, path, elevatedUser });
 
@@ -896,24 +920,24 @@ export const getAppInfo = () => invoke<AppInfoDto>("get_app_info");
 
 /** Spec 0067, A1–A3: erhöhten Dateibrowser-Kanal einschalten (`sudo -n
  * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception.
- * Meldet die Prüfung von `sftp-server` einen unsicheren Pfad, startet nichts
- * (`unsafeSftpServerConfirmation`), bis der Aufruf mit `confirmedUnsafeSftpServer` (genau der gemeldete Pfad)
- * und `confirmedUnsafeSftpServerAuth` (der gemeldete `unsafeSftpServerAuth`)
- * wiederholt wird — die Zustimmung gilt nur für diesen einen Aufruf und nur,
- * wenn die Prüfung wieder denselben Pfad und denselben sudo-Anmeldemodus meldet. */
+ * Hat die Prüfung von `sftp-server` den Pfad nicht freigegeben, startet nichts
+ * (`unsafeSftpServerConfirmation`), bis der Aufruf mit `confirmedUnsafeSftpServer`
+ * wiederholt wird: genau die gemeldeten Werte `unsafeSftpServerConfirmation`
+ * (`path`), `unsafeSftpServerAuth` (`sudoAuth`) und `unsafeSftpServerKind`
+ * (`kind`). Die Zustimmung gilt nur für diesen einen Aufruf und nur, wenn die
+ * Prüfung wieder denselben Pfad, sudo-Anmeldemodus und dieselbe Art des
+ * Ergebnisses meldet; ein fehlender Teil ist keine Zustimmung. */
 export const sftpElevationEnable = (
   sessionId: string,
   targetUser: string | null,
   confirmStop = false,
-  confirmedUnsafeSftpServer: string | null = null,
-  confirmedUnsafeSftpServerAuth: string | null = null,
+  confirmedUnsafeSftpServer: UnsafeSftpServerConsentDto | null = null,
 ) =>
   invoke<ElevationResultDto>("sftp_elevation_enable", {
     sessionId,
     targetUser,
     confirmStop,
     confirmedUnsafeSftpServer,
-    confirmedUnsafeSftpServerAuth,
   });
 
 /** Issue #622: without `confirmStop`, running elevated operations are listed
@@ -1063,12 +1087,25 @@ export interface BackupImportPreviewDto {
   file: BackupCountsDto;
   openSessions: number;
   safetyBackupDir: string;
+  /** False when local data is empty: nothing to save, no backup key needed. */
+  needsSafetyBackup: boolean;
+  /** Security settings the backup changes (#2033); empty without the section. */
+  securityChanges: BackupSecurityChangeDto[];
+  /** The local settings could not be read: every key the backup changes or removes is listed as weaker. */
+  securityLocalUnreadable: boolean;
+}
+export interface BackupSecurityChangeDto {
+  key: string;
+  /** The change lowers a protection. */
+  relaxing: boolean;
+  valueKind: "bool" | "number" | "count" | "text" | "unknownProvider" | "none";
+  value: string | null;
 }
 export interface BackupImportSummaryDto {
   counts: BackupCountsDto;
   safetyBackup: string | null;
   previousDataFolder: string | null;
-  hostKeysPending: boolean;
+  hostKeysReloadFailed: boolean;
 }
 export interface BackupImportStartDto {
   imported: BackupImportSummaryDto | null;

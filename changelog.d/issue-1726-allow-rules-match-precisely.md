@@ -1,0 +1,2 @@
+### Changed
+- Allow rules now match more precisely: an allow regex must match the whole command (`ls` no longer matches `rm -r /srv/tools`), and a `*` in the middle of an allow glob stands for one argument (`systemctl * nginx` matches `systemctl restart nginx`, not `systemctl restart foo nginx`). Commands that no longer match ask for confirmation; end a glob with `*` or use `.*` in a regex to cover more.

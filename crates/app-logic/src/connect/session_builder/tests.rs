@@ -22,6 +22,7 @@ use ssh_manager_core::ssh::{
 use super::*;
 use crate::confirmation::ConfirmationRegistry;
 use crate::session_extension::{ScopeLookup, ServerScope, SessionExtension};
+use crate::test_support::server_note_section;
 use crate::test_support::InMemoryCredentialStore;
 
 const SUDO_SECRET: &str = "hunter2-sudo-pw";
@@ -433,6 +434,180 @@ async fn test_resume_loads_history_and_flags_untrusted_content() {
     assert_eq!(ctx.history.len(), 1);
     assert!(ctx.history[0].content == fenced.content);
     assert!(session
+        .safety
+        .untrusted_content_ingested
+        .load(Ordering::SeqCst));
+}
+
+/// Issue #2047 (Spec 0064, Part 8): a new or resumed session starts with the
+/// current notes in the system text, and the record of what the model was
+/// told equals that snapshot, so the first message announces nothing.
+#[tokio::test]
+async fn test_new_session_snapshots_the_current_notes_and_records_them_as_announced() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let mut server = fx.server.clone();
+    server.notes = "AKTUELLE-NOTIZ".to_string();
+    fx.state.profile_store.update_server(&server).await.unwrap();
+    let run = run(&fx, server.id, server, Err(()), ok("1000"), None).await;
+    let session = run.built.expect("connect must not fail").session;
+
+    let parts = session.ai.system_context_parts.lock().await.clone();
+    assert_eq!(parts.note_sections.len(), 1);
+    assert!(parts.note_sections[0].text.contains("AKTUELLE-NOTIZ"));
+    assert!(session
+        .ai
+        .context
+        .lock()
+        .await
+        .system_context
+        .contains("AKTUELLE-NOTIZ"));
+    assert_eq!(
+        *session.ai.announced_notes.lock().await,
+        parts.note_sections
+    );
+    // No request yet: the first message still takes over newer notes.
+    assert!(session
+        .ai
+        .note_snapshot_open
+        .load(std::sync::atomic::Ordering::SeqCst));
+    assert!(
+        !crate::orchestration::announce_note_changes(
+            &session,
+            std::future::ready(parts.note_sections.to_vec()),
+            crate::orchestration::HistoryPlacement::Append { persist: true }
+        )
+        .await
+    );
+}
+
+fn is_first_question(message: &ChatMessage) -> bool {
+    matches!(&message.content, MessageContent::Text(t) if t == "first question")
+}
+
+/// The history as the next request would carry it.
+async fn sent_history(session: &crate::session::Session) -> String {
+    let context = session.ai.context.lock().await.clone();
+    let parts = session.ai.system_context_parts.lock().await.clone();
+    let sent = crate::compaction::compact_for_send(
+        session,
+        uuid::Uuid::new_v4(),
+        &crate::events::TestEmitter::default(),
+        context,
+        &parts,
+        usize::MAX / 1_000,
+    )
+    .await;
+    format!("{:?}", sent.history)
+}
+
+/// Issue #2047: note entries of an earlier session (stored by a send; the
+/// entry of a retry is in memory only) must not override the current notes,
+/// which a resumed session has in its system text.
+#[tokio::test]
+async fn test_resume_after_a_send_and_a_retry_leaves_no_outdated_note_in_the_context() {
+    use crate::orchestration::{announce_note_changes, push_history, HistoryPlacement};
+
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let mut server = fx.server.clone();
+    server.notes = "NOTE-ONE".to_string();
+    fx.state.profile_store.update_server(&server).await.unwrap();
+    let first = run(&fx, server.id, server.clone(), Err(()), ok("1000"), None)
+        .await
+        .built
+        .unwrap();
+    let chat_id = first.chat_session_id.unwrap();
+    let session = first.session;
+    let server_id = session.server_id;
+    let notes = |text: &str| vec![server_note_section(server_id, "web-1", text)];
+    let user = |text: &str| ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text(text.to_string()),
+    };
+
+    // As after the session's first answered request: later changes go into the history.
+    session
+        .ai
+        .note_snapshot_open
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    let send = HistoryPlacement::Append { persist: true };
+    assert!(
+        announce_note_changes(
+            &session,
+            std::future::ready(notes("NOTE-TWO").to_vec()),
+            send
+        )
+        .await
+    );
+    push_history(&session, user("first question")).await;
+    let retry = HistoryPlacement::BeforeLastUserText;
+    assert!(
+        announce_note_changes(
+            &session,
+            std::future::ready(notes("NOTE-THREE").to_vec()),
+            retry
+        )
+        .await
+    );
+    // An approved note update of that session, stored like the other entries.
+    let update = ChatMessage {
+        role: Role::ActionResult,
+        content: MessageContent::Text(
+            "<note_update_result target=\"current_server\" name=\"web-1\">\nNOTE-OLD-UPDATE\n\
+             </note_update_result>"
+                .to_string(),
+        ),
+    };
+    push_history(&session, update).await;
+
+    server.notes = "NOTE-THREE".to_string();
+    fx.state.profile_store.update_server(&server).await.unwrap();
+    let stored = fx
+        .state
+        .chat_session_store
+        .load_session(chat_id)
+        .await
+        .unwrap();
+    let stored_text = format!("{stored:?}");
+    assert!(stored_text.contains("NOTE-TWO") && !stored_text.contains("NOTE-THREE"));
+
+    let resumed = run(&fx, server.id, server, Err(()), ok("1000"), Some(chat_id))
+        .await
+        .built
+        .unwrap()
+        .session;
+    // The transcript keeps the stored text.
+    let ctx = resumed.ai.context.lock().await.clone();
+    assert_eq!(ctx.history, stored);
+    assert!(ctx.system_context.contains("NOTE-THREE"));
+    let sent = sent_history(&resumed).await;
+    assert!(!sent.contains("NOTE-TWO"), "{sent}");
+    assert!(!sent.contains("NOTE-OLD-UPDATE"), "{sent}");
+    assert!(sent.contains("<note_change>") && sent.contains("<note_update_result>"));
+    // A retry after the resumed session's first answered request inserts in front of
+    // the stored user text; that new entry keeps its text.
+    resumed
+        .ai
+        .note_snapshot_open
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    resumed
+        .ai
+        .context
+        .lock()
+        .await
+        .history
+        .truncate(1 + stored.iter().position(is_first_question).unwrap());
+    assert!(
+        announce_note_changes(
+            &resumed,
+            std::future::ready(notes("NOTE-FOUR").to_vec()),
+            retry
+        )
+        .await
+    );
+    let sent = sent_history(&resumed).await;
+    assert!(sent.contains("NOTE-FOUR"), "{sent}");
+    assert!(!sent.contains("NOTE-TWO"), "{sent}");
+    assert!(resumed
         .safety
         .untrusted_content_ingested
         .load(Ordering::SeqCst));

@@ -130,6 +130,7 @@ pub(super) async fn run_on_server(
                     ssh_manager_core::ssh::ExecOutcome {
                         output,
                         cancelled: false,
+                        sudo_password_written: None,
                     }
                 })
             }

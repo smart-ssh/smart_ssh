@@ -2,13 +2,10 @@
 
 use uuid::Uuid;
 
-use ssh_manager_core::ssh::elevated::shell_single_quote;
+use ssh_manager_core::ssh::elevated::sh_command_with_data_args;
 use ssh_manager_core::ssh::{CommandOutput, RemoteEntry, SftpSession, SshError};
 
-use super::{
-    backup_size_mismatch, execute_privileged, privileged_exit_result, run_privileged,
-    under_posix_sh,
-};
+use super::{backup_size_mismatch, execute_privileged, privileged_exit_result, run_privileged};
 use crate::orchestration::approval::ApprovedFileWrite;
 use crate::session::Session;
 
@@ -21,24 +18,29 @@ const EXIT_FILE_SIZE_LIMIT: i32 = 153;
 /// counting 1024 bytes only makes the limit looser, never tighter.
 const ULIMIT_BLOCK_BYTES: u64 = 512;
 
-/// The privileged `cp -p` of `path` to `tmp`. With a known `old_size` it runs
-/// under `ulimit -f` of `old_size` plus one probe byte (rounded up to whole
-/// blocks), so a file that grew or is endless cannot fill the disk. Paths are
-/// passed as quoted positional arguments of `sh -c`; the password stays on
-/// stdin. The trailing `exit $?` keeps the shell the parent of `cp` (bash would
-/// otherwise exec it), so a `SIGXFSZ` death surfaces as exit status 153 rather
-/// than as a signal exit without a code. Without a size nothing bounds the copy and the command is plain
-/// `cp -p`.
-/// The caller runs it under [`under_posix_sh`], like every command here.
-fn privileged_copy_command(path: &str, tmp: &str, old_size: Option<u64>) -> String {
-    let (path, tmp) = (shell_single_quote(path), shell_single_quote(tmp));
+/// The body of the privileged `cp -p` of `"$1"` to `"$2"` (the paths are
+/// positional arguments of the command line, see
+/// [`privileged_copy_command`]). With a known `old_size` it runs under
+/// `ulimit -f` of `old_size` plus one probe byte (rounded up to whole blocks),
+/// so a file that grew or is endless cannot fill the disk. The password stays
+/// on stdin. The trailing `exit $?` keeps the shell the parent of `cp` (bash
+/// would otherwise exec it), so a `SIGXFSZ` death surfaces as exit status 153
+/// rather than as a signal exit without a code. Without a size nothing bounds
+/// the copy and the command is plain `cp -p`.
+fn privileged_copy_body(old_size: Option<u64>) -> String {
     match old_size {
         Some(size) => {
             let blocks = size.saturating_add(1).div_ceil(ULIMIT_BLOCK_BYTES);
-            format!("sudo -S sh -c 'ulimit -f {blocks} && cp -p -- \"$1\" \"$2\"; exit $?' sh {path} {tmp}")
+            format!("sudo -S sh -c 'ulimit -f {blocks} && cp -p -- \"$1\" \"$2\"; exit $?' sh \"$1\" \"$2\"")
         }
-        None => format!("sudo -S cp -p -- {path} {tmp}"),
+        None => "sudo -S cp -p -- \"$1\" \"$2\"".to_string(),
     }
+}
+
+/// The command line of the privileged copy of `path` to `tmp`; both paths
+/// travel as data ([`sh_command_with_data_args`]).
+fn privileged_copy_command(path: &str, tmp: &str, old_size: Option<u64>) -> String {
+    sh_command_with_data_args(&privileged_copy_body(old_size), &[path, tmp])
 }
 
 /// `true` if the failed privileged copy hit the file-size limit.
@@ -94,8 +96,9 @@ fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
 /// real directory is not refused but receives the link as an entry named like
 /// the sibling. So before `ln` the backup name must not exist over SFTP, and
 /// after `ln` it must be a regular file (`lstat`, no symlink following) that
-/// matches the sibling in size, mode, owner, group and modification time
-/// (SFTP has no inode, so this is the strongest identity check available).
+/// matches the sibling in size, mode, owner, group and modification time;
+/// a value the server did not report counts as a mismatch (SFTP has no inode,
+/// so this is the strongest identity check available).
 /// Anything else, or a failed check, fails the backup, and a stray entry
 /// inside a directory is removed. The sibling is removed whether or not the
 /// copy, the link or the checks succeeded; the first error wins. An entry
@@ -113,7 +116,7 @@ pub(super) async fn copy_to_backup_via_sudo(
     password: &secrecy::SecretString,
 ) -> Result<(), SshError> {
     let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
-    let cp_cmd = under_posix_sh(&privileged_copy_command(path, &tmp, old_size));
+    let cp_cmd = privileged_copy_command(path, &tmp, old_size);
     let copied = match run_privileged(approval, session, &cp_cmd, password).await {
         Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output, &tmp) => {
             Err(backup_size_mismatch(path))
@@ -125,20 +128,16 @@ pub(super) async fn copy_to_backup_via_sudo(
     let linked = match copied {
         Ok(()) => match link_and_verify(approval, session, backup, &tmp, password).await {
             Ok(()) => Ok(()),
-            Err((e, s)) => {
-                stray = s;
-                Err(e)
+            Err(failure) => {
+                stray = failure.stray;
+                Err(failure.error)
             }
         },
         Err(e) => Err(e),
     };
-    let rm_cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(&tmp)));
-    let removed = execute_privileged(approval, session, &rm_cmd, password).await;
+    let removed = remove_via_sudo(approval, session, &tmp, password).await;
     let stray_removed = match &stray {
-        Some(stray) => {
-            let cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(stray)));
-            execute_privileged(approval, session, &cmd, password).await
-        }
+        Some(stray) => remove_via_sudo(approval, session, stray, password).await,
         None => Ok(()),
     };
     // A failed removal must not vanish behind the error that came first: the
@@ -161,6 +160,31 @@ pub(super) async fn copy_to_backup_via_sudo(
     }
 }
 
+/// `rm -f` of `path` as root; the path travels as data.
+async fn remove_via_sudo(
+    approval: &ApprovedFileWrite,
+    session: &Session,
+    path: &str,
+    password: &secrecy::SecretString,
+) -> Result<(), SshError> {
+    let cmd = sh_command_with_data_args("sudo -S rm -f -- \"$1\"", &[path]);
+    execute_privileged(approval, session, &cmd, password).await
+}
+
+/// Why [`link_and_verify`] failed, with the path of an entry `ln` may have left
+/// inside a directory at the backup name (`None` if `ln` did not run or
+/// definitely failed).
+struct LinkFailure {
+    error: SshError,
+    stray: Option<String>,
+}
+
+impl LinkFailure {
+    fn without_stray(error: SshError) -> Self {
+        Self { error, stray: None }
+    }
+}
+
 /// Checks that `backup` is free, links `tmp` to it and checks that the name
 /// now holds that link. On failure the error comes with the path of an entry
 /// that `ln` may have left inside a directory at `backup`, for the caller to
@@ -171,28 +195,35 @@ async fn link_and_verify(
     backup: &str,
     tmp: &str,
     password: &secrecy::SecretString,
-) -> Result<(), (SshError, Option<String>)> {
+) -> Result<(), LinkFailure> {
     let sibling_name = tmp.rsplit('/').next().unwrap_or(tmp);
     let stray = format!("{backup}/{sibling_name}");
     // A successful `lstat` means something is there; a failure is the normal
     // "not found" (SFTP cannot tell it apart from other errors), and `ln -n`
     // refuses an existing file or symlink on its own.
     if lstat_backup(session, backup).await.is_ok() {
-        return Err((
-            SshError::ChannelError(format!(
-                "Backup aborted: '{backup}' already exists; the file was not changed"
-            )),
-            None,
-        ));
+        return Err(LinkFailure::without_stray(SshError::ChannelError(format!(
+            "Backup aborted: '{backup}' already exists; the file was not changed"
+        ))));
     }
-    let ln_cmd = under_posix_sh(&format!(
-        "sudo -S ln -n -- {} {}",
-        shell_single_quote(tmp),
-        shell_single_quote(backup)
-    ));
-    execute_privileged(approval, session, &ln_cmd, password)
-        .await
-        .map_err(|e| (e, None))?;
+    let ln_cmd = sh_command_with_data_args("sudo -S ln -n -- \"$1\" \"$2\"", &[tmp, backup]);
+    // Only an `ln` that definitely failed (a non-zero exit status) placed
+    // nothing; with no exit status or a transport error it may have linked
+    // inside a directory, so the stray path is returned for removal.
+    let ln_error = match run_privileged(approval, session, &ln_cmd, password).await {
+        Ok(output) => match privileged_exit_result(&output) {
+            Ok(()) => None,
+            Err(e) if output.exit_code.is_some() => return Err(LinkFailure::without_stray(e)),
+            Err(e) => Some(e),
+        },
+        Err(e) => Some(e),
+    };
+    if let Some(error) = ln_error {
+        return Err(LinkFailure {
+            error,
+            stray: Some(stray),
+        });
+    }
     // `ln` ran, so the link may sit inside a directory: every failure from
     // here on names the possible stray entry.
     let verified = {
@@ -202,7 +233,10 @@ async fn link_and_verify(
             Err(e) => Err(e),
         }
     };
-    verified.map_err(|e| (e, Some(stray)))
+    verified.map_err(|error| LinkFailure {
+        error,
+        stray: Some(stray),
+    })
 }
 
 async fn lstat_backup(session: &Session, path: &str) -> Result<RemoteEntry, SshError> {
@@ -211,8 +245,8 @@ async fn lstat_backup(session: &Session, path: &str) -> Result<RemoteEntry, SshE
 }
 
 /// `backup` and the sibling `tmp` must both be regular files with the same
-/// size, mode, owner, group and modification time; a missing file type or a
-/// missing owner, group or modification time counts as a failure.
+/// size, mode, owner, group and modification time; a missing file type, size,
+/// owner, group or modification time counts as a failure.
 async fn verify_link(sftp: &mut dyn SftpSession, backup: &str, tmp: &str) -> Result<(), SshError> {
     let aborted = |why: String| {
         SshError::ChannelError(format!("Backup aborted: {why}; the file was not changed"))
@@ -233,6 +267,8 @@ async fn verify_link(sftp: &mut dyn SftpSession, backup: &str, tmp: &str) -> Res
         ))
     })?;
     let same = sibling.is_regular_file == Some(true)
+        && link.size_reported
+        && sibling.size_reported
         && link.size == sibling.size
         && link.permissions == sibling.permissions
         && matches!((link.uid, sibling.uid), (Some(a), Some(b)) if a == b)
@@ -252,26 +288,23 @@ mod tests {
     use super::*;
 
     /// Issue #1781: the limit is `old_size` plus one probe byte in whole
-    /// blocks; both paths are single-quoted positional arguments.
+    /// blocks; both paths are positional arguments, never part of the text.
     #[test]
-    fn test_privileged_copy_command_has_limit_and_quotes_paths() {
-        let cmd = privileged_copy_command("/etc/it's a file", "/etc/it's a file.bak.1", Some(512));
+    fn test_privileged_copy_body_has_limit_and_takes_paths_as_arguments() {
         assert_eq!(
-            cmd,
-            "sudo -S sh -c 'ulimit -f 2 && cp -p -- \"$1\" \"$2\"; exit $?' sh \
-             '/etc/it'\\''s a file' '/etc/it'\\''s a file.bak.1'"
+            privileged_copy_body(Some(512)),
+            "sudo -S sh -c 'ulimit -f 2 && cp -p -- \"$1\" \"$2\"; exit $?' sh \"$1\" \"$2\""
         );
-        assert!(privileged_copy_command("/f", "/t", Some(0)).contains("ulimit -f 1 &&"));
-        assert!(privileged_copy_command("/f", "/t", Some(511)).contains("ulimit -f 1 &&"));
+        assert!(privileged_copy_body(Some(0)).contains("ulimit -f 1 &&"));
+        assert!(privileged_copy_body(Some(511)).contains("ulimit -f 1 &&"));
+        let wire = privileged_copy_command("/etc/it's a file", "/etc/it's a file.bak.1", Some(512));
+        assert!(!wire.contains("it's") && !wire.contains("file"), "{wire}");
     }
 
     /// Issue #1781: without a known size the command stays a plain `cp -p`.
     #[test]
-    fn test_privileged_copy_command_without_size_is_unbounded() {
-        assert_eq!(
-            privileged_copy_command("/f", "/t", None),
-            "sudo -S cp -p -- '/f' '/t'"
-        );
+    fn test_privileged_copy_body_without_size_is_unbounded() {
+        assert_eq!(privileged_copy_body(None), "sudo -S cp -p -- \"$1\" \"$2\"");
     }
 
     /// Restores `SIGXFSZ` to its default action: the test runner may have
@@ -286,26 +319,40 @@ mod tests {
         }
     }
 
-    /// Issue #1781: run the real shell command against an endless source with
-    /// the inner `sh -c` script executed by `shell` (`sudo -S sh` is replaced
-    /// by `shell`, so the `ulimit`/`cp` script itself runs in that shell): the copy stops at the limit and is
-    /// recognised as such by the exit status alone (stderr is empty or
-    /// locale-dependent, and a shell that execs `cp` would lose the status).
-    /// The script relies on the default `SIGXFSZ` action, so `reset_sigxfsz`
-    /// runs before spawning.
+    /// Issue #1781: run the real command line against an endless source with
+    /// a stand-in `sudo` that drops `-S` and runs the rest; with `shim`, `sh`
+    /// resolves to that shell, so the inner `ulimit`/`cp` script itself runs
+    /// in it: the copy stops at the limit and is recognised as such by the
+    /// exit status alone (stderr is empty or locale-dependent, and a shell
+    /// that execs `cp` would lose the status). The script relies on the
+    /// default `SIGXFSZ` action, so `reset_sigxfsz` runs before spawning.
     #[cfg(unix)]
-    fn run_endless_copy(shell: &[&str]) {
+    fn run_endless_copy(shim: Option<&str>) {
+        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("smartssh-1781-{}", Uuid::new_v4()));
-        std::fs::create_dir(&dir).unwrap();
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let script = |name: &str, text: &str| {
+            let file = bin.join(name);
+            std::fs::write(&file, text).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        script("sudo", "#!/bin/sh\nshift\nexec \"$@\"\n");
+        if let Some(shell) = shim {
+            script("sh", &format!("#!/bin/sh\nexec {shell} \"$@\"\n"));
+        }
         let dst = dir.join("copy");
         let cmd = privileged_copy_command("/dev/zero", dst.to_str().unwrap(), Some(0));
-        let script = cmd.strip_prefix("sudo -S sh ").unwrap();
-        let command = &mut std::process::Command::new("sh");
-        command
-            .arg("-c")
-            .arg(format!("exec {} {script}", shell.join(" ")));
         reset_sigxfsz();
-        let output = command.output().unwrap();
+        let output = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(&cmd)
+            .env(
+                "PATH",
+                format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+            )
+            .output()
+            .unwrap();
         let size = std::fs::metadata(&dst).map(|m| m.len()).unwrap_or(0);
         std::fs::remove_dir_all(&dir).unwrap();
         let out = CommandOutput {
@@ -314,7 +361,7 @@ mod tests {
             exit_code: output.status.code(),
             truncated: false,
         };
-        assert_eq!(out.exit_code, Some(EXIT_FILE_SIZE_LIMIT), "{shell:?}");
+        assert_eq!(out.exit_code, Some(EXIT_FILE_SIZE_LIMIT), "{shim:?}");
         assert!(hit_file_size_limit(&out, "/t/x"), "{out:?}");
         assert!(size <= 1024, "copy not bounded: {size}");
     }
@@ -383,7 +430,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn test_privileged_copy_command_stops_an_endless_source_in_sh() {
-        run_endless_copy(&["sh"]);
+        run_endless_copy(None);
     }
 
     #[cfg(unix)]
@@ -396,6 +443,6 @@ mod tests {
         {
             return;
         }
-        run_endless_copy(&["bash", "--posix"]);
+        run_endless_copy(Some("bash --posix"));
     }
 }

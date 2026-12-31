@@ -121,16 +121,19 @@ pub use new_chat::{chat_switching_error, start_new_chat, CHAT_SWITCHING, NEW_CHA
 // (Spec 0084, A6.4). `PENDING_ACTION_CONFIRM_TIMEOUT` is not used there; it is
 // exported alongside them as the other confirmation timeout.
 pub use chat_turn::{push_history, PENDING_ACTION_CONFIRM_TIMEOUT, SSH_HOST_KEY_CONFIRM_TIMEOUT};
+// `app-shell::commands::chat` places the note entry and checks for a resend.
+pub use chat_turn::{is_user_text, HistoryPlacement};
 pub(crate) use chat_turn::{
     seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget, SIDE_CALL_MAX_TOKENS,
 };
 
 // Nur `confirmation_explain` ruft dies auf.
+pub(crate) use action_exec::preview_token as outgoing_preview_token;
 pub(crate) use action_exec::state_independent_escalation_code;
 #[cfg(any(test, feature = "test-support"))]
 pub use action_exec::{decide_proposed_command, ProposedCommandDecision};
 pub use action_exec::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
-pub(crate) use outgoing::outgoing_scope;
+pub(crate) use outgoing::{outgoing_scope, preview_text as outgoing_preview_text};
 
 pub use notes::{
     backfill_missing_chat_titles, execute_note_shrink_request, fallback_title_from_message,
@@ -140,7 +143,9 @@ pub use notes::{
     ProfileStoreNoteShrinkTarget,
 };
 // `app-shell::commands::{chat, notes}` brauchen beide direkt.
-pub use notes::{propose_note_from_chat_content, LARGE_NOTE_DIALOG_THRESHOLD_CHARS};
+pub use notes::{
+    announce_note_changes, propose_note_from_chat_content, LARGE_NOTE_DIALOG_THRESHOLD_CHARS,
+};
 
 // `app-shell::commands::elevation` ruft dies direkt auf.
 pub use remote_files::ensure_sftp_open;

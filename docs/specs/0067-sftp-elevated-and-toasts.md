@@ -45,10 +45,10 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
   als ganze letzte Zeile ansteht (nicht, wenn eine Shell die Kommandozeile mit
   dem Marker ausgibt), und schreibt erst dann das gespeicherte Passwort samt
   Zeilenumbruch, genau einmal; danach beginnt der SFTP-Handshake auf
-  demselben Kanal. Erscheint der Marker nicht rechtzeitig (z. B. weil eine
+  demselben Kanal. Steht der Marker nicht rechtzeitig als ganze letzte Zeile an (z. B. weil eine
   Regel oder ein Zeitstempel die Abfrage überspringt), wird der Kanal
   geschlossen und die Aktivierung scheitert — es ist dann kein
-  Passwort-Byte gesendet worden. Erscheint der Marker ein zweites Mal
+  Passwort-Byte gesendet worden. Steht der Marker ein zweites Mal an
   (falsches Passwort), wird der Kanal geschlossen und gemeldet, dass das
   gespeicherte Sudo-Passwort abgelehnt wurde; ein erneuter Versuch mit
   demselben Passwort findet nicht statt. Meldet sudo für den Aufruf mit
@@ -136,18 +136,34 @@ liefert nichts Verwertbares (im Zweifel unsicher):
 
 **Rückfrage.** In den beiden Fällen, die starten könnten, öffnet sich ein
 Dialog „Erhöhten Modus trotzdem starten?“. Er nennt den Pfad von
-`sftp-server` und sagt, dass er nicht root gehört, für Gruppe oder andere
+`sftp-server`, die Anmeldeart bei sudo (ohne Passwort bzw. mit dem
+gespeicherten Passwort) und sagt, dass er nicht root gehört, für Gruppe oder andere
 beschreibbar ist oder nicht geprüft werden konnte, und dass jeder, der ihn
 ersetzen kann, beim Start des erhöhten Modus root wird. Die Schaltflächen sind
-„Abbrechen“ (vorausgewählt, auch Escape) und „Trotzdem starten“. „Abbrechen“
+„Abbrechen“ (vorausgewählt, auch Escape) und „Trotzdem starten“. Fragt die
+App in derselben Sitzung ein weiteres Mal und die Anmeldeart ist eine andere
+als im vorigen Dialog, steht das im Dialog (mit der vorigen Anmeldeart).
+Laufen beim Wechsel des Zielnutzers noch erhöhte Vorgänge, kommt diese
+Rückfrage vor der Rückfrage zum Stoppen: Die Prüfungen von `sftp-server` und
+sudo stoppen nichts. „Abbrechen“ lässt die laufenden Vorgänge unberührt; erst
+nach „Trotzdem starten“ folgt die Rückfrage zum Stoppen, und die Zustimmung
+gilt dann für genau diesen Start. Scheitert eine Prüfung, kommt statt der
+Rückfrage zum Stoppen die Fehlermeldung. „Abbrechen“
 startet nichts und führt keinen sudo-Befehl aus. „Trotzdem starten“ wiederholt
 den Start einmal mit dieser Zustimmung; die App prüft dabei erneut und startet
-nur, wenn sie genau denselben unsicheren Pfad **und** dieselbe Anmeldeart bei
-sudo (ohne Passwort bzw. mit dem gespeicherten Passwort) meldet (dann mit der
-Warnung im Dateibrowser) oder der Pfad inzwischen sicher ist (dann ohne
-Warnung); meldet sie einen anderen unsicheren Pfad oder eine andere Anmeldeart
-(etwa weil sich die sudo-Regel inzwischen geändert hat), fragt die App erneut,
-und das gespeicherte Passwort wird nicht gesendet. Wechselt währenddessen
+nur, wenn sie genau denselben unsicheren Pfad, dieselbe Anmeldeart bei
+sudo (ohne Passwort bzw. mit dem gespeicherten Passwort) **und** dieselbe Art
+des Ergebnisses meldet (dann mit der Warnung im Dateibrowser) oder der Pfad
+inzwischen sicher ist (dann ohne Warnung). Die Art des Ergebnisses
+unterscheidet „die Prüfung ist gescheitert oder war nicht lesbar“ von „die
+Prüfung hat diesen Eintrag als unsicher gefunden“; beide können denselben Pfad
+nennen, und eine Zustimmung für das eine gilt nicht für das andere. Meldet die
+Prüfung einen anderen Pfad, eine andere Anmeldeart (etwa weil sich die
+sudo-Regel inzwischen geändert hat) oder eine andere Art des Ergebnisses, oder
+fehlt in der Zustimmung einer der drei Teile, fragt die App erneut, startet
+nichts, und das gespeicherte Passwort wird nicht gesendet. Ohne passende
+sudo-Regel und ohne gespeichertes Passwort bleibt es bei der Ablehnung ohne
+sudoers-Zeile, auch mit Zustimmung. Wechselt währenddessen
 die Verbindung oder der Modus, verfällt der offene Dialog. Die Zustimmung gilt für genau
 diesen einen Start und wird nirgends gespeichert; der nächste Start fragt
 erneut.
@@ -190,6 +206,16 @@ Prüfungen aus A1–A3 bleiben unverändert.
 - **Expliziter Umschalter** je Dateibrowser-Ansicht („Mit erhöhten
   Rechten“), **nie** standardmäßig an und **nicht gespeichert**: Nach
   Verbindungstrennung oder App-Neustart ist er wieder aus.
+- **Fokus** (Issue #2059): Der Umschalter bleibt während der Prüfung
+  fokussierbar (nur als nicht verfügbar markiert). Schließt der Fehler-
+  oder der unsichere-sftp-server-Dialog, geht der Fokus zurück auf ihn.
+  Bricht der Nutzer den Beenden-Dialog ab, geht der Fokus dorthin zurück,
+  wo der Dialog geöffnet wurde: auf den Umschalter, wenn er über ihn kam,
+  auf „Erhöhte Rechte beenden“, wenn er über das Banner kam; bestätigt er
+  ihn, endet der Modus und der Fokus wird nicht gesetzt. Beginnt der Modus, wandert der Fokus auf „Erhöhte Rechte
+  beenden“ im Banner, aber nur, wenn er sonst verloren wäre; hat der Nutzer
+  ihn währenddessen selbst gesetzt, bleibt er dort. Eine dabei gehaltene Enter- oder
+  Leertaste (Wiederholung) beendet den Modus nicht sofort wieder.
 - **Unübersehbare Kennzeichnung**, solange aktiv: farbiger Rahmen um den
   Browser und ein Banner „Erhöhte Rechte: root“ (bzw. Zielnutzer). Die
   Kennzeichnung bleibt auch bei verborgener Dateien-Ansicht sichtbar.
@@ -310,7 +336,9 @@ Jede Aktion aus Spec 0054 meldet ihr Ergebnis:
 - **Download:** Der Toast bietet „Im Finder/Explorer zeigen“ (Beschriftung je
   Betriebssystem).
 - **Im erhöhten Modus** trägt die Meldung den Zusatz „(als root)“ (bzw.
-  Zielnutzer).
+  Zielnutzer). Ausnahme: Die Ablehnung eines Ordner-Uploads, weil andere
+  Benutzer in das Ziel schreiben können (Spec 0054, Teil 3), trägt ihn nicht,
+  denn sie rät dazu, ohne erhöhte Rechte hochzuladen.
 - **Sammeloperationen** (Ordner, rekursiv, mehrere Dateien) melden **eine**
   Zusammenfassung statt eines Toasts je Datei.
 - **Lang laufende Aktionen** zeigen weiter ihren Fortschritt; die
@@ -330,9 +358,9 @@ erscheint nie.
   gekennzeichnet.
 - KI und MCP erreichen den erhöhten Kanal nie.
 - Ein Sudo-Passwort wird nur verwendet, wenn es im Server-Profil gespeichert
-  ist, sudo es ausdrücklich verlangt, und nur nach dem Prompt-Marker, genau
-  einmal. Sonst gilt `sudo -n`; fehlende Berechtigung scheitert sofort und
-  verständlich, nie durch Hängen.
+  ist, sudo es ausdrücklich verlangt, und nur, wenn der Prompt-Marker die
+  ganze letzte Zeile von stderr ist, genau einmal. Sonst gilt `sudo -n`;
+  fehlende Berechtigung scheitert sofort und verständlich, nie durch Hängen.
 - Das Audit des Einschaltens nennt, wie sudo authentifiziert hat
   (`nopasswd` oder `password`), nie das Passwort.
 - „Lokal öffnen“ lädt eine im erhöhten Modus geöffnete Datei nur erhöht

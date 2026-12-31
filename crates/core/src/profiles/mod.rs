@@ -1,8 +1,7 @@
 //! Server-Profile, Gruppen, Credentials & LLM-Kontextnotizen.
 //!
 //! Setzt `docs/specs/0003-server-profile-datenmodell.md` um. Reine
-//! Datenmodell-Logik, keine konkrete Persistenz (DB/Keychain) in diesem
-//! Schritt — dafür sorgen `CredentialStore`/`ProfileStore` als Traits,
+//! Datenmodell-Logik, keine konkrete Persistenz (DB/Keychain) — dafür sorgen `CredentialStore`/`ProfileStore` als Traits,
 //! analog zu `PolicyStore` in `crate::filter` (Spec 0002).
 
 mod credentials;
@@ -22,7 +21,7 @@ pub use credentials::{
     INVISIBLE_CREDENTIAL_EDGE_CHARS, KEYCHAIN_ACCESS_FAILED, MCP_SERVER_TOKEN_REF,
     MCP_TOKEN_MARKER_KEY_REF, SECRET_STORE_FAILED,
 };
-pub use notes::{effective_notes, effective_notes_sections, record_revision};
+pub use notes::{effective_notes, effective_notes_sections, record_revision, NoteSection};
 pub use start_directory::{
     normalize_start_directory, start_directory_cd_command, start_directory_sftp_path,
     StartDirectoryError,

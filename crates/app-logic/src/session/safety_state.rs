@@ -18,7 +18,7 @@ pub struct SafetyState {
     /// `connect()` aus dem `CredentialStore` gelesen — `None`, wenn für den
     /// Server keines hinterlegt ist (kein Fehler, s. dortiger Kommentar).
     /// Wird ausschließlich über Stdin an genau einen `sudo -S`-Aufruf
-    /// weitergereicht (`crate::orchestration::execute_suggested_command`),
+    /// weitergereicht (`crate::orchestration::run_suggested_command`),
     /// nie auf dem Zielserver abgelegt.
     pub sudo_password: SwappableSudoPassword,
     /// Spec 0026, Abschnitt 3: `Some`, wenn die optionale KI-Zweitmeinung
@@ -135,15 +135,19 @@ pub struct SafetyState {
     /// MCP-Verkehr ist kein Chat — Audit bleibt vollständig im Ledger,
     /// unabhängig davon). Parallel zu `context.history` geführt
     /// (Index `i` sagt, ob `context.history[i]` MCP-originiert ist,
-    /// `true` ⟺ die Nachricht wurde mit `persist: false` gepusht) —
+    /// `true` ⟺ die Nachricht ist MCP-originiert, also mit
+    /// `HistoryPlacement::Append { persist: false }` gepusht; der nur im
+    /// Speicher gehaltene Notiz-Eintrag vor dem letzten Nutzertext bei einer
+    /// Anfrage ohne neuen Text
+    /// (`HistoryPlacement::BeforeLastUserText`, Issue #2047) ist `false`) —
     /// `ChatMessage` selbst trägt keine Herkunftsinformation (kein
     /// `core`-Typ soll App-Shell-Konzepte wie MCP kennen), deshalb dieser
-    /// Session-lokale Spiegel. Ausschließlich von `orchestration::
-    /// push_history_scoped` gepflegt, IM SELBEN `context`-Lock wie der
-    /// `history.push` selbst (atomar, keine zwei Nachrichten können sich
-    /// zwischen den beiden Pushes einschieben) — dieselbe Quelle der
-    /// Wahrheit wie der `persist`-Parameter, der auch den
-    /// `chat_messages`-Persistenz-Ausschluss steuert (Spec 0034 §10); der
+    /// Session-lokale Spiegel. Beim Hinzufügen zum Verlauf pflegt ihn nur
+    /// `orchestration::push_history_at` (auch hinter `push_history_scoped`),
+    /// IM SELBEN `context`-Lock wie das Einfügen in den Verlauf selbst (atomar,
+    /// keine zwei Nachrichten können sich dazwischen einschieben) — dieselbe
+    /// Quelle der Wahrheit, die auch den `chat_messages`-Persistenz-Ausschluss
+    /// steuert (Spec 0034 §10); der
     /// Spiegel hier dient der Kompaktierung, ein zweiter Mechanismus
     /// entfällt damit. `StdMutex` statt `AsyncMutex`:
     /// nur kurze, nie über einen `.await`-Punkt gehaltene Push-Operationen,
@@ -168,10 +172,19 @@ impl SafetyState {
     }
 
     /// Records the shell of a new connection (reconnect). Not POSIX while the
-    /// probe runs.
-    pub(crate) async fn reprobe_command_shell(&self, transport: &mut dyn SshTransport) {
+    /// probe runs, and it stays so when the session cannot run commands
+    /// (`exec` false: no request is sent), when the probe does not answer
+    /// within `PROBE_TIMEOUT`, or when it fails.
+    pub(crate) async fn reprobe_command_shell(&self, transport: &mut dyn SshTransport, exec: bool) {
         self.store_command_shell(CommandShell::Other);
-        let shell = transport.probe_command_shell().await;
+        if !exec {
+            return;
+        }
+        let shell = crate::capability_probes::command_shell(
+            transport,
+            crate::check_deadline::CheckDeadline::start(),
+        )
+        .await;
         self.store_command_shell(shell);
     }
 }
