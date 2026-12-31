@@ -377,11 +377,25 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   Aktionskarte, den Zeitpunkt der Genehmigung,
   die geschwärzte Live-Ausgabe (stdout und stderr getrennt, höchstens so oft
   wie die Live-Anzeige, Spec 0106), das spätere Endergebnis (geschwärzt und
-  gefenct wie beim eingebauten Tool) und das Abbrechen (derselbe Weg wie der
-  Stopp-Knopf, Spec 0027). Ein Abbruch, der nach der Genehmigung, aber vor dem
-  eigentlichen Start eintrifft (z. B. während der Passwortabfrage für `sudo`),
-  geht nicht verloren: Das Kommando wird beim Start sofort abgebrochen. Liefert die erste Erweiterung eine Antwort, ist das
-  die Antwort des Tool-Aufrufs; das Kommando läuft weiter, und der Zugriff
+  gefenct wie beim eingebauten Tool), das Ende des Kommandos als strukturierte
+  Angabe und das Abbrechen (derselbe Weg wie der Stopp-Knopf, Spec 0027). Die
+  strukturierte Angabe nennt die Art des Endes – beendet (mit dem Exit-Code,
+  sofern der Lauf einen meldet; ein Lauf, dessen Verbindung ohne Status endet,
+  gilt als beendet ohne Exit-Code), vom Nutzer abgebrochen (nie mit
+  Exit-Code), Zeitüberschreitung des Servers oder ohne Ergebnis (Fehler vor
+  oder während des Laufs, geschlossene Sitzung) – und kommt nicht aus dem
+  Ergebnistext; sie enthält weder Ausgabe noch Serverdaten. Ein Lauf, den die
+  App an der Ausgabegrenze stoppt, gilt ebenfalls als beendet; sein Exit-Code
+  ist lokal wie auf entfernten Servern nicht verlässlich: Er kann fehlen, vom
+  Beenden durch die App stammen oder schon vor der Grenze gemeldet worden
+  sein. Die strukturierte Angabe zeigt das nicht; ob die Ausgabe abgeschnitten
+  wurde, ist im Ergebnistext zu prüfen; die Ausgabe des Kommandos kann diesen
+  Hinweis nachahmen. Der Ergebnistext selbst bleibt unverändert. Ein Abbruch,
+  der nach der Genehmigung, aber vor dem eigentlichen Start eintrifft (z. B.
+  während der Passwortabfrage für `sudo`), geht nicht verloren: Das Kommando
+  wird beim Start sofort abgebrochen. Liefert die erste Erweiterung eine
+  Antwort, ist das die Antwort des Tool-Aufrufs; das Kommando läuft weiter,
+  und der Zugriff
   bleibt auch nach dem Aufruf gültig. Liefert keine eine Antwort, wartet der
   Server wie bisher auf das Ergebnis. Der Haken wird nicht für abgelehnte,
   vom Filter gesperrte oder unentschiedene Aktionen aufgerufen, nur einmal je
@@ -489,7 +503,9 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   und liefert sein Ergebnis; ein Tool mit dem Namen eines eingebauten Tools
   wird nicht angeboten. Der Haken für genehmigte Kommandos läuft nur für ein
   genehmigtes Kommando; eine frühe Antwort lässt das Kommando weiterlaufen,
-  das Endergebnis bleibt abrufbar; Abbrechen beendet das Kommando; die
+  das Endergebnis bleibt abrufbar, ebenso die strukturierte Art des Endes
+  (beendet mit Exit-Code, abgebrochen, Zeitüberschreitung, ohne Ergebnis);
+  Abbrechen beendet das Kommando; die
   Schließen-Meldung trägt denselben Sitzungsschlüssel wie die Aufrufe.
 - Aufgaben (§10a): Der Server verhandelt Revision 2026-07-28 und weiterhin
   die vorige. Mit angekündigten Aufgaben antwortet eine Erweiterung, sobald die

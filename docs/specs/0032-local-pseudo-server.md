@@ -27,8 +27,9 @@ laufen direkt auf dem lokalen Rechner:
   scheitert, statt zu hängen. Standard- und Fehlerausgabe sowie der Exit-Code
   werden wie bei einem Server eingesammelt. Die Ausgabe ist auf 2 MiB
   begrenzt (Spec 0043, Spec 0044); wird die Grenze erreicht, wird der Prozess
-  beendet und das Ergebnis als abgeschnitten markiert — der Exit-Code kann
-  dann fehlen.
+  beendet und das Ergebnis als abgeschnitten markiert — der Exit-Code ist
+  dann nicht verlässlich (er kann fehlen, vom Beenden stammen oder vorher
+  gemeldet worden sein).
   Unter Windows lautet die Kommandozeile `cmd /S /C "<Kommando>"`: das
   Kommando steht unverändert (nicht maskiert, nicht gekürzt) in einem
   äußeren Anführungszeichenpaar, das `cmd.exe` dank `/S` entfernt. So kommen

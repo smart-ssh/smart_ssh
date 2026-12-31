@@ -67,6 +67,7 @@ impl McpBackend for TestBackend {
         }
         self.completed.store(true, Ordering::SeqCst);
         Ok(ActionOutcome::Approved {
+            details: None,
             summary: "erfolgreich ausgeführt (Integrationstest)".to_string(),
         })
     }

@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use mcp_server::{
-    ActionOutcome, Approval, ApprovalSignal, ApprovedCommand, CallToolResult, ContentBlock,
-    ExtensionSet, LiveOutputChunk, LookupError, McpBackend, McpCallContext, McpExtension,
-    McpServerConfig, ServerSummary, SharedToken, Tool,
+    ActionOutcome, Approval, ApprovalSignal, ApprovedCommand, CallToolResult, CommandEnd,
+    CommandOutcomeDetails, ContentBlock, ExtensionSet, LiveOutputChunk, LookupError, McpBackend,
+    McpCallContext, McpExtension, McpServerConfig, ServerSummary, SharedToken, Tool,
 };
 use rmcp::model::{CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation};
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
@@ -65,7 +65,13 @@ impl McpBackend for Backend {
                 tokio::select! {
                     () = self.finish.notified() => {}
                     () = self.cancelled.notified() => {
-                        return Ok(ActionOutcome::Approved { summary: "cancelled".into() });
+                        return Ok(ActionOutcome::Approved {
+                            details: Some(CommandOutcomeDetails {
+                                exit_code: None,
+                                end: CommandEnd::Cancelled,
+                            }),
+                            summary: "cancelled".into(),
+                        });
                     }
                 }
                 sink.send(LiveOutputChunk {
@@ -74,10 +80,12 @@ impl McpBackend for Backend {
                     truncated: false,
                 });
                 Ok(ActionOutcome::Approved {
+                    details: None,
                     summary: "finished".into(),
                 })
             }
             _ => Ok(ActionOutcome::Approved {
+                details: None,
                 summary: "other".into(),
             }),
         }
@@ -299,6 +307,10 @@ async fn test_cancel_through_handle_reaches_the_backend() {
         .await
         .unwrap();
     assert_eq!(text(&outcome), "cancelled");
+    // Issue #1740: the structured end after the cancel.
+    let details = command.outcome_details().await;
+    assert_eq!(details.end, CommandEnd::Cancelled);
+    assert_eq!(details.exit_code, None);
     client.cancel().await.ok();
     handle.shutdown().await;
 }
