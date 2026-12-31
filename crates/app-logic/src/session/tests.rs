@@ -212,11 +212,11 @@ async fn test_rebuild_server_redactors_masks_new_secret_for_that_server_only() {
     );
 }
 
-/// Issue #635: `replace_with_literals` installs the new set atomically —
-/// a still-known value is never unmasked while another thread replaces
-/// the set — and drops empty values.
+/// Issue #635: `install` with `Literals::Replace` installs the new set
+/// atomically — a still-known value is never unmasked while another thread
+/// replaces the set — and drops empty values.
 #[test]
-fn test_replace_with_literals_is_atomic_for_known_values() {
+fn test_install_replace_is_atomic_for_known_values() {
     use secrecy::SecretString;
     let red = Arc::new(SwappableRedactor::new(Box::new(
         DefaultOutputRedactor::new(),
