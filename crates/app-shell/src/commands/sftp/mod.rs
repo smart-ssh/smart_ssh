@@ -127,5 +127,9 @@ mod tests_upload_create;
 #[cfg(test)]
 mod tests_upload_private;
 
+/// Issue #2275: an upload replaces a file only once the new content is complete.
+#[cfg(test)]
+mod tests_upload_replace;
+
 #[cfg(test)]
 mod tests_edit_session;

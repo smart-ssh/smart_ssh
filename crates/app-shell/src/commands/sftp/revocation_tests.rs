@@ -88,6 +88,18 @@ impl ssh_manager_core::ssh::ExclusiveFileWriter for GatedWriter {
         self.sftp.write_at(&self.path, offset, data, false).await
     }
 
+    async fn attributes(&mut self) -> Result<ssh_manager_core::ssh::OpenFileAttributes, SshError> {
+        unreachable!()
+    }
+
+    async fn set_owner(&mut self, _: u32, _: u32) -> Result<(), SshError> {
+        unreachable!()
+    }
+
+    async fn set_permissions(&mut self, _: u32) -> Result<(), SshError> {
+        unreachable!()
+    }
+
     async fn finish(self: Box<Self>) -> Result<(), SshError> {
         Ok(())
     }
@@ -760,6 +772,13 @@ impl SftpSession for GatedSftp {
             path: path.to_string(),
             first: true,
         }))
+    }
+    async fn create_private_file_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        unreachable!()
     }
     async fn create_file_writer(
         &mut self,
@@ -1849,7 +1868,7 @@ async fn test_t8_a_revoked_upload_reports_the_same_text_in_its_event_as_in_its_r
                 session_id,
                 &local_path,
                 "/t/a.txt",
-                false,
+                None,
             )
             .await
         },

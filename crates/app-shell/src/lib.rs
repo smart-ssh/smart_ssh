@@ -889,6 +889,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::sftp_download_default,
             commands::sftp_download_dir,
             commands::sftp_upload,
+            commands::sftp_overwrite_preview,
             commands::pick_upload_files,
             commands::pick_upload_folder,
             commands::sftp_local_paths_are_folders,

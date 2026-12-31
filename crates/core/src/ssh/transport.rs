@@ -354,7 +354,8 @@ pub enum TransferEnd {
 ///
 /// Ausnahmen mit Default-Rumpf, alle bewusst: [`SftpSession::read_link`] und
 /// [`SftpSession::real_path`] (melden „nicht unterstützt“ als `Err`),
-/// [`SftpSession::home_path`] (fragt `real_path`), [`SftpSession::runs_elevated`]
+/// [`SftpSession::home_path`] und [`SftpSession::resolve_link_target`]
+/// (fragen `real_path`), [`SftpSession::runs_elevated`]
 /// (`false`) und [`SftpSession::open_read`] (`Ok(None)`, Issue #1790). Keiner
 /// dieser Rümpfe erreicht den inneren Kanal. Der Wrapper delegiert `read_link`
 /// und `real_path` und behält `open_read` bewusst auf dem Standard, sodass
@@ -460,6 +461,12 @@ pub trait SftpSession: Send {
     async fn real_path(&mut self, _path: &str) -> Result<String, SshError> {
         Err(SshError::ChannelError("real_path is not supported".into()))
     }
+    /// The file the symbolic link at `path` leads to, as a canonical path
+    /// (issue #2275). The default is [`SftpSession::real_path`]; an `Err`
+    /// means the target cannot be determined, and then nothing is uploaded.
+    async fn resolve_link_target(&mut self, path: &str) -> Result<String, SshError> {
+        self.real_path(path).await
+    }
     /// Absolute path of the folder a relative path starts in (the home
     /// folder). The default asks [`SftpSession::real_path`]; an implementation
     /// may fall back to plain SFTP `REALPATH` of `.`, which a server without
@@ -505,6 +512,14 @@ pub trait SftpSession: Send {
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
+    /// Like [`create_file_exclusive_writer`](Self::create_file_exclusive_writer),
+    /// but the new file is readable and writable by its owner only from the
+    /// moment it exists (issue #2275: the temporary file that later replaces
+    /// an upload's target).
+    async fn create_private_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
     /// Opens `path` for a full rewrite and keeps the handle open: SFTP `OPEN`
     /// with CREATE|TRUNC|WRITE, so an existing file is emptied and a missing
     /// one created. Like the exclusive writer, writes go through the handle,
@@ -535,12 +550,28 @@ pub trait SftpSession: Send {
     async fn set_owner(&mut self, path: &str, uid: u32, gid: u32) -> Result<(), SshError>;
 }
 
+/// What [`ExclusiveFileWriter::attributes`] reports; `None` for what the
+/// server or the operating system does not report.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OpenFileAttributes {
+    pub uid: Option<u32>,
+    pub gid: Option<u32>,
+    /// Permission bits without the file type (`0o7777`).
+    pub permissions: Option<u32>,
+}
+
 /// Handle of a file opened by [`SftpSession::create_file_exclusive_writer`]
 /// (issue #1785) or [`SftpSession::create_file_writer`] (issue #2270).
 #[async_trait]
 pub trait ExclusiveFileWriter: Send {
     /// Writes `data` at `offset` through the open handle.
     async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError>;
+    /// Owner, group and permission bits of the open file (SFTP `FSTAT`).
+    async fn attributes(&mut self) -> Result<OpenFileAttributes, SshError>;
+    /// Sets owner and group through the open handle, never by name.
+    async fn set_owner(&mut self, uid: u32, gid: u32) -> Result<(), SshError>;
+    /// Sets the permission bits through the open handle, never by name.
+    async fn set_permissions(&mut self, mode: u32) -> Result<(), SshError>;
     /// Flushes and closes the handle. Dropping the writer without `finish`
     /// leaves the file as written so far.
     async fn finish(self: Box<Self>) -> Result<(), SshError>;

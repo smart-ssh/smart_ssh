@@ -80,7 +80,7 @@ fn spawn_upload_on(
                 session_id,
                 &granted,
                 remote,
-                false,
+                None,
             )
             .await
         },
@@ -1056,7 +1056,7 @@ async fn test_2270_another_sftp_action_runs_between_two_parts() {
                 session_id,
                 &granted,
                 "/t/up.bin",
-                false,
+                None,
             )
             .await
         },
@@ -1116,7 +1116,7 @@ async fn test_921_upload_writes_chunk_by_chunk_and_creates_empty_files() {
                     session_id,
                     &granted,
                     remote,
-                    false,
+                    None,
                 )
                 .await
             },

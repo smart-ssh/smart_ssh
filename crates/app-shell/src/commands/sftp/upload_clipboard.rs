@@ -1,9 +1,12 @@
+use app_logic::sftp_ops::replace::{preview_overwrite, ConfirmedOverwrite};
+
 use super::*;
 
 /// Issue #2270: without `overwrite` the upload only ever creates a new file:
 /// a name that is taken (also one that appeared after the frontend's
 /// `sftp_exists`) ends with `SSH_SFTP_ALREADY_EXISTS` and changes nothing.
-/// `overwrite` is sent once the user confirmed the overwrite preview.
+/// `overwrite` is sent once the user confirmed the overwrite preview and holds
+/// what the preview said ([`sftp_overwrite_preview`], issue #2275).
 ///
 /// Issue #89: `local_path` comes from the webview and proves nothing on its
 /// own — the webview also renders AI-generated content. It is read only if
@@ -24,10 +27,9 @@ pub async fn sftp_upload(
     session_id: SessionId,
     local_path: String,
     remote_path: String,
-    overwrite: Option<bool>,
+    overwrite: Option<ConfirmedOverwrite>,
     elevated_user: Option<String>,
 ) -> CommandResult<()> {
-    let overwrite = overwrite.unwrap_or(false);
     let edit_root = crate::edit_copies::instance_root();
     let local_path = authorize_local_path(
         &state.sessions,
@@ -50,7 +52,7 @@ pub async fn sftp_upload(
                 session_id,
                 &local_path,
                 &remote_path,
-                overwrite,
+                overwrite.as_ref(),
             )
             .await
         },
@@ -62,6 +64,32 @@ pub async fn sftp_upload(
         crate::edit_copies::remove_staged_pick(&staged, &root);
     }
     result
+}
+
+/// Issue #2275: what the confirmation before overwriting `path` has to say
+/// (the file a link leads to, whether a stopped upload can leave it
+/// incomplete); `None` if nothing is there. Fails where nothing would be
+/// uploaded: a link without a determinable target, a folder, a special file.
+#[tauri::command]
+pub async fn sftp_overwrite_preview(
+    state: State<'_, AppState>,
+    elevated: State<'_, ElevatedSftpRegistry>,
+    session_id: SessionId,
+    path: String,
+    elevated_user: Option<String>,
+) -> CommandResult<Option<ConfirmedOverwrite>> {
+    run_browser_command(
+        &state,
+        elevated.inner(),
+        session_id,
+        elevated_user,
+        |session, channel| async move {
+            let mut guard = lock_browser_sftp(&session, &channel).await;
+            let mut sftp = guard.sftp().await?;
+            preview_overwrite(&mut sftp, &path).await
+        },
+    )
+    .await
 }
 
 /// Issue #89: the one place where a frontend-supplied local path becomes a
@@ -357,7 +385,7 @@ pub(super) async fn upload_impl(
     session_id: SessionId,
     local_path: &GrantedLocalPath,
     remote_path: &str,
-    overwrite: bool,
+    overwrite: Option<&ConfirmedOverwrite>,
 ) -> CommandResult<()> {
     // Issue #622: in Stücken, mit Fortschritt und Abbruch — s. `transfer`.
     let transfer_id = Uuid::new_v4();

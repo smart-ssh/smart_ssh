@@ -3,7 +3,8 @@
 use async_trait::async_trait;
 
 use ssh_manager_core::ssh::{
-    ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpSession, SshError, TransferEnd,
+    ChunkControl, ChunkSource, ExclusiveFileWriter, OpenFileAttributes, RemoteEntry, SftpSession,
+    SshError, TransferEnd,
 };
 
 use super::{elevated_operation, BrowserSftp, ElevatedSftpSlot};
@@ -169,6 +170,28 @@ impl SftpSession for BrowserSftp<'_> {
         Ok(self.checked(writer))
     }
 
+    async fn create_private_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let writer = self
+            .operation()
+            .await
+            .map_err(SshError::into_unsent_open)?
+            .sftp()
+            .create_private_file_writer(path)
+            .await?;
+        Ok(self.checked(writer))
+    }
+
+    async fn resolve_link_target(&mut self, path: &str) -> Result<String, SshError> {
+        self.operation()
+            .await?
+            .sftp()
+            .resolve_link_target(path)
+            .await
+    }
+
     async fn create_file_writer(
         &mut self,
         path: &str,
@@ -242,6 +265,24 @@ impl ExclusiveFileWriter for CheckedWriter {
         let _operation =
             elevated_operation(&self.slot, &self.expected_user, &self.revoked_mid_command).await?;
         self.inner.write(offset, data).await
+    }
+
+    async fn attributes(&mut self) -> Result<OpenFileAttributes, SshError> {
+        let _operation =
+            elevated_operation(&self.slot, &self.expected_user, &self.revoked_mid_command).await?;
+        self.inner.attributes().await
+    }
+
+    async fn set_owner(&mut self, uid: u32, gid: u32) -> Result<(), SshError> {
+        let _operation =
+            elevated_operation(&self.slot, &self.expected_user, &self.revoked_mid_command).await?;
+        self.inner.set_owner(uid, gid).await
+    }
+
+    async fn set_permissions(&mut self, mode: u32) -> Result<(), SshError> {
+        let _operation =
+            elevated_operation(&self.slot, &self.expected_user, &self.revoked_mid_command).await?;
+        self.inner.set_permissions(mode).await
     }
 
     async fn finish(self: Box<Self>) -> Result<(), SshError> {

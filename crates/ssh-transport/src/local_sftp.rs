@@ -11,7 +11,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 
 use ssh_manager_core::ssh::{
-    ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpSession, SshError, TransferEnd,
+    ChunkControl, ChunkSource, ExclusiveFileWriter, OpenFileAttributes, RemoteEntry, SftpSession,
+    SshError, TransferEnd,
 };
 
 fn io_err(path: &str, err: std::io::Error) -> SshError {
@@ -133,14 +134,18 @@ impl LocalFileSession {
     }
 
     /// `create_new` open (CREATE|EXCL): an existing name of any kind
-    /// (file, directory, symlink) fails with `SftpAlreadyExists`.
-    async fn open_exclusive(&self, path: &str) -> Result<tokio::fs::File, SshError> {
-        match tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(self.resolve(path))
-            .await
-        {
+    /// (file, directory, symlink) fails with `SftpAlreadyExists`. With
+    /// `private`, the new file is for its owner only (Unix).
+    async fn open_exclusive(&self, path: &str, private: bool) -> Result<tokio::fs::File, SshError> {
+        let mut options = tokio::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        if private {
+            options.mode(0o600);
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        match options.open(self.resolve(path)).await {
             Ok(file) => Ok(file),
             // Windows meldet „Zugriff verweigert" statt `AlreadyExists`, wenn
             // der Name ein Ordner ist — daher zählt auch, dass er existiert.
@@ -216,6 +221,62 @@ impl ExclusiveFileWriter for LocalExclusiveWriter {
             .write_all(data)
             .await
             .map_err(|e| io_err(&self.path, e))
+    }
+
+    async fn attributes(&mut self) -> Result<OpenFileAttributes, SshError> {
+        use tokio::io::AsyncWriteExt;
+        self.file.flush().await.map_err(|e| io_err(&self.path, e))?;
+        let metadata = self
+            .file
+            .metadata()
+            .await
+            .map_err(|e| io_err(&self.path, e))?;
+        let (uid, gid) = owner_ids(&metadata);
+        // Windows has no permission bits to keep.
+        let permissions = cfg!(unix).then(|| permission_bits(&metadata));
+        Ok(OpenFileAttributes {
+            uid,
+            gid,
+            permissions,
+        })
+    }
+
+    async fn set_owner(&mut self, uid: u32, gid: u32) -> Result<(), SshError> {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::fchown(&self.file, Some(uid), Some(gid))
+                .map_err(|e| io_err(&self.path, e))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (uid, gid);
+            Err(io_err(
+                &self.path,
+                std::io::Error::from(std::io::ErrorKind::Unsupported),
+            ))
+        }
+    }
+
+    async fn set_permissions(&mut self, mode: u32) -> Result<(), SshError> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            use tokio::io::AsyncWriteExt;
+            // A later write would clear set-uid/set-gid again.
+            self.file.flush().await.map_err(|e| io_err(&self.path, e))?;
+            self.file
+                .set_permissions(std::fs::Permissions::from_mode(mode))
+                .await
+                .map_err(|e| io_err(&self.path, e))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = mode;
+            Err(io_err(
+                &self.path,
+                std::io::Error::from(std::io::ErrorKind::Unsupported),
+            ))
+        }
     }
 
     async fn finish(mut self: Box<Self>) -> Result<(), SshError> {
@@ -496,14 +557,14 @@ impl SftpSession for LocalFileSession {
     }
 
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError> {
-        self.open_exclusive(path).await.map(drop)
+        self.open_exclusive(path, false).await.map(drop)
     }
 
     async fn create_file_exclusive_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
-        let file = self.open_exclusive(path).await?;
+        let file = self.open_exclusive(path, false).await?;
         Ok(Box::new(LocalExclusiveWriter {
             file,
             path: path.to_string(),
@@ -512,6 +573,37 @@ impl SftpSession for LocalFileSession {
             #[cfg(test)]
             close_error: None,
         }))
+    }
+
+    async fn create_private_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let file = self.open_exclusive(path, true).await?;
+        Ok(Box::new(LocalExclusiveWriter {
+            file,
+            path: path.to_string(),
+            #[cfg(test)]
+            sync_error: None,
+            #[cfg(test)]
+            close_error: None,
+        }))
+    }
+
+    /// The local file system resolves links itself (`real_path` stays
+    /// unsupported here: folder checks compare against it).
+    async fn resolve_link_target(&mut self, path: &str) -> Result<String, SshError> {
+        let target = tokio::fs::canonicalize(self.resolve(path))
+            .await
+            .map_err(|e| io_err(path, e))?;
+        let target = target.to_string_lossy().into_owned();
+        // Windows returns the verbatim form `\\?\C:\…`; show the usual one.
+        #[cfg(windows)]
+        let target = match target.strip_prefix(r"\\?\") {
+            Some(rest) if !rest.starts_with("UNC\\") => rest.to_string(),
+            _ => target,
+        };
+        Ok(target)
     }
 
     async fn create_file_writer(

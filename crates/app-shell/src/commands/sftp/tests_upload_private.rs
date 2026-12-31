@@ -1,7 +1,7 @@
 //! Issue #2270: with elevated rights a folder is uploaded only where no user
 //! but root and the target user can write, and no link leads there.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -94,7 +94,7 @@ impl Run {
             &snapshot,
             &self.root,
             destination,
-            &HashSet::new(),
+            &HashMap::new(),
         )
         .await
     }
@@ -273,7 +273,7 @@ async fn test_2270_the_ownership_rule_does_not_apply_without_elevation() {
         &snapshot,
         &run.root,
         "/home/dest",
-        &HashSet::new(),
+        &HashMap::new(),
     )
     .await
     .unwrap();

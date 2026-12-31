@@ -667,6 +667,13 @@ impl SftpSession for DropReportingSftp {
     {
         unreachable!()
     }
+    async fn create_private_file_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        unreachable!()
+    }
     async fn create_file_writer(
         &mut self,
         _: &str,
