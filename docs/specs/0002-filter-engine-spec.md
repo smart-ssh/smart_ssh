@@ -450,7 +450,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    beliebiges Verzeichnis: Das Wort zählt, wenn der Rest ab der Wurzel oder
    als Ende eines dieser Namen die Standardeingabe benennt (`~/dev/stdin`,
    `~/stdin`, `~name/fd/0`, `$HOME/0`), als Ende nur mit `stdin` oder einer
-   Deskriptornummer am Schluss. Auch ein `root` oder `cwd` dahinter führt
+   Deskriptornummer am Schluss. Ein Skriptwort oder Optionswert, das nur aus
+   dem Home-Verzeichnis besteht (`~`, `"$HOME"`), zählt ebenfalls, da sein
+   Wert unbekannt ist. Auch ein `root` oder `cwd` dahinter führt
    zur Wurzel (`~/self/root/dev/stdin`). Dieselbe Bedingung am Ende gilt
    hinter einer führenden Expansion oder `**`: `bash "$APP_DIR/deploy.sh"`
    behält seine Entscheidung, `"$DIR/stdin"` und `"$DIR/0"` zählen. Ein
@@ -464,14 +466,20 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Optionswert, das Skriptwort oder das Code-Wort hinter `-c` etwas enthält, das die Shell in mehrere
    Wörter zerlegen kann, gleich an welcher Stelle im Wort: eine Expansion oder
    Substitution ohne doppelte Anführungszeichen (auch `$HOME`), `$@`,
-   `${a[@]}` und `${!name}` auch darin, und eine Klammerliste (`{a,b}`). So
+   `${a[@]}` und `${!name}` auch darin, und eine Klammerliste (eine `{` ohne
+   Anführungszeichen in einem Wort mit `,` oder `..`, etwa `{a,b}`; `{}` zählt
+   nicht). Ein Optionswort (beginnt mit `-` oder `+`) zählt mit jeder
+   Expansion, auch in Anführungszeichen (`"-$X"`), und eine vorangestellte
+   Substitution ändert daran nichts. So
    fragen `bash $HOME/deploy.sh`, `bash scripts/$NAME`, `. $NVM_DIR/nvm.sh`
    und `bash --rcfile=$F x.sh`. In Optionen und Optionswerten zählt auch ein
    Platzhalter ohne Anführungszeichen; im Skriptwort gilt für Platzhalter die
    Regel unten. Ebenso zählt ein Python-Modulname hinter `-m`, der eine
    Expansion oder einen Platzhalter enthält, auch in Anführungszeichen. Die
-   Argumente eines Skripts zählen dabei nicht (`bash x.sh $DIR/file`).
-   Bekannte Grenze: Hinter einem festen Anfang in Anführungszeichen
+   Argumente eines Skripts oder Moduls zählen dabei nicht (`bash x.sh
+   $DIR/file`, `python3 -m venv "$DIR"`); ein ausgeschriebener Name der
+   Standardeingabe unter ihnen zählt wie bisher.
+   Bekannte Grenze: Hinter einem festen Verzeichnisnamen in Anführungszeichen
    (`"scripts/$NAME"`) zählt das Wort nicht, obwohl der Filter den Wert nicht
    kennt und er mit `..` aus dem Verzeichnis herausführen kann; `/dev/"$NAME"`
    zählt. Ein führendes `--` bei
@@ -481,8 +489,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `/dev/fd/[0-9]`, `/proc/*/task/*/fd/0`, `[[:digit:]]`, ein Ausdruck
    wie `$x` im Muster), zählt ebenfalls als Standardeingabe; ein Muster, dessen
    Klammer-Expansion zu groß wäre, und ein überlanges Wort zählen ebenfalls,
-   und eine Komponente mit unvollständiger `[…]`-Klammer kann für jeden Namen
-   stehen. Der Aufwand dieser Prüfung ist außerdem je Kommando insgesamt
+   eine `[…]`-Klammer steht für beliebige Zeichen (welche davon in
+   Anführungszeichen stehen, wird nicht unterschieden), und eine Komponente mit
+   unvollständiger `[…]`-Klammer kann für jeden Namen stehen. Der Aufwand dieser Prüfung ist außerdem je Kommando insgesamt
    begrenzt; ist die Grenze erreicht, zählen die weiteren Wörter als
    Standardeingabe. So hält kein Kommando unterhalb des Längenlimits die
    Auswertung damit auf. Nicht erkannt wird ein relativer Name, der erst aus einem

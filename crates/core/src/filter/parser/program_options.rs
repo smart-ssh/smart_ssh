@@ -3,7 +3,10 @@
 //! program's own option syntax.
 
 use super::shell_option_names::{letter_option, LetterOption};
-use super::stdin_path::{can_split, is_stdin_path, mark_expansions, rest_names_stdin, unmarked};
+use super::stdin_path::{
+    arguments_name_stdin, can_split, has_expansion, is_stdin_path, mark_expansions,
+    rest_names_stdin, unmarked,
+};
 use super::{normalize_blanks, resolve_effective_command, strip_substitutions_with};
 
 /// Where a shell, interpreter or `source` call takes the program it runs
@@ -22,7 +25,8 @@ pub(crate) enum ProgramSource {
     /// The program is read from stdin (`... | sh`, `bash -s`, `python3 -`,
     /// `source /dev/stdin`, `bash /dev/std*`, `python3 -i script.py`,
     /// `python3 -m pdb script.py`), or may be read from there because an
-    /// expansion in the options or the script word can turn into any words
+    /// expansion in the options or the script word can stand for anything, or
+    /// a Python module name contains an expansion or pattern, quoted or not
     /// (see [`expansion_reads_stdin`]); its text never appears in the command.
     Stdin,
     /// A script or module operand the engine can see (`bash deploy.sh`).
@@ -595,18 +599,27 @@ pub(crate) fn program_source(literal: &str) -> Option<ProgramSource> {
 
 /// Whether a shell, interpreter or `source` call may read stdin because of
 /// an expansion: one that can turn into several words stands in an option,
-/// an option value, the script word or the code word of `-c`, or a Python module name has one
-/// (see [`analyse_options`]). The arguments of a script do not count.
+/// an option value, the script word or the code word of `-c`, an option word
+/// has any expansion, quoted or not (its letters are unknown), or a Python
+/// module name has an expansion or pattern (see [`analyse_options`]). The
+/// arguments of a script or module do not count.
 ///
-/// Command substitutions are read as the expansion `$_`, in the quotes they
-/// stand in.
+/// Command substitutions are read twice: as the expansion `$_`, in the quotes
+/// they stand in, and as nothing, so that one in front of the program does not
+/// hide it.
 fn expansion_reads_stdin(command: &str) -> bool {
-    let (text, _) = strip_substitutions_with(command, "$_");
-    let resolved = resolve_effective_command(&normalize_blanks(&text));
+    ["$_", ""].iter().any(|filler| {
+        let (text, _) = strip_substitutions_with(command, filler);
+        marked_text_reads_stdin(&resolve_effective_command(&normalize_blanks(&text)))
+    })
+}
+
+/// [`expansion_reads_stdin`] for one reading of the substitutions.
+fn marked_text_reads_stdin(resolved: &str) -> bool {
     let Some(kind) = resolved.split_whitespace().next().and_then(program_kind) else {
         return false;
     };
-    let Ok(marked) = shell_words::split(&mark_expansions(&resolved)) else {
+    let Ok(marked) = shell_words::split(&mark_expansions(resolved)) else {
         return false;
     };
     let marked = marked.get(1..).unwrap_or_default();
@@ -616,7 +629,9 @@ fn expansion_reads_stdin(command: &str) -> bool {
         analysis.source,
         ProgramSource::Stdin | ProgramSource::CodeAndStdin(_)
     ) || marked.iter().enumerate().any(|(index, word)| {
-        (index < analysis.options_end && can_split(word, true))
+        let is_option_word = words[index].starts_with(['-', '+']);
+        (index < analysis.options_end
+            && (can_split(word, true) || (is_option_word && has_expansion(word))))
             || (Some(index) == analysis.script_word && can_split(word, false))
     })
 }
@@ -942,7 +957,14 @@ fn source_of_rest(
     }
     // Conservative: any argument naming stdin counts, even one meant for
     // the script (`bash x.sh /dev/stdin`) — that only costs a confirmation.
-    if stdin || rest_names_stdin(rest) {
+    // Behind a module or script given as an option value, all of `rest` are
+    // arguments of it.
+    let rest_reads_stdin = if script {
+        arguments_name_stdin(rest)
+    } else {
+        rest_names_stdin(rest)
+    };
+    if stdin || rest_reads_stdin {
         return ProgramSource::Stdin;
     }
     if script || !rest.is_empty() {

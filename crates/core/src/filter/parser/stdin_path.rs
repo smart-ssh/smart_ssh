@@ -9,6 +9,10 @@
 //! What the shell can turn into several words cannot be read as one path.
 //! [`mark_expansions`] and [`can_split`] find it; the caller then asks.
 //!
+//! Quotes are gone when a word is matched, so a character in a bracket
+//! expression cannot be told from an operator: a bracket expression matches
+//! anything.
+//!
 //! The work for a word is linear in its length, except for brace expansion,
 //! which is capped at [`MAX_EXPANDED`] characters per word. All words of one
 //! command share [`COMMAND_BUDGET`] (see [`command_budget`]). A word over a
@@ -19,24 +23,29 @@ use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 
 /// Whether `operands` (the words after the options) name the process's own
-/// stdin. The first operand is the script, so a wildcard in it counts (see
-/// [`is_stdin_path`]). A later one is an argument of the script: it counts if
-/// its text is a name of stdin or it is over-long; otherwise a word with
-/// `* ? [ { (` (apart from a leading `${HOME}`) is not read further, and any
-/// other word is read as a path, so it also counts once a limit of this
-/// module is reached. Conservative: `bash x.sh /dev/stdin` still counts,
-/// which only costs a confirmation.
+/// stdin. The first operand is the script (see [`is_stdin_path`]), the later
+/// ones are its arguments (see [`arguments_name_stdin`]).
 pub(super) fn rest_names_stdin(operands: &[String]) -> bool {
     operands
-        .iter()
-        .enumerate()
-        .any(|(index, word)| matches_stdin(word, index == 0))
+        .split_first()
+        .is_some_and(|(script, arguments)| is_stdin_path(script) || arguments_name_stdin(arguments))
 }
 
-/// An argument that names the process's own stdin, or that is a pattern the
-/// shell could expand to such a name (`/dev/std*`, `/dev/fd/[0-9]`,
-/// `/dev/{stdin,null}`, `/proc/*/fd/0`). A word over a limit of this module
-/// counts as well.
+/// Whether one of the arguments of a script or module names stdin: its text
+/// is a name of stdin or it is over-long. Otherwise a word with `* ? [ { (`
+/// (apart from a leading `${HOME}`) is not read further, and any other word
+/// is read as a path, so it also counts once a limit of this module is
+/// reached. Conservative: `bash x.sh /dev/stdin` still counts, which only
+/// costs a confirmation.
+pub(super) fn arguments_name_stdin(arguments: &[String]) -> bool {
+    arguments.iter().any(|word| matches_stdin(word, false))
+}
+
+/// A script word or option value that names the process's own stdin, or that
+/// is a pattern the shell could expand to such a name (`/dev/std*`,
+/// `/dev/fd/[0-9]`, `/dev/{stdin,null}`, `/proc/*/fd/0`). A word that is
+/// only a home directory (`~`, `"$HOME"`) counts as well, since the value of
+/// `HOME` is unknown, and so does a word over a limit of this module.
 pub(super) fn is_stdin_path(word: &str) -> bool {
     matches_stdin(word, true)
 }
@@ -49,17 +58,21 @@ fn names_stdin_text(word: &str) -> bool {
         || (word.starts_with("/proc/") && word.contains("/fd/"))
 }
 
-/// Put in front of an unquoted expansion by [`mark_expansions`].
+/// Put by [`mark_expansions`] in front of an expansion that can yield several
+/// words.
 const SPLITS: char = '\u{e000}';
 /// Put in front of an unquoted `{`.
 const BRACE: char = '\u{e001}';
 /// Put in front of an unquoted `*`, `?` or `[`.
 const GLOB: char = '\u{e002}';
+/// Put in front of an expansion in double quotes that stays one word.
+const QUOTED: char = '\u{e003}';
 
 /// `command` with a mark in front of everything that the shell can turn into
 /// several words: [`SPLITS`] before an unquoted expansion (and before `$@`,
 /// `${…@…}` or `${!…}` in double quotes), [`BRACE`] and [`GLOB`] before an
-/// unquoted `{` and `*`, `?`, `[`. Command substitutions have to be replaced
+/// unquoted `{` and `*`, `?`, `[`; [`QUOTED`] before any other expansion in
+/// double quotes. Command substitutions have to be replaced
 /// by an expansion before, as their own quotes are not read here.
 pub(super) fn mark_expansions(command: &str) -> String {
     let mut out = String::with_capacity(command.len());
@@ -82,9 +95,7 @@ pub(super) fn mark_expansions(command: &str) -> String {
                             braced.starts_with('!')
                                 || braced.split('}').next().is_some_and(|b| b.contains('@'))
                         });
-                    if several {
-                        out.push(SPLITS);
-                    }
+                    out.push(if several { SPLITS } else { QUOTED });
                 }
                 '{' if !double => out.push(BRACE),
                 '*' | '?' | '[' if !double => out.push(GLOB),
@@ -98,19 +109,28 @@ pub(super) fn mark_expansions(command: &str) -> String {
 
 /// `word` of a marked command without its marks.
 pub(super) fn unmarked(word: &str) -> String {
-    word.replace([SPLITS, BRACE, GLOB], "")
+    word.replace([SPLITS, BRACE, GLOB, QUOTED], "")
 }
 
 /// Whether the shell can turn this word of a marked command into several:
 /// it has an unquoted expansion, a quoted one that yields several words (see
-/// [`mark_expansions`]) or a brace list. A wildcard counts only with
+/// [`mark_expansions`]) or what can be a brace list: an unquoted `{` in a
+/// word with a `,` or `..`. Which of those are quoted is not known any more,
+/// so all count; `{}` stays one word. A wildcard counts only with
 /// `wildcards`: in a script word the first name it stands for has to match
 /// the pattern, which [`is_stdin_path`] checks.
 pub(super) fn can_split(marked: &str, wildcards: bool) -> bool {
     marked.contains(SPLITS)
         || (wildcards && marked.contains(GLOB))
-        || (marked.contains(BRACE)
-            && first_brace_group(&unmarked(marked).chars().collect::<Vec<_>>()).is_some())
+        || (marked.contains(BRACE) && {
+            let word = unmarked(marked);
+            word.contains(',') || word.contains("..")
+        })
+}
+
+/// Whether this word of a marked command has an expansion, quoted or not.
+pub(super) fn has_expansion(marked: &str) -> bool {
+    marked.contains([SPLITS, QUOTED])
 }
 
 /// Whether `component` ends in a written extension (`$name.sh`), so that it
@@ -230,7 +250,10 @@ impl Budget {
         };
         let found = alternatives.iter().any(|alternative| {
             let path = Path::parse(&extglob_as_star(alternative), patterns);
-            path.names_stdin() || path.resolved().names_stdin()
+            let resolved = path.resolved();
+            path.names_stdin()
+                || resolved.names_stdin()
+                || (patterns && (path.is_home() || resolved.is_home()))
         });
         self.known.insert(key, found);
         found
@@ -394,6 +417,11 @@ impl Path {
             }
         }
         Path { rooted, parts: out }
+    }
+
+    /// Whether the path is the home directory and nothing more.
+    fn is_home(&self) -> bool {
+        self.parts == [Part::Home]
     }
 
     fn names_stdin(&self) -> bool {
@@ -644,14 +672,6 @@ enum Token {
     Char(char),
     One,
     Many,
-    /// A bracket expression; `any` for one with a character class or
-    /// collating element (`[[:digit:]]`), which is taken to match any
-    /// character.
-    Set {
-        negated: bool,
-        any: bool,
-        items: Vec<(char, char)>,
-    },
 }
 
 impl Token {
@@ -660,7 +680,6 @@ impl Token {
         match self {
             Token::Char(c) => c.is_ascii_digit(),
             Token::One | Token::Many => true,
-            Token::Set { .. } => ('0'..='9').any(|digit| self.takes(digit)),
         }
     }
 
@@ -669,21 +688,17 @@ impl Token {
         match self {
             Token::Char(p) => *p == c,
             Token::One | Token::Many => true,
-            Token::Set {
-                negated,
-                any,
-                items,
-            } => *any || items.iter().any(|&(low, high)| low <= c && c <= high) != *negated,
         }
     }
 }
 
-/// The compiled form of a component pattern. A `[` that does not start a
-/// complete bracket expression makes the whole component match anything
-/// (fail closed); it also keeps this to one pass, as no later `[` is scanned
-/// again.
+/// The compiled form of a component pattern. Everything from a `[` to the
+/// last `]` of the component is read as [`Token::Many`]: that covers every
+/// bracket expression whichever of its characters were quoted. A `[` without
+/// a `]` behind it makes the whole component match anything (fail closed).
 fn tokens(pattern: &str) -> Vec<Token> {
     let chars: Vec<char> = pattern.chars().collect();
+    let last_close = chars.iter().rposition(|&c| c == ']');
     let mut out: Vec<Token> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
@@ -699,10 +714,10 @@ fn tokens(pattern: &str) -> Vec<Token> {
                 out.push(Token::Char(chars[i]));
             }
             '[' => {
-                let Some((token, end)) = set(&chars, i) else {
+                let Some(end) = last_close.filter(|&end| end > i) else {
                     return vec![Token::Many];
                 };
-                out.push(token);
+                out.push(Token::Many);
                 i = end;
             }
             c => out.push(Token::Char(c)),
@@ -710,53 +725,6 @@ fn tokens(pattern: &str) -> Vec<Token> {
         i += 1;
     }
     out
-}
-
-/// The bracket expression at `chars[start]` and the index of its closing
-/// `]`; `None` if it is not closed.
-fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
-    let mut i = start + 1;
-    let negated = matches!(chars.get(i), Some('!' | '^'));
-    if negated {
-        i += 1;
-    }
-    let first = i;
-    let mut any = false;
-    let mut items = Vec::new();
-    loop {
-        let &item = chars.get(i)?;
-        if item == ']' && i > first {
-            return Some((
-                Token::Set {
-                    negated,
-                    any,
-                    items,
-                },
-                i,
-            ));
-        }
-        if item == '[' && matches!(chars.get(i + 1), Some(':' | '.' | '=')) {
-            let kind = chars[i + 1];
-            let close = (i + 2..chars.len().saturating_sub(1))
-                .find(|&p| chars[p] == kind && chars[p + 1] == ']')?;
-            any = true;
-            i = close + 2;
-            continue;
-        }
-        let low = if item == '\\' && i + 1 < chars.len() {
-            i += 1;
-            chars[i]
-        } else {
-            item
-        };
-        if chars.get(i + 1) == Some(&'-') && chars.get(i + 2).is_some_and(|&e| e != ']') {
-            items.push((low, chars[i + 2]));
-            i += 3;
-        } else {
-            items.push((low, low));
-            i += 1;
-        }
-    }
 }
 
 /// Shell pattern matching of a short `name` against a compiled component

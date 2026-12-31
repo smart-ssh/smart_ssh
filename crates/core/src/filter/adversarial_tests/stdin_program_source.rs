@@ -104,6 +104,17 @@ const STDIN_PATHS: &[&str] = &[
     "~/self/cwd/dev/stdin",
     "~/root/dev/fd/0",
     "$x/root/dev/stdin",
+    // A home directory and nothing more: its value is unknown.
+    "~",
+    "~/",
+    "~alice",
+    "\"$HOME\"",
+    "\"${HOME}\"",
+    "\"$HOME/.\"",
+    "'~'",
+    // Quoted characters in a bracket expression are no operators.
+    "/dev/st[d']']in",
+    "/dev/['!'s]tdin",
     // An unfinished bracket expression can stand for anything.
     "/dev/[",
 ];
@@ -197,6 +208,23 @@ const STDIN_CALLS: &[&str] = &[
     "bash dir/$(x).sh",
     "bash `x`.sh",
     "bash -e $(x) deploy.sh",
+    // A quoted `}` or `{` does not close or open a brace list.
+    "bash {'}',x}",
+    "bash -e {'}',x} deploy.sh",
+    "bash --rcfile {'}',x} deploy.sh",
+    // An option word with a quoted expansion has unknown letters.
+    "bash \"-$X\" deploy.sh",
+    "bash -e\"$X\" deploy.sh",
+    "bash --rcfile=\"$X\" deploy.sh",
+    "python3 \"-W$X\" deploy.py",
+    // A substitution in front of the program does not hide it.
+    "$(x) bash --rcfile $D/rc deploy.sh",
+    "$(x) bash $D/x",
+    "`x` sudo bash -e$X y",
+    "$(x) env sh {a,b}",
+    // A plain name of stdin among the arguments of a module.
+    "python3 -m json.tool /dev/stdin",
+    "python3 -m json.tool //dev/stdin",
     // A Python module name with an expansion can stand for any module.
     "python3 -m $MOD",
     "python3 -m 'pd*' script.py",
@@ -448,6 +476,13 @@ fn test_ordinary_calls_keep_their_source() {
         "bash -e deploy.sh {a,b}",
         "bash '{-s,x}'",
         "bash {}",
+        "python3 -m pytest \"$PORT\"",
+        "python3 -m venv \"$DIR\"",
+        "python3 -m json.tool \"$FILE\"",
+        "python3 -m pytest $ARGS",
+        "python3 -m venv ~",
+        "bash x.sh \"$HOME\"",
+        "bash find.sh {}",
     ] {
         assert_eq!(program_source(cmd), Some(ProgramSource::Operand), "{cmd}");
     }
@@ -490,6 +525,19 @@ async fn test_here_string_to_stdin_notations_is_denied() {
         "bash --rcfile //dev/stdin -c 'ls'",
         // The same through an expansion that can become several words.
         "bash --rcfile $D/rc -c ls",
+        // The other notations of the table above.
+        "bash ~",
+        "bash \"$HOME\"",
+        "bash {'}',x}",
+        "bash /dev/st[d']']in",
+        "bash /dev/['!'s]tdin",
+        "bash \"-$X\" deploy.sh",
+        "bash --rcfile=\"$X\" deploy.sh",
+        "$(x) bash --rcfile $D/rc",
+        "`x` bash --rcfile $D/rc",
+        "$(x) bash $D/x",
+        "`x` sudo bash -e$X y",
+        "$(x) env sh {a,b}",
         // A substitution can become any words, too.
         "bash dir/$(x).sh",
         "bash -e `x` deploy.sh",
@@ -609,6 +657,13 @@ async fn test_ordinary_script_calls_keep_their_decision() {
         "bash \"$HOME/$APP/run.sh\"",
         "bash \"$DIR/$name.sh\"",
         "bash x.sh $DIR/file",
+        "python3 -m pytest \"$PORT\"",
+        "python3 -m venv \"$DIR\"",
+        "python3 -m json.tool \"$FILE\"",
+        "python3 -m pytest $ARGS",
+        "python3 -m venv ~",
+        "bash x.sh \"$HOME\"",
+        "bash find.sh {}",
     ] {
         let decision = engine(vec![allow_all()]).evaluate(cmd, &ctx()).await;
         assert!(

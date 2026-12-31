@@ -6,7 +6,7 @@ use super::program_options::OptionSpec;
 /// Option names (normalised: lower case, without `-`/`_`) that zsh and the
 /// ksh family accept for `-o`/`+o` and that do not change where the shell
 /// reads its program from. Any other multi-letter name makes the call
-/// [`ProgramSource::Opaque`] (fail closed): the shell might read it as a
+/// [`ProgramSource::Opaque`](super::program_options::ProgramSource::Opaque) (fail closed): the shell might read it as a
 /// short option (ksh93 ignores `-`/`_` in names, so `-o c_` means `-c`),
 /// as an abbreviation, or as a name this list does not know yet.
 const KNOWN_SHELL_OPTION_NAMES: &[&str] = &[

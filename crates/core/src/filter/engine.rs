@@ -573,18 +573,20 @@ impl<S: PolicyStore> FilterEngine<S> {
         let runner_forms = [std::slice::from_ref(&original_literal), &resolved_forms].concat();
         let runner = command_runners::runner_commands(&runner_forms);
         opaque_reasons.extend(arithmetic::opaque_reason(raw_segment, &runner_forms));
-        let runner_traces: Vec<EvaluationTrace> = runner
+        let (runner_codes, runner_traces): (Vec<&str>, Vec<EvaluationTrace>) = runner
             .codes
             .iter()
             .filter(|code| !checked.contains(*code))
             .map(|code| {
-                as_kind(
+                let trace = as_kind(
                     self.evaluate_parsed_explained(code, rules, depth + 1),
                     TraceKind::EmbeddedCode,
-                )
+                );
+                (code.as_str(), trace)
             })
-            .collect();
-        opaque_reasons.extend(runner.confirm_reasons(&runner_traces));
+            .unzip();
+        opaque_reasons
+            .extend(runner.confirm_reasons(runner_codes.into_iter().zip(runner_traces.iter())));
         // Issue #1208: `eval`/`trap`/`alias` code and the commands of a group
         // are read from the segment with its substitutions, so an option
         // value that is one (`eval 'sudo -p $(x) rm -rf /'`) does not let the
