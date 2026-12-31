@@ -146,7 +146,9 @@ fn is_refused_target(err: &CommandError) -> bool {
 }
 
 /// First step of a folder upload: what would be uploaded, and which
-/// existing remote files it would overwrite. Writes nothing.
+/// existing remote files it would overwrite. Uploads nothing; on the normal
+/// channel it briefly creates and removes an empty probe file next to each
+/// existing target (issue #2275).
 #[tauri::command]
 pub async fn sftp_upload_folder_preview(
     state: State<'_, AppState>,

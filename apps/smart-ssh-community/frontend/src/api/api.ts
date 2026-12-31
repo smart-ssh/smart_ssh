@@ -672,7 +672,9 @@ export const pickUploadFolder = (sessionId: string, title: string) =>
 export const sftpLocalPathsAreFolders = (sessionId: string, localPaths: string[]) =>
   invoke<boolean[]>("sftp_local_paths_are_folders", { sessionId, localPaths });
 
-/** Issue #128: what a folder upload would do; writes nothing. */
+/** Issue #128: what a folder upload would do. Uploads nothing; on the normal
+ * channel it briefly creates and removes an empty probe file next to each
+ * existing target (issue #2275). */
 export const sftpUploadFolderPreview = (
   sessionId: string,
   localPath: string,

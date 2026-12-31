@@ -405,7 +405,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     unverändert, bis der neue Inhalt vollständig angekommen ist. Vier Fälle:
     1. **Normalfall:** Der Inhalt geht in eine neue Datei mit zufälligem Namen
        (`.smartssh-tmp-…`) im Ordner des Ziels. Bis zum Schluss darf nur der
-       hochladende Nutzer sie lesen. Danach bekommt sie Rechte, Besitzer und
+       hochladende Nutzer sie lesen (unter Windows
+       gelten beim lokalen Pseudo-Server die Rechte des Ordners). Danach bekommt sie Rechte, Besitzer und
        Gruppe der alten Datei und ersetzt sie in einem Schritt
        (`posix-rename@openssh.com`). Nach Stopp oder Fehler wird die
        temporäre Datei entfernt, auch im erhöhten Modus; das Ziel ist

@@ -357,8 +357,8 @@ pub enum TransferEnd {
 /// [`SftpSession::home_path`] und [`SftpSession::resolve_link_target`]
 /// (fragen `real_path`), [`SftpSession::runs_elevated`]
 /// (`false`) und [`SftpSession::open_read`] (`Ok(None)`, Issue #1790). Keiner
-/// dieser Rümpfe erreicht den inneren Kanal. Der Wrapper delegiert `read_link`
-/// und `real_path` und behält `open_read` bewusst auf dem Standard, sodass
+/// dieser Rümpfe erreicht den inneren Kanal. Der Wrapper delegiert `read_link`,
+/// `real_path` und `resolve_link_target` und behält `open_read` bewusst auf dem Standard, sodass
 /// Aufrufer auf geprüfte Lesezugriffe per Pfad zurückfallen (ADR 0175).
 #[async_trait]
 pub trait SftpSession: Send {

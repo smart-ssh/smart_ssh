@@ -721,7 +721,8 @@ overwrite; the existence check uses `lstat`, so a link counts as taken and only
 "no such file" counts as free. A confirmed overwrite goes one of four ways:
 
 1. The content goes into a new file with a random name next to the target,
-   readable only by the uploading user. At the end it gets permissions, owner
+   readable only by the uploading user (the local
+   pseudo-server on Windows gives it the permissions of the folder instead). At the end it gets permissions, owner
    and group of the old file through the open handle and replaces it in one
    step (`posix-rename@openssh.com`). After a stop or error it is removed, also
    with elevated rights, and the target is unchanged; a file that cannot be
