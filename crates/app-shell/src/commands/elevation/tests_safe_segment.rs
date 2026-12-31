@@ -83,3 +83,95 @@ fn test_control_character_message_names_the_file_with_the_character_spelled_out(
         "File name with a control character refused: 'a\\nb\\u{1b}c.txt'"
     );
 }
+
+const ENDING_IN_DOT_OR_SPACE: [&str; 8] = [
+    "report.",
+    "report ",
+    "report...",
+    "report   ",
+    "report. ",
+    "report .",
+    "report . . ",
+    ".env.",
+];
+
+/// Every device name, lower and upper case, bare, with one and two
+/// extensions, with spaces before the extension, and the superscript digits.
+fn device_names() -> Vec<String> {
+    let mut devices: Vec<String> = ["CON", "PRN", "AUX", "NUL"].map(String::from).into();
+    for port in ["COM", "LPT"] {
+        for number in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"] {
+            devices.push(format!("{port}{number}"));
+        }
+    }
+    let mut names = Vec::new();
+    for device in devices {
+        let mixed = format!("{}{}", &device[..1], device[1..].to_lowercase());
+        for spelled in [device.clone(), device.to_lowercase(), mixed] {
+            for suffix in ["", ".txt", ".tar.gz", " .txt", "   .txt"] {
+                names.push(format!("{spelled}{suffix}"));
+            }
+        }
+    }
+    names
+}
+
+#[test]
+fn test_windows_refuses_names_ending_in_a_dot_or_space() {
+    for name in ENDING_IN_DOT_OR_SPACE {
+        assert!(!is_safe_local_segment(name, true), "{name:?}");
+    }
+    // A trailing separator does not hide the end of the segment.
+    for name in ["report./", "NUL/"] {
+        assert!(!is_safe_local_segment(name, true), "{name:?}");
+    }
+}
+
+#[test]
+fn test_windows_refuses_every_device_name() {
+    for name in device_names() {
+        assert!(!is_safe_local_segment(&name, true), "{name:?}");
+    }
+}
+
+#[test]
+fn test_windows_accepts_names_that_only_resemble_a_device() {
+    for name in [
+        "console.txt",
+        "com10.txt",
+        "null.txt",
+        "lpt.txt",
+        ".env",
+        "a.b.c",
+        "com",
+        "com0",
+        "xcon",
+        "a.con",
+        " con",
+        "日本語.txt",
+        "a日",
+    ] {
+        assert!(is_safe_local_segment(name, true), "{name:?}");
+    }
+}
+
+#[test]
+fn test_other_systems_accept_the_names_windows_refuses() {
+    for name in ENDING_IN_DOT_OR_SPACE {
+        assert!(is_safe_local_segment(name, false), "{name:?}");
+    }
+    for name in device_names() {
+        assert!(is_safe_local_segment(&name, false), "{name:?}");
+    }
+}
+
+#[test]
+fn test_the_refusal_names_the_reason_on_windows() {
+    let _windows = ForceWindowsNameRules::new();
+    let err = safe_local_segment("nul.txt").unwrap_err();
+    assert_eq!(err.code, Some("SFTP_UNSAFE_FILE_NAME"));
+    assert_eq!(
+        err.message,
+        "Windows cannot store a file under this name: 'nul.txt'"
+    );
+}
