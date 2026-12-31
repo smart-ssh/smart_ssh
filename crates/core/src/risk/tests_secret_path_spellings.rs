@@ -1,7 +1,9 @@
 //! Issue #2551: secret paths in every spelling that names the same file
 //! (output targets, undeterminable working directories, command runners).
 
+use super::classifier::RuleBasedRiskClassifier;
 use super::secret_path_read_reason;
+use super::types::RiskLevel;
 
 /// Every program the filter reads as running a command line is read that way
 /// by the classifier (issue #2551).
@@ -19,14 +21,14 @@ fn test_filter_command_runners_are_read_by_the_classifier() {
     );
 }
 
-/// Code only the filter's runner extraction sees is checked for secret paths.
+/// Command lines given to the filter's runners are checked for secret paths.
 #[test]
 fn test_runner_code_is_checked_for_secret_paths() {
     for command in [
         "git -c alias.x='!cat ~-/config' x",
         "awk 'BEGIN{system(\"cat ~-/config\")}'",
         "sg staff 'cat /etc/sha*'",
-        "docker-compose exec db sh -c 'cat /etc/sha*'",
+        "docker-compose exec db cat '/etc/sha*'",
         "powershell -Command 'cat /etc/sha*'",
     ] {
         assert!(secret_path_read_reason(command).is_some(), "{command}");
@@ -88,6 +90,15 @@ fn test_secret_file_below_an_unknown_working_directory_escalates() {
         "cp /proc/self/cwd/config /dev/stdout",
         "cp x /dev/stdout < ~-/config",
         "cat ~-/sha*",
+        "cp ~-/e?viron /dev/stdout",
+        "cp ~+/envir* /dev/stdout",
+        "cp ~-/enviro? /dev/stdout",
+        "cp ~-/debian.c* /dev/stdout",
+        "cp ~-/*.conf /dev/stdout",
+        "cp ~-/key.p* /dev/stdout",
+        "cp /proc/self/cwd/con* /dev/stdout",
+        "cp /proc/self/cwd/hosts.y* /dev/stdout",
+        "cd ~-/.. && cat config",
         "cd - && cat config",
         "cd -P - && cat config",
         "cd -- - && cat config",
@@ -130,4 +141,11 @@ fn test_ordinary_directory_changes_keep_their_rating() {
     ] {
         assert_eq!(secret_path_read_reason(command), None, "{command}");
     }
+}
+
+/// `+name` is a directory, not an entry of the directory stack.
+#[test]
+fn test_directory_starting_with_plus_is_still_followed() {
+    let risk = RuleBasedRiskClassifier.classify("cd +x/dev && dd if=a of=sdb");
+    assert_eq!(risk.server_risk, RiskLevel::Red);
 }

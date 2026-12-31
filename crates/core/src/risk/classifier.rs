@@ -1071,12 +1071,19 @@ fn is_bulk_read(words: &[ShellWord], reader: usize) -> bool {
 /// Platzhalter in einem Pfad: im Verzeichnisteil immer verdächtig; im
 /// letzten Teil, wenn er einen bekannten Secret-Dateinamen trifft.
 fn glob_may_hit_secret(arg: &str, cd_prefixes: &[String]) -> Option<&'static str> {
+    // Below an undeterminable directory, the rest is also checked like a
+    // relative path: in addition to the path as written, never instead of it.
+    glob_path_may_hit_secret(arg, cd_prefixes).or_else(|| {
+        below_unknown_directory(arg).and_then(|rest| glob_path_may_hit_secret(rest, cd_prefixes))
+    })
+}
+
+fn glob_path_may_hit_secret(arg: &str, cd_prefixes: &[String]) -> Option<&'static str> {
     const GLOB: [char; 4] = ['*', '?', '[', '{'];
     if !arg.contains(GLOB) {
         return None;
     }
-    // The rest below an undeterminable directory is checked like a relative path.
-    let arg_owned = normalize_path(below_unknown_directory(arg).unwrap_or(arg));
+    let arg_owned = normalize_path(arg);
     let arg = arg_owned.as_str();
     let (dir, last) = match arg.rsplit_once('/') {
         Some((dir, last)) => (Some(dir), last),

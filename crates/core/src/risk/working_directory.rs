@@ -114,6 +114,14 @@ pub(super) fn relative_secret_below_unknown(
         })
 }
 
+/// `-`, `-2` or `+1` as the argument of `cd`/`pushd`.
+fn is_stack_entry(word: &str) -> bool {
+    word == "-"
+        || word
+            .strip_prefix(['-', '+'])
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// The prefix for "the directory before" (`cd -`, `popd`, a `pushd` swap).
 const PREVIOUS_DIRECTORY: &str = "~-/";
 
@@ -134,9 +142,9 @@ pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
         if !matches!(first.text.as_str(), "cd" | "pushd") {
             continue;
         }
-        let target = words[1..].iter().find(|word| {
-            !word.text.starts_with('-') || word.text[1..].chars().all(|c| c.is_ascii_digit())
-        });
+        let target = words[1..]
+            .iter()
+            .find(|word| !word.text.starts_with('-') || is_stack_entry(&word.text));
         match target {
             None => {
                 prefixes.push("~/".to_string());
@@ -149,8 +157,9 @@ pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
                 return None;
             }
             Some(word) if word.text == "~" => prefixes.push("~/".to_string()),
-            // `-`, `-2`, `+1`: an entry of the directory stack.
-            Some(word) if word.text.starts_with(['-', '+']) => {
+            // `-`, `-2`, `+1`: an entry of the directory stack. `+name` is
+            // a directory like any other.
+            Some(word) if is_stack_entry(&word.text) => {
                 prefixes.push(PREVIOUS_DIRECTORY.to_string());
             }
             Some(word) => {
