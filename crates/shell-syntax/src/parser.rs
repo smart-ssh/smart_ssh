@@ -24,6 +24,7 @@
 //! that dialects read differently are kept unread as
 //! [`OpaqueReason::Ambiguous`] or refused by the tokenizer.
 
+mod bodies;
 mod command;
 mod compound;
 mod fork;
@@ -78,6 +79,13 @@ pub fn parse(input: &str, options: &ParseOptions) -> Program {
 /// [`parse`] and the number of bytes the tokenizer consumed (re-reads
 /// counted), to check that the work is linear.
 pub(crate) fn parse_with_work(input: &str, options: &ParseOptions) -> (Program, usize) {
+    let (mut program, work) = read_all(input, options);
+    fork::refuse_excess_readings(&mut program);
+    (program, work)
+}
+
+/// [`parse_with_work`] before the lists with too many readings are refused.
+fn read_all(input: &str, options: &ParseOptions) -> (Program, usize) {
     let mut lexer = Lexer::for_parser(input, options.dialects, options.max_depth, 0);
     let mut parser = Parser::new(&mut lexer);
     let lists = parser.top_level(&list::Stop::NONE);
@@ -85,6 +93,7 @@ pub(crate) fn parse_with_work(input: &str, options: &ParseOptions) -> (Program, 
         span: Span::new(0, input.len()),
         dialects: options.dialects,
         lists,
+        here_documents: false,
     };
     attach_here_documents(&mut program, &parser.bodies);
     (program, lexer.work())
@@ -95,6 +104,8 @@ pub(crate) fn parse_with_work(input: &str, options: &ParseOptions) -> (Program, 
 pub fn parse_counting(input: &str, options: &ParseOptions) -> (Program, usize) {
     parse_with_work(input, options)
 }
+
+pub(crate) use bodies::BodyMemo;
 
 /// What ends a nested list that a substitution holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +154,7 @@ fn finish_nested(
         span: Span::new(start, end.max(start)),
         dialects: parser.lex.dialects(),
         lists,
+        here_documents: false,
     };
     attach_here_documents(&mut program, &parser.bodies);
     Ok(program)
@@ -168,7 +180,7 @@ enum Class<'a> {
 }
 
 /// Why the parser cannot go on with the item it is reading.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Failure {
     opaque: Opaque,
     /// Nothing is read after this item (the input is used up): the tokenizer
@@ -226,6 +238,15 @@ impl<'l, 'a> Parser<'l, 'a> {
                 {
                     slot = self.declared;
                     self.declared += 1;
+                }
+                TokenKind::Error(LexError::DialectSyntax) => {
+                    if let Some(Token {
+                        kind: TokenKind::HereDocBody(body),
+                        span,
+                    }) = self.lex.take_refused_body()
+                    {
+                        self.bodies.push((body, span));
+                    }
                 }
                 _ => {}
             }

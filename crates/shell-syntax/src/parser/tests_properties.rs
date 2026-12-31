@@ -31,11 +31,14 @@ fn within(parent: Span, child: Span, what: &str, input: &str) {
 
 struct Check<'a> {
     input: &'a str,
+    /// The dialects of the program or branch being looked at.
+    scope: std::cell::Cell<DialectSet>,
 }
 
 impl Check<'_> {
     fn program(&self, parent: Span, program: &Program) {
         within(parent, program.span, "program", self.input);
+        assert_eq!(program.dialects, self.scope.get(), "{:?}", self.input);
         for list in &program.lists {
             within(program.span, list.span, "list", self.input);
             self.pipeline(list.span, &list.first);
@@ -97,11 +100,28 @@ impl Check<'_> {
             }
             Command::Opaque(_) => {}
             Command::Alt(alt) => {
-                for (_, branch) in &alt.branches {
-                    self.program(span, branch);
-                }
+                let sets = alt.branches.iter().map(|(set, _)| *set);
+                self.branches(sets, |this, index| {
+                    this.program(span, &alt.branches[index].1);
+                });
             }
         }
+    }
+
+    /// The sets of an alternative partition the set around it; each branch is
+    /// looked at within its own.
+    fn branches(&self, sets: impl Iterator<Item = DialectSet>, visit: impl Fn(&Self, usize)) {
+        let around = self.scope.get();
+        let mut seen = DialectSet::EMPTY;
+        for (index, set) in sets.enumerate() {
+            assert!(!set.is_empty(), "{:?}", self.input);
+            assert!(seen.intersection(set).is_empty(), "{:?}", self.input);
+            seen = seen.union(set);
+            self.scope.set(set);
+            visit(self, index);
+        }
+        self.scope.set(around);
+        assert_eq!(seen, around, "{:?}", self.input);
     }
 
     fn compound(&self, compound: &Compound) {
@@ -185,6 +205,12 @@ impl Check<'_> {
                 PartKind::DoubleQuoted(inner)
                 | PartKind::LocaleQuoted(inner)
                 | PartKind::Arithmetic(inner) => self.parts(part.span, inner),
+                PartKind::Alternative(readings) => {
+                    let sets = readings.iter().map(|(set, _)| *set);
+                    self.branches(sets, |this, index| {
+                        this.parts(part.span, &readings[index].1);
+                    });
+                }
                 PartKind::Parameter(parameter) => {
                     within(part.span, parameter.name, "parameter name", self.input);
                     if let Some(subscript) = &parameter.subscript {
@@ -194,7 +220,8 @@ impl Check<'_> {
                 }
                 PartKind::CommandSubstitutionTree(program)
                 | PartKind::BackticksTree(program)
-                | PartKind::ProcessSubstitutionTree { program, .. } => {
+                | PartKind::ProcessSubstitutionTree { program, .. }
+                | PartKind::FunctionSubstitutionTree { program, .. } => {
                     self.program(part.span, program);
                 }
                 _ => {}
@@ -203,9 +230,15 @@ impl Check<'_> {
     }
 }
 
+/// Spans nest and every alternative partitions the dialects around it.
+pub(super) fn check_tree(input: &str, program: &Program) {
+    let scope = std::cell::Cell::new(program.dialects);
+    Check { input, scope }.program(Span::new(0, input.len()), program);
+}
+
 fn check(input: &str) {
     let (program, work) = parse_counting(input, &ParseOptions::default());
-    Check { input }.program(Span::new(0, input.len()), &program);
+    check_tree(input, &program);
     assert!(
         work <= C * input.len() + 16,
         "{input:?}: work {work} for {} bytes",
@@ -342,7 +375,10 @@ fn has_opaque(program: &Program) -> bool {
 /// The default tree lists for each dialect what a parse with that dialect
 /// alone lists.
 fn check_restriction(input: &str) {
-    let (program, _) = parse_counting(input, &ParseOptions::default());
+    // Without the refusal of lists with too many readings, which a single
+    // dialect never meets.
+    let (program, _) = read_all(input, &ParseOptions::default());
+    check_tree(input, &program);
     for dialect in crate::Dialect::ALL {
         let set = DialectSet::only(dialect);
         let options = ParseOptions {

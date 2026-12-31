@@ -14,6 +14,8 @@ pub(crate) mod walk;
 
 pub use simple::{NodeKind, SimpleCommandRef, SimpleCommands};
 
+use std::sync::Arc;
+
 use crate::dialect::DialectSet;
 use crate::span::Span;
 use crate::token::{LexError, RedirectFd, RedirectOp, Word, WordPart};
@@ -26,6 +28,9 @@ pub struct Program {
     /// The dialects this list was read as.
     pub dialects: DialectSet,
     pub lists: Vec<List>,
+    /// A compound body that declares here-documents, whose bodies may still
+    /// have to be attached to it.
+    pub(crate) here_documents: bool,
 }
 
 impl Program {
@@ -263,38 +268,35 @@ pub struct Compound {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompoundKind {
     /// `{ …; }`
-    BraceGroup(Program),
+    BraceGroup(Arc<Program>),
     /// `( … )`
-    Subshell(Program),
+    Subshell(Arc<Program>),
     /// `if` / `elif` branches and the optional `else`.
     If {
         branches: Vec<IfBranch>,
-        else_body: Option<Program>,
+        else_body: Option<Arc<Program>>,
     },
     While {
-        condition: Program,
-        body: Program,
+        condition: Arc<Program>,
+        body: Arc<Program>,
     },
     Until {
-        condition: Program,
-        body: Program,
+        condition: Arc<Program>,
+        body: Arc<Program>,
     },
     /// `for name [in words]; do …; done`; `items` is `None` without `in`.
     For {
         name: Span,
         items: Option<Vec<Word>>,
-        body: Program,
+        body: Arc<Program>,
     },
     /// `for ((init; cond; step)); do …; done`; `header` is the text between
     /// the parentheses with its nested substitutions.
-    ArithFor {
-        header: Word,
-        body: Program,
-    },
+    ArithFor { header: Word, body: Arc<Program> },
     Select {
         name: Span,
         items: Option<Vec<Word>>,
-        body: Program,
+        body: Arc<Program>,
     },
     Case {
         subject: Word,
@@ -319,8 +321,8 @@ pub enum CompoundKind {
 pub struct IfBranch {
     /// From `if` or `elif` to the end of the body.
     pub span: Span,
-    pub condition: Program,
-    pub body: Program,
+    pub condition: Arc<Program>,
+    pub body: Arc<Program>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -328,7 +330,7 @@ pub struct CaseClause {
     /// From the first pattern to the end of the terminator.
     pub span: Span,
     pub patterns: Vec<Word>,
-    pub body: Program,
+    pub body: Arc<Program>,
     /// `None` for the last clause without one.
     pub terminator: Option<CaseTerminator>,
 }

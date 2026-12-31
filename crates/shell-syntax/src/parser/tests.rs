@@ -79,8 +79,8 @@ fn compound_nodes(input: &str, compound: &Compound, out: &mut Vec<String>) {
             "if",
             branches
                 .iter()
-                .flat_map(|b| [&b.condition, &b.body])
-                .chain(else_body.iter())
+                .flat_map(|b| [&*b.condition, &*b.body])
+                .chain(else_body.as_deref())
                 .collect(),
         ),
         CompoundKind::While { condition, body } => ("while", vec![condition, body]),
@@ -88,7 +88,7 @@ fn compound_nodes(input: &str, compound: &Compound, out: &mut Vec<String>) {
         CompoundKind::For { body, .. } => ("for", vec![body]),
         CompoundKind::ArithFor { body, .. } => ("arith-for", vec![body]),
         CompoundKind::Select { body, .. } => ("select", vec![body]),
-        CompoundKind::Case { clauses, .. } => ("case", clauses.iter().map(|c| &c.body).collect()),
+        CompoundKind::Case { clauses, .. } => ("case", clauses.iter().map(|c| &*c.body).collect()),
         CompoundKind::Test(_) => ("test", vec![]),
         CompoundKind::Arithmetic(_) => ("arith", vec![]),
     };

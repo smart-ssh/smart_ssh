@@ -35,6 +35,19 @@ pub enum NodeKind {
     HereDocBody,
 }
 
+impl NodeKind {
+    /// Whether the node runs its commands to make part of a word.
+    pub(crate) fn is_substitution(self) -> bool {
+        matches!(
+            self,
+            NodeKind::CommandSubstitution
+                | NodeKind::Backticks
+                | NodeKind::ProcessSubstitution
+                | NodeKind::FunctionSubstitution
+        )
+    }
+}
+
 /// A simple command with the kinds of the nodes around it, outermost first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimpleCommandRef<'a> {

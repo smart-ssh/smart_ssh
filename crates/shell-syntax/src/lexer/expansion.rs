@@ -64,7 +64,9 @@ impl Lexer<'_> {
             return Err(LexError::LineContinuation);
         }
         if let Some(point) = dollar_extension(next, ctx) {
-            if self.alternative_quote(point, parts)? {
+            if self.alternative_quote(point, parts)?
+                || self.alternative_bracket(point, ctx, parts)?
+            {
                 return Ok(());
             }
             if self.variant(point)? == Reading::Plain {
@@ -132,14 +134,62 @@ impl Lexer<'_> {
         Ok(())
     }
 
+    /// `$[…]` ends at the same place for bash and for the shells that read it
+    /// as ordinary text when that text is one piece: inside double quotes, or
+    /// without blanks and pattern characters. The word then holds both
+    /// readings. `false` when there is nothing to do here, or the text holds
+    /// anything else (an expansion, a blank that splits the word): the element
+    /// is then read per group.
+    fn alternative_bracket(
+        &mut self,
+        point: Divergence,
+        ctx: Ctx,
+        parts: &mut Vec<WordPart>,
+    ) -> Res<bool> {
+        if point != Divergence::BracketArithmetic || self.parse.is_none() {
+            return Ok(false);
+        }
+        let groups: Vec<_> = readings(point, self.dialects).collect();
+        let quoted = ctx.quoted();
+        let text = self.text_from(self.pos + 2);
+        let one_piece = text.find(']').is_some_and(|end| {
+            text[..end].bytes().all(|b| {
+                b.is_ascii_alphanumeric() || b"_+-/%=.".contains(&b) || (quoted && b == b' ')
+            })
+        });
+        if groups.len() < 2 || !one_piece {
+            return Ok(false);
+        }
+        let start = self.pos;
+        let extended = self.nested(|lexer| lexer.outside_quotes(Lexer::bracket_arithmetic))?;
+        let plain = if quoted {
+            vec![part(PartKind::Literal, start, self.pos)]
+        } else {
+            vec![
+                part(PartKind::Literal, start, start + 1),
+                part(PartKind::Glob, start + 1, start + 2),
+                part(PartKind::Literal, start + 2, self.pos),
+            ]
+        };
+        let branches = groups
+            .into_iter()
+            .map(|(set, reading)| match reading {
+                Reading::Extension => (set, vec![extended.clone()]),
+                _ => (set, plain.clone()),
+            })
+            .collect();
+        parts.push(part(PartKind::Alternative(branches), start, self.pos));
+        Ok(true)
+    }
+
     /// `$'…'` and `$"…"` end at the same place for the shells with and
     /// without them (unless `$'…'` holds an escaped quote), so where the
     /// dialects disagree the word holds both readings and nothing around it is
     /// read again. `false` when there is nothing to do here: the dialects
-    /// agree, the point is another one, the quote is escaped, or a `$"…"` holds
-    /// an expansion whose
-    /// tree the two readings would each have to copy, which doubles with every
-    /// level of nesting; the element is then read per group.
+    /// agree, the point is another one, the tokenizer runs alone, the quote is
+    /// escaped, or a `$"…"` holds an expansion whose tree the two readings would
+    /// each have to copy, which doubles with every level of nesting; the element
+    /// is then read per group.
     fn alternative_quote(&mut self, point: Divergence, parts: &mut Vec<WordPart>) -> Res<bool> {
         let locale = point == Divergence::LocaleQuote;
         if !(locale || point == Divergence::AnsiCQuote) || self.parse.is_none() {
@@ -482,17 +532,23 @@ impl Lexer<'_> {
     /// the `|` after the brace. The body is a command list that a `}` at the
     /// start of a command ends. A shell that does not know the form reads a
     /// bad substitution, an opaque node in its branch.
-    fn function_substitution(&mut self, start: usize) -> Res<WordPart> {
+    ///
+    /// Not every shell ends it there: ksh93 and mksh can take a `}` that is an
+    /// argument or stands at the end of a word, and the shells without the form
+    /// look for one without reading the commands. Where another end is
+    /// possible, what a shell runs after it is unknown: the reading refuses the
+    /// rest.
+    fn function_substitution(&mut self, start: usize, quoted: bool) -> Res<WordPart> {
         let refused = self.refused_part(Divergence::FunctionSubstitution)?;
         let reply = self.bump_if(b'|');
         // Scanned before the body is read, so that the scan of the outermost
         // one serves those inside.
-        let other_end = refused.then(|| self.unread_end(start + 1));
+        let found = self.unread_end(start + 1);
         let program = self.memoized(|l| l.list_tree(Closer::Brace))?;
-        // The shells without the form look for its `}` without reading the
-        // commands. Where they would find another one, what they run after it
-        // is unknown: their reading refuses the rest.
-        if other_end.is_some_and(|end| end != Some(self.pos)) {
+        let body = self.input.get(start + 2..self.pos.saturating_sub(1));
+        if found != Some(self.pos)
+            || body.is_none_or(|body| end_is_uncertain(body, refused && quoted))
+        {
             return Err(LexError::AmbiguousConstruct);
         }
         let kind = PartKind::FunctionSubstitutionTree { reply, program };
@@ -515,7 +571,7 @@ impl Lexer<'_> {
         self.refuse_continuation_before(|b| matches!(b, b' ' | b'\t' | b'\n' | b'|'))?;
         if matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'|')) {
             if self.parse.is_some() {
-                return self.function_substitution(start);
+                return self.function_substitution(start, ctx.quoted());
             }
             return Err(LexError::AmbiguousConstruct);
         }
@@ -552,8 +608,10 @@ impl Lexer<'_> {
         };
         let subscript = if self.bump_if(b'[') {
             let parts = self.parameter_argument(b']', arg_ctx)?;
-            // An indexed array evaluates the subscript as arithmetic.
-            if self.hides_code_here(&parts)? {
+            // An indexed array evaluates the subscript as arithmetic. A shell
+            // without arrays, or one that looks for the `}` first, can end the
+            // expansion at a `}` in it and run what follows.
+            if holds_closing_brace(&parts, self.input) || self.hides_code_here(&parts)? {
                 return Err(LexError::AmbiguousConstruct);
             }
             self.bump();
@@ -769,4 +827,39 @@ fn unescape_backticks(content: &str, base: usize, in_quotes: bool) -> Res<(Strin
     // text is valid UTF-8; if it is not, the text is not read.
     let text = String::from_utf8(text).map_err(|_| LexError::AmbiguousConstruct)?;
     Ok((text, BacktickMap { starts, ends }))
+}
+
+/// Whether a `}` of a `${ …}` body may be taken for its end, or missed, by a
+/// shell, where [`Lexer::unread_end`] cannot tell: the scan knows no comments
+/// and no here-documents, and inside double quotes the shells without the form
+/// do not pair quotes the way it does.
+fn end_is_uncertain(body: &str, quoted_and_refused: bool) -> bool {
+    if quoted_and_refused && body.contains(['\'', '"', '\\', '`', '}', '#']) {
+        return true;
+    }
+    let comment = body.char_indices().any(|(at, c)| {
+        c == '#' && body[..at].ends_with([' ', '\t', '\n', ';', '&', '|', '(', ')'])
+    });
+    body.contains('}') && (comment || body.contains("<<"))
+}
+
+/// Whether the text of `parts` outside their expansions holds a `}`.
+fn holds_closing_brace(parts: &[WordPart], input: &str) -> bool {
+    parts.iter().any(|part| match &part.kind {
+        PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
+            holds_closing_brace(inner, input)
+        }
+        PartKind::Alternative(readings) => readings
+            .iter()
+            .any(|(_, read)| holds_closing_brace(read, input)),
+        PartKind::Literal
+        | PartKind::SingleQuoted
+        | PartKind::AnsiCQuoted
+        | PartKind::Escape
+        | PartKind::BraceExpansion => part
+            .span
+            .slice(input)
+            .is_some_and(|text| text.contains('}')),
+        _ => false,
+    })
 }

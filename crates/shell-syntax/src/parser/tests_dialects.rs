@@ -7,7 +7,7 @@
 
 use super::tests::at;
 use super::*;
-use crate::ast::{Command, Program};
+use crate::ast::{Command, Program, RedirectTarget};
 use crate::token::PartKind;
 use crate::DialectSet;
 
@@ -212,10 +212,10 @@ fn rows() -> Vec<Row> {
         ),
         // A group behind a negation, a file name pattern in the Korn shells.
         (
-            "!(a); c",
+            "c; !(a)",
             vec![
                 (ksh, vec!["c"]),
-                (set(&[bash, D::POSIX, D::ASH]), vec!["a", "c"]),
+                (set(&[bash, D::POSIX, D::ASH]), vec!["c", "a"]),
             ],
         ),
         // Pipe of both outputs, coprocess in the Korn shells.
@@ -555,6 +555,7 @@ fn nested_divergences_hold_on_a_small_stack() {
 /// What `dialect` runs is the same whether it is parsed alone or among all.
 fn assert_read_alike(input: &str) {
     let program = parse_in(input, ALL);
+    super::tests_properties::check_tree(input, &program);
     for dialect in crate::Dialect::ALL {
         let only = DialectSet::only(dialect);
         let single = parse_in(input, only);
@@ -576,7 +577,7 @@ fn a_split_inside_one_group_of_a_nested_list_keeps_the_other_groups() {
 /// join there.
 #[test]
 fn groups_join_only_where_the_token_read_ahead_agrees() {
-    assert_read_alike("$\"$($\"\"$[))\"");
+    assert_read_alike(")$\"$()$\"a");
 }
 
 /// A group that cannot read a substitution fails alone: the others read it.
@@ -913,5 +914,187 @@ fn a_check_one_reading_fails_stays_in_that_branch() {
         let program = parse_in(input, ALL);
         let listed = run_by(input, &program, DialectSet::POSIX);
         assert_eq!(listed.last(), Some(&"b"), "{input:?}");
+    }
+}
+
+/// Text behind a closing word that the dialects read differently has the whole
+/// element read again, at every level of nesting. A body is read once per set
+/// of dialects all the same.
+#[test]
+fn divergences_after_closing_words_stay_linear() {
+    let tails = [" |& x &>f y", " &>>f <<<d", " |& [[ b ]] &>f y"];
+    for (open, close) in [
+        ("{ ", "; }"),
+        ("( ", " )"),
+        ("if a; then ", "; fi"),
+        ("while ", "; do a; done"),
+        ("for i in a; do ", "; done"),
+        ("case x in x) ", ";; esac"),
+    ] {
+        for tail in tails {
+            let mut input = "a &>f b; ".repeat(100);
+            for _ in 0..31 {
+                input = format!("{open}{input}{close}{tail}");
+            }
+            let (_, work) = parse_with_work(&input, &ParseOptions::default());
+            let bound = 4 * crate::Dialect::ALL.len() * input.len();
+            assert!(work <= bound, "{open:?} {tail:?}: work {work}");
+        }
+    }
+}
+
+/// A here-document body that a dialect refuses keeps its place: the bodies
+/// after it still belong to their own `<<`.
+#[test]
+fn a_refused_here_document_body_does_not_move_the_later_bodies() {
+    let input = "a <<E\n${ x; }\nE\nb <<F\n$(c)\nF\n";
+    let program = parse_in(input, ALL);
+    let run = run_by(input, &program, DialectSet::POSIX);
+    assert!(run.contains(&"c"), "{run:?}");
+    let narrowed = crate::ast::walk::restrict(&program, DialectSet::POSIX);
+    let bodies: Vec<_> = narrowed
+        .simple_commands()
+        .flat_map(|found| &found.command.redirects)
+        .filter_map(|redirect| match &redirect.target {
+            RedirectTarget::HereDoc(doc) => Some((doc.delimiter.clone(), doc.body_span)),
+            RedirectTarget::Word(_) => None,
+        })
+        .collect();
+    let second = input.find("$(c)").map(|at| Span::new(at, at + 5));
+    assert!(
+        bodies
+            .iter()
+            .any(|(delimiter, span)| delimiter == "F" && Some(*span) == second),
+        "{bodies:?}"
+    );
+}
+
+/// Inside double quotes the shells without function substitution pair quotes
+/// and braces by other rules than the scan for the `}`: their reading refuses
+/// the rest.
+#[test]
+fn quotes_in_a_quoted_function_substitution_refuse_the_rest() {
+    let input = "\"${ x '}'; }\"; c";
+    let program = parse_in(input, ALL);
+    assert!(run_by(input, &program, DialectSet::POSIX).is_empty());
+    // Unquoted, the scan and the shells agree.
+    let input = "x ${ a '}'; }; c";
+    let program = parse_in(input, ALL);
+    assert_eq!(
+        run_by(input, &program, DialectSet::POSIX).last(),
+        Some(&"c")
+    );
+}
+
+/// ksh93 and mksh can end `${ …;}` at a `}` that is no command of its own, and
+/// a `}` in a comment or here-document misleads the scan.
+#[test]
+fn a_function_substitution_with_an_uncertain_end_is_opaque() {
+    for input in [
+        "x ${ a }; }; c",
+        "x ${ a \"b\"}; }; c",
+        "x ${ a $y}; }; c",
+        "x ${ a # ${\nb }\n}; c",
+        "x ${ a <<E\n${\nE\nb }\n}; c",
+    ] {
+        let program = parse_in(input, ALL);
+        let run = run_by(input, &program, DialectSet::MKSH);
+        assert!(!run.contains(&"c"), "{input:?} {run:?}");
+        assert!(format!("{program:?}").contains("Opaque("), "{input:?}");
+    }
+    let input = "x ${ a ${b}; }; c";
+    let program = parse_in(input, ALL);
+    assert_eq!(run_by(input, &program, DialectSet::MKSH).last(), Some(&"c"));
+}
+
+#[test]
+fn a_closing_brace_in_a_subscript_is_refused() {
+    for input in ["a ${x[}; b; ]}", "a \"${x['}; b; ']}\"", "a ${x[\"}\"]}; b"] {
+        let program = parse_in(input, ALL);
+        assert!(
+            run_by(input, &program, DialectSet::BASH5).is_empty(),
+            "{input:?}"
+        );
+        assert!(format!("{program:?}").contains("Opaque("), "{input:?}");
+    }
+    let input = "a ${x[${i}]} \"${y[${z}]}\"; b";
+    let program = parse_in(input, ALL);
+    assert_eq!(
+        run_by(input, &program, DialectSet::BASH5).last(),
+        Some(&"b")
+    );
+}
+
+/// Where the Korn shells end a `!(…)` and what follows it is not known.
+#[test]
+fn the_korn_shells_read_nothing_after_a_negated_pattern() {
+    let input = "!(a) >f; c";
+    let program = parse_in(input, ALL);
+    assert!(run_by(input, &program, DialectSet::KSH93).is_empty());
+    assert_eq!(run_by(input, &program, DialectSet::POSIX), ["a", "c"]);
+}
+
+/// `time` moves where a command starts, the operators where it ends: together
+/// they would give more readings than there are families of shells.
+#[test]
+fn more_readings_than_families_leave_the_list_unread() {
+    for input in ["time a &>f b", "c && time a &>f b"] {
+        let program = parse_in(input, ALL);
+        assert_eq!(program.simple_commands().count(), 0, "{input:?}");
+        assert!(format!("{program:?}").contains("Opaque("), "{input:?}");
+    }
+    // The lists around it are read.
+    let program = parse_in("c; time a &>f b; d", ALL);
+    assert_eq!(
+        run_by("c; time a &>f b; d", &program, DialectSet::POSIX),
+        ["c", "d"]
+    );
+    // A here-document body it declares is part of the unread text.
+    let input = "time a &>f <<E b\n$(e)\nE\n";
+    let program = parse_in(input, ALL);
+    let unread = program.lists.first().map(|list| list.span);
+    assert_eq!(unread, Some(Span::new(0, input.len())));
+    // Inside substitutions the commands around them are not counted.
+    for input in ["a $(b $(c &>f d))", "time a $(b &>f c)", "time a; b &>f c"] {
+        let program = parse_in(input, ALL);
+        assert!(!format!("{program:?}").contains("Opaque("), "{input:?}");
+        assert!(most_readings(input, &program, &["$("]) <= 3, "{input:?}");
+    }
+}
+
+#[test]
+fn the_old_arithmetic_form_stays_inside_its_word() {
+    for input in ["a $[1] c; d", "a \"$[1 + 2]\"; d"] {
+        let program = parse_in(input, ALL);
+        let text = format!("{program:?}");
+        assert!(text.contains("Alternative("), "{input:?}");
+        assert!(!text.contains("Alt("), "{input:?}");
+        assert_eq!(program.simple_commands().count(), 2, "{input:?}");
+        for dialect in crate::Dialect::ALL {
+            let only = DialectSet::only(dialect);
+            let narrowed = crate::ast::walk::restrict(&program, only);
+            assert_eq!(narrowed.lists, parse_in(input, only).lists, "{input:?}");
+        }
+    }
+    // A blank splits the text into words for the other shells.
+    let program = parse_in("a $[1 + 2]; d", ALL);
+    assert!(format!("{program:?}").contains("Alt("));
+}
+
+/// An alternative that takes the place of another one when a tree is
+/// restricted is narrowed too.
+#[test]
+fn a_nested_alternative_is_narrowed_to_the_dialects_around_it() {
+    assert_read_alike(";<(coproc {f}>function \n)&>)");
+}
+
+/// A tree restricted to some dialects partitions those at every alternative.
+#[test]
+fn a_restricted_tree_partitions_the_dialects_kept() {
+    let keep = set(&[DialectSet::BASH5, DialectSet::POSIX]);
+    for (input, _) in rows() {
+        let program = parse_in(input, ALL);
+        let narrowed = crate::ast::walk::restrict(&program, keep);
+        super::tests_properties::check_tree(input, &narrowed);
     }
 }

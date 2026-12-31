@@ -61,14 +61,16 @@ pub(crate) use chars::{has_foreign_name_byte, is_name_byte};
 
 use std::collections::HashMap;
 
+use crate::ast::walk::Restricted;
 use crate::dialect::{DialectSet, Divergence, Reading};
+use crate::parser::BodyMemo;
 use crate::span::Span;
 use crate::token::{
     Flag, LexError, Operator, Redirect, RedirectFd, RedirectOp, Token, TokenKind, Word,
 };
 
 use dialects::Memo;
-pub(crate) use dialects::{Checkpoint, Resume};
+pub(crate) use dialects::{Checkpoint, Resume, Surroundings};
 
 type Res<T> = Result<T, LexError>;
 
@@ -250,15 +252,21 @@ pub struct Lexer<'a> {
     /// Set while a word is read that holds a part the dialects being
     /// followed refuse.
     refused: bool,
+    /// See [`Lexer::take_refused_body`].
+    refused_body: Option<Token>,
     /// Nested lists read so far, by the offset they start at.
     memo: HashMap<usize, Vec<Memo>>,
+    /// The parser's compound bodies read so far, by the offset they start at.
+    pub(crate) body_memo: HashMap<usize, Vec<BodyMemo>>,
+    /// Trees restricted to fewer dialects, each made once.
+    pub(crate) restricted: Restricted,
     /// Where a construct ends for the shells that do not read it (see
     /// `unread_end`), by the offset of its `(` or `{`.
     unread_ends: HashMap<usize, Option<usize>>,
 }
 
 /// The facts about the enclosing text that a nested list or expansion needs.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Nesting {
     /// A here-document of an enclosing line waits for its body (parser mode):
     /// a newline inside the nested list read now is refused, because the
@@ -307,7 +315,10 @@ impl<'a> Lexer<'a> {
             subshells: 0,
             split: None,
             refused: false,
+            refused_body: None,
             memo: HashMap::new(),
+            body_memo: HashMap::new(),
+            restricted: Restricted::default(),
             unread_ends: HashMap::new(),
         }
     }

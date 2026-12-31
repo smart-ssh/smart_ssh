@@ -265,9 +265,11 @@ impl Parser<'_, '_> {
             // keeps its own only, or the trees double with every level.
             for tok in &mut self.buf {
                 if let TokenKind::Word(word) = &mut tok.token.kind {
-                    restrict_word(word, dialects);
+                    restrict_word(word, dialects, &mut self.lex.restricted);
                 }
             }
+            let copied = self.lex.restricted.take_copied();
+            self.lex.add_work(copied);
             let mut branch = Branch {
                 dialects,
                 lexer: self.lex.save(&mark.lexer),
@@ -344,6 +346,75 @@ impl Parser<'_, '_> {
     }
 }
 
+/// The most distinct commands of the groups a byte may be part of: one per
+/// family of shells.
+const MAX_READINGS: usize = 3;
+
+/// Points that move where a command starts and points that move where it ends
+/// combine to more readings than there are families. A list of the input where
+/// that happens is kept unread as a whole, with what follows it up to the next
+/// list, so that the here-document bodies it declares are part of it.
+pub(super) fn refuse_excess_readings(program: &mut Program) {
+    let mut end = program.span.end;
+    for list in program.lists.iter_mut().rev() {
+        let start = list.span.start;
+        if holds_excess_readings(list) {
+            *list = unread_list(Span::new(start, end.max(list.span.end)));
+        }
+        end = start;
+    }
+}
+
+fn holds_excess_readings(list: &List) -> bool {
+    let program = Program {
+        span: list.span,
+        dialects: DialectSet::ALL_POSIX_LIKE,
+        lists: vec![list.clone()],
+        here_documents: false,
+    };
+    // Commands inside a substitution are counted apart from the command that
+    // holds them, which covers them.
+    let mut spans: Vec<(usize, usize, usize)> = program
+        .simple_commands()
+        .map(|found| {
+            let level = found.path.iter().filter(|k| k.is_substitution()).count();
+            (level, found.command.span.start, found.command.span.end)
+        })
+        .collect();
+    spans.sort_unstable();
+    spans.dedup();
+    // Sorted by level and start: the ends still open at a start cover it.
+    let mut open: Vec<usize> = Vec::with_capacity(MAX_READINGS + 1);
+    let mut level = 0;
+    spans.into_iter().any(|(at, start, end)| {
+        if at != level {
+            open.clear();
+            level = at;
+        }
+        open.retain(|open_end| *open_end > start);
+        open.push(end);
+        open.len() > MAX_READINGS
+    })
+}
+
+fn unread_list(span: Span) -> List {
+    let opaque = Opaque {
+        reason: OpaqueReason::Ambiguous,
+        span,
+    };
+    List {
+        span,
+        first: Pipeline {
+            span,
+            prefixes: Vec::new(),
+            commands: vec![Command::Opaque(opaque)],
+            pipes: Vec::new(),
+        },
+        rest: Vec::new(),
+        terminator: None,
+    }
+}
+
 /// The here-document bodies the groups read, for the `<<` before the
 /// alternative: where the groups read one differently, it holds every reading.
 fn merged_bodies(branches: &[Branch]) -> Vec<(HereDocBody, Span)> {
@@ -391,8 +462,9 @@ fn partitions(parts: &[DialectSet], whole: DialectSet) -> bool {
 
 /// The one list all groups read, when they differ in a single command of it:
 /// that command becomes an [`Alt`] and the rest of the list stands once. A
-/// list that holds more trees than that is compared with their dialect sets,
-/// which differ, so it stays an [`Alt`] as a whole.
+/// command that holds a tree (a substitution) differs between groups by that
+/// tree's dialect set; with more than one differing command the list stays an
+/// [`Alt`] as a whole.
 fn single_command_alternative(programs: &[(DialectSet, Program)]) -> Option<List> {
     let lists: Vec<&List> = programs
         .iter()
@@ -464,6 +536,7 @@ fn single_command_alternative(programs: &[(DialectSet, Program)]) -> Option<List
             span,
             dialects: *dialects,
             lists: vec![list],
+            here_documents: false,
         };
         branches.push((*dialects, branch));
     }

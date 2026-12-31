@@ -4,7 +4,7 @@
 //! the shells without function substitutions a `${ …;}`.
 
 use super::{Lexer, Res};
-use crate::dialect::{Dialect, Divergence, Reading};
+use crate::dialect::{ends_substitutions_unread, Divergence, Reading};
 use crate::token::LexError;
 
 impl Lexer<'_> {
@@ -12,7 +12,7 @@ impl Lexer<'_> {
     /// followed (parser mode). Asked before the substitution is read, so that
     /// the scan of the outermost one serves those inside.
     pub(super) fn bash32_substitution_end(&mut self, open: usize) -> Option<Option<usize>> {
-        (self.parse.is_some() && self.dialects.contains(Dialect::Bash32))
+        (self.parse.is_some() && ends_substitutions_unread(self.dialects))
             .then(|| self.unread_end(open))
     }
 

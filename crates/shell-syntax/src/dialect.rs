@@ -241,15 +241,14 @@ const AMP_GREAT: DialectSet = DialectSet::BASH
     .union(DialectSet::ASH)
     .union(DialectSet::only(Dialect::Ksh93))
     .union(DialectSet::only(Dialect::Mksh));
-const NEW_BASH_MKSH: DialectSet = NEW_BASH.union(DialectSet::only(Dialect::Mksh));
-/// `;;&` is read by these.
-const NEXT_PATTERN: DialectSet = NEW_BASH.union(DialectSet::MKSH);
-const FALL: DialectSet = NEW_BASH.union(KSH);
+const NEW_BASH_PLAIN_MKSH: DialectSet = NEW_BASH.union(DialectSet::only(Dialect::Mksh));
+const NEW_BASH_MKSH: DialectSet = NEW_BASH.union(DialectSet::MKSH);
+const NEW_BASH_KSH: DialectSet = NEW_BASH.union(KSH);
 const NOT_AMP_GREAT: DialectSet = rest(AMP_GREAT);
-const NOT_NEXT_PATTERN: DialectSet = rest(NEXT_PATTERN);
-const NOT_FALL: DialectSet = rest(FALL);
+const NOT_NEW_BASH_MKSH: DialectSet = rest(NEW_BASH_MKSH);
+const NOT_NEW_BASH_KSH: DialectSet = rest(NEW_BASH_KSH);
 const BACKGROUND: DialectSet = DialectSet::POSIX.union(KSH_POSIX);
-const APPEND_REFUSED: DialectSet = rest(NEW_BASH_MKSH.union(BACKGROUND));
+const APPEND_REFUSED: DialectSet = rest(NEW_BASH_PLAIN_MKSH.union(BACKGROUND));
 const PIPE_REFUSED: DialectSet = rest(NEW_BASH.union(KSH));
 
 const BASH_KSH: DialectSet = DialectSet::BASH.union(KSH);
@@ -308,7 +307,7 @@ impl Divergence {
         match self {
             Divergence::AmpGreat => &[(AMP_GREAT, Extension), (NOT_AMP_GREAT, Background)],
             Divergence::AmpDoubleGreat => &[
-                (NEW_BASH_MKSH, Extension),
+                (NEW_BASH_PLAIN_MKSH, Extension),
                 (BACKGROUND, Background),
                 (APPEND_REFUSED, SyntaxError),
             ],
@@ -317,9 +316,9 @@ impl Divergence {
                 (KSH, Coprocess),
                 (PIPE_REFUSED, SyntaxError),
             ],
-            Divergence::SemiAmp => &[(FALL, Extension), (NOT_FALL, SyntaxError)],
+            Divergence::SemiAmp => &[(NEW_BASH_KSH, Extension), (NOT_NEW_BASH_KSH, SyntaxError)],
             Divergence::DoubleSemiAmp => {
-                &[(NEXT_PATTERN, Extension), (NOT_NEXT_PATTERN, SyntaxError)]
+                &[(NEW_BASH_MKSH, Extension), (NOT_NEW_BASH_MKSH, SyntaxError)]
             }
             Divergence::DoubleBracket
             | Divergence::DoubleParen
@@ -356,6 +355,13 @@ pub fn readings(
         let set = set.intersection(dialects);
         (!set.is_empty()).then_some((set, *reading))
     })
+}
+
+/// Whether one of `dialects` looks for the end of a `$(…)` without reading
+/// the commands in it (bash 3.2).
+pub(crate) fn ends_substitutions_unread(dialects: DialectSet) -> bool {
+    readings(Divergence::SubstitutionEnd, dialects)
+        .any(|(_, reading)| reading == Reading::SyntaxError)
 }
 
 #[cfg(test)]

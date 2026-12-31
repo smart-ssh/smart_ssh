@@ -1,6 +1,8 @@
 //! Compound commands: groups, subshells, `if`, loops, `case`, `[[ … ]]` and
 //! arithmetic.
 
+use std::sync::Arc;
+
 use super::command::is_name;
 use super::list::Stop;
 use super::{Class, Parse, Parser};
@@ -280,7 +282,7 @@ impl Parser<'_, '_> {
     }
 
     /// `do …; done`.
-    fn loop_body(&mut self) -> Parse<Program> {
+    fn loop_body(&mut self) -> Parse<Arc<Program>> {
         self.expect_word("do")?;
         let body = self.body(&Stop::words(&["done"]))?;
         self.expect_word("done")?;
@@ -339,8 +341,7 @@ impl Parser<'_, '_> {
                     _ => return Err(self.fail()),
                 }
             }
-            let lists = self.lists(&Stop::CASE_BODY)?;
-            let body = self.program_of(lists);
+            let body = self.shared_body(&Stop::CASE_BODY)?;
             let kind = match self.look(true) {
                 Class::Op(Operator::DoubleSemi) => Some(CaseTerminatorKind::Break),
                 Class::Op(Operator::SemiAmp) => {

@@ -4,16 +4,16 @@
 
 use std::sync::Arc;
 
-use super::{Lexer, PendingHereDoc, Res};
+use super::{list, Lexer, Nesting, PendingHereDoc, Res};
 use crate::ast::Program;
 use crate::dialect::{readings, DialectSet, Divergence, Reading};
-use crate::token::{hides_arithmetic_code, LexError, PartKind, Token, Word, WordPart};
+use crate::token::{hides_arithmetic_code, LexError, PartKind, Token, TokenKind, Word, WordPart};
 
 /// What reading a nested list at one offset gave, so that reading the text
 /// around it again does not read it again. Entries are per set of dialects:
 /// without that, every level of nesting reads the levels inside it once per
 /// group again. Failures and splits are kept as well. The tree is shared, so
-/// keeping and reusing it for the same set copies nothing.
+/// keeping and reusing it copies nothing.
 #[derive(Debug)]
 pub(super) struct Memo {
     dialects: DialectSet,
@@ -23,7 +23,7 @@ pub(super) struct Memo {
 
 /// The cursor state a list element can be read again from. The here-documents
 /// declared before it stay in the queue.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Checkpoint {
     pos: usize,
     pending: (usize, usize),
@@ -36,10 +36,19 @@ pub(crate) struct Checkpoint {
 }
 
 /// The cursor state after a branch read some elements from a [`Checkpoint`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Resume {
     state: Checkpoint,
     declared: Vec<PendingHereDoc>,
+}
+
+/// See [`Lexer::surroundings`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Surroundings {
+    depth: usize,
+    heredoc_depth: u32,
+    closer: Option<list::Closer>,
+    nest: Nesting,
 }
 
 impl Lexer<'_> {
@@ -118,14 +127,34 @@ impl Lexer<'_> {
     }
 
     /// [`Lexer::heredoc_body`], failing like [`Lexer::dialect_word`] when the
-    /// body holds a part the dialects being followed refuse.
+    /// body holds a part the dialects being followed refuse. The body was read
+    /// all the same: an empty one is kept for [`Lexer::take_refused_body`], so
+    /// that the bodies after it still belong to their own `<<`.
     pub(super) fn dialect_body(
         &mut self,
         delimiter: &str,
         strip_tabs: bool,
         quoted: bool,
     ) -> Res<Token> {
-        self.unless_refused(|lexer| lexer.heredoc_body(delimiter, strip_tabs, quoted))
+        let mut read = None;
+        let result = self.unless_refused(|lexer| {
+            let token = lexer.heredoc_body(delimiter, strip_tabs, quoted)?;
+            read = Some(token.clone());
+            Ok(token)
+        });
+        if let (Err(LexError::DialectSyntax), Some(mut token)) = (&result, read) {
+            if let TokenKind::HereDocBody(body) = &mut token.kind {
+                body.parts.clear();
+            }
+            self.refused_body = Some(token);
+        }
+        result
+    }
+
+    /// The body of the here-document that was just refused, without its
+    /// parts.
+    pub(crate) fn take_refused_body(&mut self) -> Option<Token> {
+        self.refused_body.take()
     }
 
     /// Runs `read` and fails with [`LexError::DialectSyntax`] after it when it
@@ -142,6 +171,15 @@ impl Lexer<'_> {
 
     pub(crate) fn take_split(&mut self) -> Option<Vec<DialectSet>> {
         self.split.take()
+    }
+
+    pub(crate) fn pending_split(&self) -> Option<Vec<DialectSet>> {
+        self.split.clone()
+    }
+
+    /// Counts work done outside the cursor (trees copied).
+    pub(crate) fn add_work(&mut self, work: usize) {
+        self.work += work;
     }
 
     pub(crate) fn has_split(&self) -> bool {
@@ -163,6 +201,17 @@ impl Lexer<'_> {
             paren_seen: self.paren_seen,
             subshells: self.subshells,
             dialects: self.dialects,
+        }
+    }
+
+    /// What besides a [`Checkpoint`] decides how a list is read: the nesting
+    /// depth, the list around it and what the enclosing text tells it.
+    pub(crate) fn surroundings(&self) -> Surroundings {
+        Surroundings {
+            depth: self.parse.map_or(0, |state| state.depth),
+            heredoc_depth: self.heredoc_depth,
+            closer: self.closer,
+            nest: self.nest,
         }
     }
 
@@ -207,27 +256,21 @@ impl Lexer<'_> {
 
     /// The nested list that starts at the cursor: `read` once per set of
     /// dialects, and taken from the memo when the text around it is read again.
-    /// A tree read as more dialects serves a smaller set; a failure or a split
-    /// holds for its own set only.
+    /// What one set read does not serve another one: a smaller set would need
+    /// a copy of the tree at every level of nesting.
     pub(super) fn memoized(
         &mut self,
         read: impl FnOnce(&mut Self) -> Res<Program>,
     ) -> Res<Arc<Program>> {
         let (start, dialects) = (self.pos, self.dialects);
-        let memos = self.memo.get(&start).map_or(&[][..], Vec::as_slice);
-        let known = memos
-            .iter()
-            .find(|memo| memo.dialects == dialects)
-            .or_else(|| {
-                memos
-                    .iter()
-                    .find(|memo| memo.outcome.is_ok() && dialects.is_subset_of(memo.dialects))
-            });
+        let known = self
+            .memo
+            .get(&start)
+            .and_then(|memos| memos.iter().find(|memo| memo.dialects == dialects));
         if let Some(memo) = known {
             self.pos = memo.end;
             return match &memo.outcome {
-                Ok(program) if memo.dialects == dialects => Ok(Arc::clone(program)),
-                Ok(program) => Ok(Arc::new(crate::ast::walk::restrict(program, dialects))),
+                Ok(program) => Ok(Arc::clone(program)),
                 Err((error, split)) => {
                     self.split.clone_from(split);
                     Err(*error)

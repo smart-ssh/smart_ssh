@@ -1,5 +1,7 @@
 //! Lists, and-or lists and pipelines.
 
+use std::sync::Arc;
+
 use super::fork::Level;
 use super::{Class, Failure, Parse, Parser};
 use crate::ast::{
@@ -12,8 +14,8 @@ use crate::token::{LexError, Operator};
 
 /// What ends a list without being part of it: the next token is a closing
 /// word at the start of a command, or one of the closing operators.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Stop {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stop {
     pub(super) words: &'static [&'static str],
     pub(super) rparen: bool,
     pub(super) rbrace: bool,
@@ -45,7 +47,7 @@ impl Stop {
         }
     }
 
-    fn stops(&self, class: Class<'_>) -> bool {
+    pub(super) fn stops(&self, class: Class<'_>) -> bool {
         match class {
             Class::Eof => true,
             Class::Word(Some(word)) => self.words.contains(&word),
@@ -64,27 +66,13 @@ impl Stop {
 pub(super) const CLOSING_WORDS: &[&str] = &["then", "elif", "else", "fi", "do", "done", "esac"];
 
 impl Parser<'_, '_> {
-    /// The commands of a body up to a stop token (not consumed). A failure is
-    /// the caller's: the body cannot be read.
-    pub(super) fn lists(&mut self, stop: &Stop) -> Parse<Vec<List>> {
-        let mut lists = Vec::new();
-        loop {
-            self.skip_newlines(true);
-            let class = self.look(true);
-            if stop.stops(class) {
-                return Ok(lists);
-            }
-            self.forked_body_list(stop, &mut lists)?;
-        }
-    }
-
-    /// The body of a compound command: at least one command.
-    pub(super) fn body(&mut self, stop: &Stop) -> Parse<Program> {
-        let lists = self.lists(stop)?;
-        if lists.is_empty() {
+    /// The commands of a body: at least one command.
+    pub(super) fn body(&mut self, stop: &Stop) -> Parse<Arc<Program>> {
+        let body = self.shared_body(stop)?;
+        if body.lists.is_empty() {
             return Err(self.fail());
         }
-        Ok(self.program_of(lists))
+        Ok(body)
     }
 
     /// A body that may be empty (a `case` clause).
@@ -100,6 +88,7 @@ impl Parser<'_, '_> {
             span,
             dialects: self.lex.dialects(),
             lists,
+            here_documents: false,
         }
     }
 
@@ -283,15 +272,15 @@ impl Parser<'_, '_> {
 
     /// After a `!` at `start`: the Korn shells read a `(` right behind it as
     /// the file name pattern `!(…)`, which names a command that the text does
-    /// not tell. Their reading is kept unread up to the closing `)`.
+    /// not tell. Where they end it, and what follows, is not known, so their
+    /// reading refuses the rest.
     fn refuse_negated_pattern(&mut self, start: usize) -> Parse<()> {
         if !self.paren_follows()
             || self.dialect_reading(Divergence::NegatedGroup)? == Reading::Plain
         {
             return Ok(());
         }
-        let group = self.compound()?;
-        Err(Self::ambiguous(Span::new(start, group.span.end)))
+        Err(self.refuse_rest(start))
     }
 
     /// `[time [-p]] [!] command [(| | |&) command]…`.

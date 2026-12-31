@@ -2,19 +2,40 @@
 //! (backticks), attaches the here-document bodies that come after the command
 //! line and restricts a tree to a set of dialects (ADR 0192).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::{
-    Alt, AssignValue, Assignment, CaseClause, Command, Compound, CompoundKind, Coproc, FunctionDef,
+    AssignValue, Assignment, CaseClause, Command, Compound, CompoundKind, Coproc, FunctionDef,
     HereDoc, List, Pipeline, Program, Redirect, RedirectTarget, SimpleCommand,
 };
 use crate::dialect::DialectSet;
 use crate::span::Span;
 use crate::token::{HereDocBody, PartKind, RedirectFd, Word, WordPart};
 
+/// An original tree and its restricted copy.
+type Restriction = (Arc<Program>, Arc<Program>);
+
+/// Trees restricted to fewer dialects, by the address of the original (which
+/// is kept, so that the address stays taken) and the dialects kept: each is
+/// copied once, however often the text around it is read.
+#[derive(Debug, Default)]
+pub(crate) struct Restricted {
+    trees: HashMap<(*const Program, DialectSet), Restriction>,
+    /// Commands copied since the last [`Restricted::take_copied`].
+    copied: usize,
+}
+
+impl Restricted {
+    pub(crate) fn take_copied(&mut self) -> usize {
+        std::mem::take(&mut self.copied)
+    }
+}
+
 /// Removes the branches outside `keep`; an [`Alt`](super::Alt) with one branch
 /// left becomes what that branch holds: its lists where the `Alt` is a list of
-/// its own, else its command.
+/// its own, else its command. What takes its place may be an `Alt` itself and
+/// is narrowed too.
 fn splice(lists: &mut Vec<List>, keep: DialectSet) {
     let old = std::mem::take(lists);
     for mut list in old {
@@ -23,7 +44,7 @@ fn splice(lists: &mut Vec<List>, keep: DialectSet) {
             && list.first.prefixes.is_empty()
             && list.first.commands.len() == 1;
         if let [Command::Alt(alt)] = list.first.commands.as_mut_slice() {
-            narrow(alt, keep);
+            narrow(&mut alt.branches, keep);
             if let (true, [(_, only)]) = (alone, alt.branches.as_mut_slice()) {
                 let mut inner = std::mem::take(&mut only.lists);
                 splice(&mut inner, keep);
@@ -34,14 +55,14 @@ fn splice(lists: &mut Vec<List>, keep: DialectSet) {
         let pipelines = std::iter::once(&mut list.first)
             .chain(list.rest.iter_mut().map(|tail| &mut tail.pipeline));
         for command in pipelines.flat_map(|pipeline| &mut pipeline.commands) {
-            let Command::Alt(alt) = command else {
-                continue;
-            };
-            narrow(alt, keep);
-            let [(_, only)] = alt.branches.as_mut_slice() else {
-                continue;
-            };
-            if let Some(single) = only.lists.pop().and_then(|mut l| l.first.commands.pop()) {
+            while let Command::Alt(alt) = command {
+                narrow(&mut alt.branches, keep);
+                let [(_, only)] = alt.branches.as_mut_slice() else {
+                    break;
+                };
+                let Some(single) = only.lists.pop().and_then(|mut l| l.first.commands.pop()) else {
+                    break;
+                };
                 *command = single;
             }
         }
@@ -49,8 +70,9 @@ fn splice(lists: &mut Vec<List>, keep: DialectSet) {
     }
 }
 
-fn narrow(alt: &mut Alt, keep: DialectSet) {
-    alt.branches.retain_mut(|(set, _)| {
+/// Keeps of each branch the dialects in `keep`, and the branches that have any.
+fn narrow<T>(branches: &mut Vec<(DialectSet, T)>, keep: DialectSet) {
+    branches.retain_mut(|(set, _)| {
         *set = set.intersection(keep);
         !set.is_empty()
     });
@@ -61,11 +83,9 @@ fn narrow_alternatives(parts: &mut Vec<WordPart>, keep: DialectSet) {
     let old = std::mem::take(parts);
     for mut part in old {
         if let PartKind::Alternative(branches) = &mut part.kind {
-            branches.retain_mut(|(set, _)| {
-                *set = set.intersection(keep);
-                !set.is_empty()
-            });
+            narrow(branches, keep);
             if let [(_, only)] = branches.as_mut_slice() {
+                narrow_alternatives(only, keep);
                 parts.append(only);
                 continue;
             }
@@ -80,7 +100,9 @@ struct Walker<'a> {
     /// Also visit the words (their substitutions hold trees of their own).
     into_words: bool,
     /// Drop the branches and dialects outside this set.
-    keep: Option<DialectSet>,
+    keep: Option<(DialectSet, &'a mut Restricted)>,
+    /// Only visit the compound bodies that wait for here-document bodies.
+    attaching: bool,
 }
 
 /// Applies `map` to every span of the tree, the substitutions in words
@@ -93,41 +115,42 @@ pub(crate) fn map_spans(program: &mut Program, map: &mut dyn FnMut(Span) -> Span
         redirect: &mut redirect,
         into_words: true,
         keep: None,
+        attaching: false,
     }
     .program(program);
 }
 
 /// A copy of `program` as the dialects in `keep` (a subset of the ones it was
 /// read as) read it.
+#[cfg(test)]
 pub(crate) fn restrict(program: &Program, keep: DialectSet) -> Program {
     let mut copy = program.clone();
-    restrict_in_place(&mut copy, keep);
+    let mut made = Restricted::default();
+    let mut span = |_: &mut Span| {};
+    let mut redirect = |_: &mut Redirect| {};
+    Walker {
+        span: &mut span,
+        redirect: &mut redirect,
+        into_words: true,
+        keep: Some((keep, &mut made)),
+        attaching: false,
+    }
+    .program(&mut copy);
     copy
 }
 
 /// Restricts the trees inside `word` to the dialects in `keep`.
-pub(crate) fn restrict_word(word: &mut Word, keep: DialectSet) {
+pub(crate) fn restrict_word(word: &mut Word, keep: DialectSet, made: &mut Restricted) {
     let mut span = |_: &mut Span| {};
     let mut redirect = |_: &mut Redirect| {};
     Walker {
         span: &mut span,
         redirect: &mut redirect,
         into_words: true,
-        keep: Some(keep),
+        keep: Some((keep, made)),
+        attaching: false,
     }
     .word(word);
-}
-
-fn restrict_in_place(program: &mut Program, keep: DialectSet) {
-    let mut span = |_: &mut Span| {};
-    let mut redirect = |_: &mut Redirect| {};
-    Walker {
-        span: &mut span,
-        redirect: &mut redirect,
-        into_words: true,
-        keep: Some(keep),
-    }
-    .program(program);
 }
 
 /// Gives each here-document of this level (not those inside substitutions,
@@ -146,6 +169,7 @@ pub(crate) fn attach_here_documents(program: &mut Program, bodies: &[(HereDocBod
         redirect: &mut redirect,
         into_words: false,
         keep: None,
+        attaching: true,
     }
     .program(program);
 }
@@ -160,12 +184,41 @@ fn fill(doc: &mut HereDoc, body: &HereDocBody) {
 impl Walker<'_> {
     fn program(&mut self, program: &mut Program) {
         (self.span)(&mut program.span);
-        if let Some(keep) = self.keep {
+        if let Some(keep) = self.keep.as_ref().map(|(keep, _)| *keep) {
             program.dialects = program.dialects.intersection(keep);
             splice(&mut program.lists, keep);
         }
         for list in &mut program.lists {
             self.list(list);
+        }
+    }
+
+    /// A tree that may be shared. Restricting copies it only where dialects
+    /// have to go, and each copy once.
+    fn shared(&mut self, program: &mut Arc<Program>) {
+        if self.attaching && !program.here_documents {
+            return;
+        }
+        let Some((keep, made)) = &mut self.keep else {
+            self.program(Arc::make_mut(program));
+            return;
+        };
+        let keep = *keep;
+        if program.dialects.is_subset_of(keep) {
+            return;
+        }
+        let key = (Arc::as_ptr(program), keep);
+        if let Some((_, restricted)) = made.trees.get(&key) {
+            *program = Arc::clone(restricted);
+            return;
+        }
+        made.copied += 1 + program.lists.len();
+        let original = Arc::clone(program);
+        let mut copy = Program::clone(program);
+        self.program(&mut copy);
+        *program = Arc::new(copy);
+        if let Some((_, made)) = &mut self.keep {
+            made.trees.insert(key, (original, Arc::clone(program)));
         }
     }
 
@@ -263,23 +316,23 @@ impl Walker<'_> {
     fn compound(&mut self, compound: &mut Compound) {
         (self.span)(&mut compound.span);
         match &mut compound.kind {
-            CompoundKind::BraceGroup(body) | CompoundKind::Subshell(body) => self.program(body),
+            CompoundKind::BraceGroup(body) | CompoundKind::Subshell(body) => self.shared(body),
             CompoundKind::If {
                 branches,
                 else_body,
             } => {
                 for branch in branches {
                     (self.span)(&mut branch.span);
-                    self.program(&mut branch.condition);
-                    self.program(&mut branch.body);
+                    self.shared(&mut branch.condition);
+                    self.shared(&mut branch.body);
                 }
                 if let Some(body) = else_body {
-                    self.program(body);
+                    self.shared(body);
                 }
             }
             CompoundKind::While { condition, body } | CompoundKind::Until { condition, body } => {
-                self.program(condition);
-                self.program(body);
+                self.shared(condition);
+                self.shared(body);
             }
             CompoundKind::For { name, items, body }
             | CompoundKind::Select { name, items, body } => {
@@ -287,11 +340,11 @@ impl Walker<'_> {
                 for word in items.iter_mut().flatten() {
                     self.word(word);
                 }
-                self.program(body);
+                self.shared(body);
             }
             CompoundKind::ArithFor { header, body } => {
                 self.word(header);
-                self.program(body);
+                self.shared(body);
             }
             CompoundKind::Case { subject, clauses } => {
                 self.word(subject);
@@ -314,7 +367,7 @@ impl Walker<'_> {
         for pattern in &mut clause.patterns {
             self.word(pattern);
         }
-        self.program(&mut clause.body);
+        self.shared(&mut clause.body);
         if let Some(terminator) = &mut clause.terminator {
             (self.span)(&mut terminator.span);
         }
@@ -347,8 +400,8 @@ impl Walker<'_> {
         if !self.into_words {
             return;
         }
-        if let Some(keep) = self.keep {
-            narrow_alternatives(parts, keep);
+        if let Some((keep, _)) = &self.keep {
+            narrow_alternatives(parts, *keep);
         }
         for part in parts {
             (self.span)(&mut part.span);
@@ -375,7 +428,7 @@ impl Walker<'_> {
                 | PartKind::BackticksTree(program)
                 | PartKind::ProcessSubstitutionTree { program, .. }
                 | PartKind::FunctionSubstitutionTree { program, .. } => {
-                    self.program(Arc::make_mut(program));
+                    self.shared(program);
                 }
                 _ => {}
             }
