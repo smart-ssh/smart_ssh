@@ -42,6 +42,11 @@ impl InteractiveShell for RusshShell {
         }
     }
 
+    /// Issue #2241: a russh channel is not closed by dropping it.
+    async fn close(&mut self) -> Result<(), SshError> {
+        self.channel.close().await.map_err(map_session_russh_error)
+    }
+
     async fn resize(&mut self, size: PtySize) -> Result<(), SshError> {
         self.channel
             .window_change(u32::from(size.cols), u32::from(size.rows), 0, 0)

@@ -14,6 +14,7 @@ pub const AUTH_PROMPT_ENDED: &str = "auth-prompt-ended";
 pub const CONNECT_PROGRESS: &str = "connect-progress";
 pub const CONNECT_WARNINGS: &str = "connect-warnings";
 pub const TERMINAL_OUTPUT: &str = "terminal-output";
+pub const TERMINAL_ENDED: &str = "terminal-ended";
 pub const CHAT_TEXT_DELTA: &str = "chat-text-delta";
 pub const CHAT_AUTO_CONTINUATION_STARTED: &str = "chat-auto-continuation-started";
 pub const AI_BUDGET_WAITING: &str = "ai-budget-waiting";

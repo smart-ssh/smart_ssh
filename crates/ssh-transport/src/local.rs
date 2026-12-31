@@ -593,7 +593,7 @@ impl SshTransport for LocalTransport {
             master: pair.master,
             writer: Arc::new(StdMutex::new(writer)),
             reader: Arc::new(StdMutex::new(reader)),
-            _child: child,
+            child: Some(child),
         }))
     }
 
@@ -619,10 +619,26 @@ pub(crate) struct LocalShell {
     master: Box<dyn portable_pty::MasterPty + Send>,
     writer: Arc<StdMutex<Box<dyn Write + Send>>>,
     reader: Arc<StdMutex<Box<dyn Read + Send>>>,
-    // Nur am Leben gehalten (beendet den Kindprozess beim Drop, je nach
-    // Plattform) — nie direkt angesprochen, führendes `_` gegen Clippys
-    // "totes Feld"-Warnung.
-    _child: Box<dyn portable_pty::Child + Send + Sync>,
+    /// Killed on drop: the reader of a pending read keeps the PTY open, so
+    /// closing the master alone would leave the shell running (issue #2241).
+    child: Option<Box<dyn portable_pty::Child + Send + Sync>>,
+}
+
+impl Drop for LocalShell {
+    fn drop(&mut self) {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        // `kill` polls for a moment before it forces, so not on the executor.
+        std::thread::spawn(move || {
+            if let Err(err) = child.kill() {
+                tracing::debug!(error = %err, "ending the local shell failed");
+            }
+            if let Err(err) = child.wait() {
+                tracing::debug!(error = %err, "reaping the local shell failed");
+            }
+        });
+    }
 }
 
 #[async_trait]

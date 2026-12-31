@@ -153,7 +153,7 @@ impl AppMcpBackend {
                     if let Err(err) = orphan.transport.lock().await.disconnect().await {
                         tracing::debug!(error = %err, "disconnecting orphaned MCP session failed");
                     }
-                    *lock_tolerating_poison(&orphan.conn.terminal) = None;
+                    orphan.conn.terminals.discard_all();
                 }
             },
         )

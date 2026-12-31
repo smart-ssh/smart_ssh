@@ -95,6 +95,7 @@ fn generate() -> String {
         ConnectWarning,
         ConnectWarningsPayload,
         TerminalOutputPayload,
+        TerminalEndedPayload,
         ChatTextDeltaPayload,
         ChatAutoContinuationStartedPayload,
         AiBudgetWaitingPayload,
@@ -279,6 +280,7 @@ fn event_payloads() -> String {
         (names::CONNECT_PROGRESS, "ConnectProgressPayload"),
         (names::CONNECT_WARNINGS, "ConnectWarningsPayload"),
         (names::TERMINAL_OUTPUT, "TerminalOutputPayload"),
+        (names::TERMINAL_ENDED, "TerminalEndedPayload"),
         (names::CHAT_TEXT_DELTA, "ChatTextDeltaPayload"),
         (
             names::CHAT_AUTO_CONTINUATION_STARTED,

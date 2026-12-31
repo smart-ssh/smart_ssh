@@ -114,7 +114,7 @@ fn test_session(server_id: ServerId) -> Session {
             chat_session_id: AsyncMutex::new(None),
         },
         conn: app_logic::session::TransportState {
-            terminal: std::sync::Mutex::new(None),
+            terminals: Default::default(),
             status: std::sync::Mutex::new(app_logic::events::ConnectionStatus::Connected),
             pending_action: std::sync::Mutex::new(None),
             open_actions: std::sync::Mutex::new(Default::default()),

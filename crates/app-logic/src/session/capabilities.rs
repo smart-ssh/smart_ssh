@@ -61,8 +61,6 @@ impl SessionCapabilities {
 /// from "the user quit".
 pub struct CapabilityState {
     tx: watch::Sender<SessionCapabilities>,
-    /// Set by terminal input; read by the terminal actor of the next shell.
-    pub(super) shell_input_seen: AtomicBool,
     /// The current `shell == Unavailable` came only from the "ends at once"
     /// heuristic of the terminal actor, which a connection loss that was
     /// reported late can fake. Cleared by any other verdict and by a
@@ -78,7 +76,6 @@ impl CapabilityState {
     pub(super) fn new(initial: SessionCapabilities) -> Self {
         Self {
             tx: watch::channel(initial).0,
-            shell_input_seen: AtomicBool::new(false),
             shell_verdict_from_early_end: AtomicBool::new(false),
             sftp_subsystem_refused: AtomicBool::new(false),
         }
@@ -139,18 +136,6 @@ impl CapabilityState {
             }
             false
         })
-    }
-
-    pub(super) fn note_input(&self) {
-        self.shell_input_seen.store(true, Ordering::Relaxed);
-    }
-
-    pub(super) fn reset_input(&self) {
-        self.shell_input_seen.store(false, Ordering::Relaxed);
-    }
-
-    pub(super) fn input_seen(&self) -> bool {
-        self.shell_input_seen.load(Ordering::Relaxed)
     }
 }
 
@@ -354,16 +339,24 @@ impl super::Session {
                 "the server offers no interactive shell for this login".to_string(),
             ));
         }
-        let opened = {
+        let (opened, had_shell) = {
             let mut transport = self.transport.lock().await;
-            let on = super::OpenedOn::capture(self);
-            transport.open_shell(size).await.map(|shell| (shell, on))
+            let mut on = super::OpenedOn::capture(self);
+            let had_shell = self.conn.terminals.has_opened_shell(on.epoch);
+            let opened = transport.open_shell(size).await.map(|shell| {
+                // Under the transport lock, so two opens cannot both be first.
+                on.first = self.conn.terminals.note_shell_opened(on.epoch);
+                (shell, on)
+            });
+            (opened, had_shell)
         };
         match &opened {
             Ok(_) => {
                 self.record_shell_verdict(ShellCapability::Available);
             }
-            Err(SshError::ShellUnavailable(_)) => {
+            // Issue #2241: once a shell was usable on this connection, a
+            // refused further one says nothing about the server.
+            Err(SshError::ShellUnavailable(_)) if !had_shell => {
                 self.record_shell_verdict(ShellCapability::Unavailable);
             }
             Err(_) => {}

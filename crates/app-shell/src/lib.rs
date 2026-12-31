@@ -758,6 +758,8 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::open_terminal,
             commands::terminal_input,
             commands::terminal_resize,
+            commands::close_terminal,
+            commands::close_all_terminals,
             commands::send_chat_message,
             commands::continue_truncated_response,
             commands::retry_chat_turn,

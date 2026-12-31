@@ -571,4 +571,9 @@ pub trait InteractiveShell: Send {
     async fn read(&mut self) -> Result<Vec<u8>, SshError>;
     /// Changes the PTY size to `size`.
     async fn resize(&mut self, size: PtySize) -> Result<(), SshError>;
+    /// Ends the shell while the connection stays up (issue #2241). The default
+    /// is for shells that end when dropped.
+    async fn close(&mut self) -> Result<(), SshError> {
+        Ok(())
+    }
 }

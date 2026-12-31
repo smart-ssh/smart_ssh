@@ -10,3 +10,7 @@ pub type SessionId = Uuid;
 /// `AppState.pending_action_confirmations` eine flache Map bleiben kann statt
 /// verschachtelt nach `SessionId` sortieren zu müssen.
 pub type ActionId = Uuid;
+
+/// Id of one terminal of a session (issue #2241), chosen by the frontend. It
+/// only ever addresses a terminal of the session it was opened in.
+pub type TerminalId = Uuid;

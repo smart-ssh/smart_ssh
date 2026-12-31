@@ -196,6 +196,7 @@ pub fn emit_connect_progress(
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub(crate) struct TerminalOutputPayload {
     session_id: SessionId,
+    terminal_id: crate::ids::TerminalId,
     /// Base64-kodiert statt als JSON-Zahlenarray: Terminal-Output kann
     /// hochfrequent/umfangreich sein (z. B. `cat` einer großen Datei) — ein
     /// JSON-Array von Bytes wäre um ein Vielfaches größer als nötig. Rohe
@@ -205,14 +206,44 @@ pub(crate) struct TerminalOutputPayload {
     data: String,
 }
 
-pub fn emit_terminal_output(emitter: &dyn EventEmitter, session_id: SessionId, data: &[u8]) {
+pub fn emit_terminal_output(
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    terminal_id: crate::ids::TerminalId,
+    data: &[u8],
+) {
     use base64::Engine;
     emit(
         emitter,
         names::TERMINAL_OUTPUT,
         &TerminalOutputPayload {
             session_id,
+            terminal_id,
             data: base64::engine::general_purpose::STANDARD.encode(data),
+        },
+    );
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub(crate) struct TerminalEndedPayload {
+    session_id: SessionId,
+    terminal_id: crate::ids::TerminalId,
+}
+
+/// Issue #2241: a shell ended on a live connection; follows its last output.
+pub fn emit_terminal_ended(
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    terminal_id: crate::ids::TerminalId,
+) {
+    emit(
+        emitter,
+        names::TERMINAL_ENDED,
+        &TerminalEndedPayload {
+            session_id,
+            terminal_id,
         },
     );
 }

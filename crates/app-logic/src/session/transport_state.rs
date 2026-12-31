@@ -3,23 +3,18 @@
 
 use std::sync::{Arc, Mutex as StdMutex};
 
-use tokio::sync::mpsc;
-
 use crate::confirmation::ConfirmationRegistry;
 use crate::events::ConnectionStatus;
 use crate::state::ActionId;
 
-use super::{ChatTurnState, TerminalCommand};
+use super::ChatTurnState;
 
 /// Issue #871: connection status and turn control of a session (terminal
 /// channel, status, reconnect state, pending action, running chat turn,
 /// auto-continue stop, cancellation registry).
 pub struct TransportState {
-    /// `Some`, sobald `open_terminal` den Aktor gestartet hat.
-    /// `terminal_input`/`terminal_resize` senden darüber; `None` (noch kein
-    /// `open_terminal` aufgerufen, oder Kanal bereits geschlossen) wird als
-    /// Anwenderfehler zurückgemeldet statt zu blockieren.
-    pub terminal: StdMutex<Option<mpsc::Sender<TerminalCommand>>>,
+    /// Issue #2241: the open terminals, each with its own command channel.
+    pub terminals: super::Terminals,
     /// Spec 0017, Abschnitt 2: `list_sessions()`-Statusfeld. Startet bei
     /// `Connected` (`Session` wird erst nach erfolgreichem Verbindungsaufbau
     /// konstruiert, s. `app_shell::commands::connect`) und wird von
@@ -29,7 +24,7 @@ pub struct TransportState {
     /// komplett aus `SessionManager`, dort ist kein Status-Update nötig.
     /// Eigener `StdMutex` statt z. B. eines `AtomicU8`: `ConnectionStatus`
     /// ist ein einfaches Copy-Enum, aber kein Integer — ein Mutex bleibt
-    /// hier die geradlinigste Wahl, analog zu `terminal` oben.
+    /// hier die geradlinigste Wahl.
     pub status: StdMutex<ConnectionStatus>,
     /// Issue #356, Spec 0107 §8: state of the automatic reconnect.
     pub auto_reconnect: crate::auto_reconnect::AutoReconnectState,

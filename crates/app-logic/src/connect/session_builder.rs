@@ -679,7 +679,7 @@ pub async fn build_session(
             chat_session_id: tokio::sync::Mutex::new(chat_session_id),
         },
         conn: TransportState {
-            terminal: std::sync::Mutex::new(None),
+            terminals: Default::default(),
             status: std::sync::Mutex::new(crate::events::ConnectionStatus::Connected),
             pending_action: std::sync::Mutex::new(None),
             open_actions: std::sync::Mutex::new(Default::default()),

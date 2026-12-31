@@ -34,7 +34,7 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::sync::Mutex as StdMutex;
 
-use tokio::sync::{mpsc, Mutex as AsyncMutex};
+use tokio::sync::Mutex as AsyncMutex;
 
 #[cfg(any(test, feature = "test-support"))]
 use ssh_manager_core::ai::AiProvider;
@@ -70,6 +70,8 @@ mod transport_state;
 
 pub use ai_config::{AiConfig, SessionProvider};
 mod terminal_output;
+mod terminals;
+pub use crate::ids::TerminalId;
 pub use chat_persistence::{ChatPersistence, TitleAttempts};
 pub use locks::SessionLocks;
 pub use manager::*;
@@ -79,6 +81,7 @@ pub use swappable::{SwappableRedactor, SwappableSudoPassword};
 pub use terminal_output::{
     TERMINAL_COALESCE_INTERVAL, TERMINAL_COALESCE_MAX_BYTES, TERMINAL_COMMAND_CAPACITY,
 };
+pub use terminals::{TerminalReservation, TerminalSeat, Terminals};
 pub use transport_state::{ConfirmationOrigin, TransportState};
 
 /// Kommando an den Terminal-Aktor (s. Modul-Kommentar, Punkt 3).
@@ -795,7 +798,7 @@ impl Session {
         )
         .await;
         let _ = self.transport.lock().await.disconnect().await;
-        *ssh_manager_core::sync::lock_tolerating_poison(&self.conn.terminal) = None;
+        self.conn.terminals.close_all().await;
     }
 
     /// Issue #355: replaces transport, normal SFTP channel and redactor of
@@ -1052,6 +1055,7 @@ pub(crate) use capabilities::SessionCapabilitiesChangedPayload;
 pub use capabilities::{
     spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
 };
+pub(crate) use terminal_actor::close_shell;
 pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle, OpenedOn};
 
 /// Issue #353: the one status transition for every way a connection can end
