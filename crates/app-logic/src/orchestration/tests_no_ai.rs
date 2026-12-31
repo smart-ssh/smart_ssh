@@ -12,8 +12,9 @@ use ssh_manager_core::profiles::{
 
 use super::test_support::*;
 use super::{
-    generate_session_title_on_disconnect, handle_mcp_action_proposed, should_suggest_note_shrink,
-    suggest_note_update_on_disconnect, NoApprovalObserver,
+    generate_session_title_on_disconnect, handle_mcp_action_proposed,
+    propose_note_from_chat_content, should_suggest_note_shrink, suggest_note_update_on_disconnect,
+    NoApprovalObserver,
 };
 use crate::confirmation::ConfirmationRegistry;
 use crate::dto::ActionUserDecision;
@@ -77,7 +78,7 @@ async fn decide_mcp_command(with_chat_provider: bool, command: &str) -> (Vec<Str
     }
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
-    deny_when_asked(&session, command, &emitter, &confirmations).await;
+    Box::pin(deny_when_asked(&session, command, &emitter, &confirmations)).await;
 
     let events = emitter
         .events
@@ -105,7 +106,7 @@ async fn deny_when_asked(
     confirmations: &ConfirmationRegistry<crate::state::ActionId, ActionUserDecision>,
 ) {
     let store = profile_store_with_server(session);
-    let action = handle_mcp_action_proposed(
+    let action = Box::pin(handle_mcp_action_proposed(
         session,
         Uuid::new_v4(),
         AiAction::SuggestCommand {
@@ -116,8 +117,18 @@ async fn deny_when_asked(
         &store,
         confirmations,
         Some("client".to_string()),
-    );
-    let deny = async {
+    ));
+    answer_when_asked(action, ActionUserDecision::Deny, emitter, confirmations).await;
+}
+
+/// Runs `action` and answers its confirmation with `decision`.
+async fn answer_when_asked<F: std::future::Future>(
+    action: F,
+    decision: ActionUserDecision,
+    emitter: &TestEmitter,
+    confirmations: &ConfirmationRegistry<crate::state::ActionId, ActionUserDecision>,
+) {
+    let answer = async {
         loop {
             let id = emitter
                 .events
@@ -128,7 +139,7 @@ async fn deny_when_asked(
                 .and_then(|(_, payload)| payload["actionId"].as_str()?.parse().ok());
             // The waiter is registered around the time the event is emitted.
             if let Some(id) = id {
-                if confirmations.resolve(&id, ActionUserDecision::Deny).is_ok() {
+                if confirmations.resolve(&id, decision.clone()).is_ok() {
                     break;
                 }
             }
@@ -136,10 +147,82 @@ async fn deny_when_asked(
         }
     };
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        tokio::join!(action, deny)
+        tokio::join!(action, answer)
     })
     .await
-    .expect("the command waits for the user and ends with the denial");
+    .expect("the action waits for the user and ends with the answer");
+}
+
+/// The origin of an approved note change reaches the history: an MCP proposal
+/// names the client, "take over into note" the user.
+#[tokio::test]
+async fn test_approved_note_changes_name_their_origin_without_a_chat_provider() {
+    let mut session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    session.remove_chat_provider_for_tests();
+    let store = profile_store_with_server(&session);
+    let confirmations = ConfirmationRegistry::new();
+
+    let emitter = TestEmitter::default();
+    let proposal = Box::pin(handle_mcp_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        AiAction::ProposeNoteUpdate {
+            target: NoteTargetSelector::CurrentServer,
+            new_content: "from the client".to_string(),
+        },
+        &emitter,
+        &NoApprovalObserver,
+        &store,
+        &confirmations,
+        Some("client".to_string()),
+    ));
+    answer_when_asked(
+        proposal,
+        ActionUserDecision::Approve,
+        &emitter,
+        &confirmations,
+    )
+    .await;
+
+    let emitter = TestEmitter::default();
+    let take_over = Box::pin(propose_note_from_chat_content(
+        &session,
+        Uuid::new_v4(),
+        "from the user".to_string(),
+        &emitter,
+        &store,
+        &confirmations,
+    ));
+    answer_when_asked(
+        take_over,
+        ActionUserDecision::Approve,
+        &emitter,
+        &confirmations,
+    )
+    .await;
+
+    let revisions = store
+        .list_note_revisions(NoteTarget::Server(session.server_id))
+        .await
+        .unwrap();
+    let editor = |content: &str| {
+        revisions
+            .iter()
+            .find(|r| r.content == content)
+            .map(|r| r.edited_by.clone())
+    };
+    assert_eq!(
+        editor("from the client"),
+        Some(NoteEditor::Ai {
+            provider: "MCP client".to_string(),
+            model: "unknown".to_string(),
+        })
+    );
+    // The take-over appends to the existing note.
+    assert_eq!(
+        editor("from the client\n\nfrom the user"),
+        Some(NoteEditor::User)
+    );
 }
 
 #[tokio::test]
