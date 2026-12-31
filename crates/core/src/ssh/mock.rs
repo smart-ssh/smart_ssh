@@ -27,10 +27,13 @@ use chrono::{DateTime, Utc};
 use super::error::SshError;
 pub use super::mock_key_file::{MockKeyFile, MockKeyFileReader};
 use super::transport::{
-    ChunkControl, ChunkSource, ExclusiveFileWriter, OpenFileAttributes, SftpReadHandle,
-    SftpSession, TransferEnd,
+    ChunkControl, ChunkSource, ExclusiveFileWriter, SftpReadHandle, SftpSession, TransferEnd,
 };
 use super::types::RemoteEntry;
+pub use handles::lstat_entry;
+use handles::{MockExclusiveWriter, MockReadHandle};
+
+mod handles;
 
 /// A file held by [`MockSftpSession`].
 #[derive(Debug, Clone)]
@@ -121,26 +124,6 @@ struct Inner {
 
 /// Answer of an `lstat` rule for a path, or `None` if the rule does not apply.
 pub type LstatRule = Arc<dyn Fn(&str) -> Option<Result<RemoteEntry, SshError>> + Send + Sync>;
-
-/// A mock entry for `lstat` with the given kind: a directory, a symlink or,
-/// with both `false`, a regular file whose type is reported.
-pub fn lstat_entry(path: &str, is_dir: bool, is_symlink: bool) -> RemoteEntry {
-    RemoteEntry {
-        name: path.rsplit('/').next().unwrap_or(path).to_string(),
-        path: path.to_string(),
-        is_dir,
-        size: 0,
-        permissions: 0o644,
-        modified: chrono::DateTime::from_timestamp(1_700_000_000, 0),
-        uid: Some(0),
-        gid: Some(0),
-        owner: None,
-        group: None,
-        is_symlink,
-        is_regular_file: Some(!is_dir && !is_symlink),
-        size_reported: true,
-    }
-}
 
 /// How many `stat` calls of a path still succeed and what the one after them
 /// fails with.
@@ -614,101 +597,6 @@ impl MockSftpSession {
 
     fn not_found(path: &str) -> SshError {
         SshError::SftpNoSuchFile(format!("Datei nicht gefunden: {path}"))
-    }
-}
-
-/// Writer returned by [`MockSftpSession::create_file_exclusive_writer`] and
-/// [`MockSftpSession::create_file_writer`].
-struct MockExclusiveWriter {
-    inner: Arc<StdMutex<Inner>>,
-    path: String,
-}
-
-#[async_trait]
-impl ExclusiveFileWriter for MockExclusiveWriter {
-    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner
-            .calls
-            .push(format!("exclusive_write {} {offset}", self.path));
-        if inner
-            .write_fails_containing
-            .as_deref()
-            .is_some_and(|n| self.path.contains(n))
-        {
-            return Err(SshError::ChannelError(format!(
-                "no space left on device: {}",
-                self.path
-            )));
-        }
-        let file = inner
-            .files
-            .get_mut(&self.path)
-            .ok_or_else(|| MockSftpSession::not_found(&self.path))?;
-        let start = usize::try_from(offset).unwrap_or(usize::MAX);
-        let end = start + data.len();
-        if file.content.len() < end {
-            file.content.resize(end, 0);
-        }
-        file.content[start..end].copy_from_slice(data);
-        file.modified = Some(Utc::now());
-        let hook = inner.on_write.clone();
-        drop(inner);
-        if let Some(hook) = hook {
-            hook(&self.path, offset);
-        }
-        Ok(())
-    }
-
-    async fn attributes(&mut self) -> Result<OpenFileAttributes, SshError> {
-        let inner = lock_tolerating_poison(&self.inner);
-        let file = inner
-            .files
-            .get(&self.path)
-            .ok_or_else(|| MockSftpSession::not_found(&self.path))?;
-        let (uid, gid) = inner.owner_of(&self.path);
-        Ok(OpenFileAttributes {
-            uid,
-            gid,
-            permissions: Some(file.permissions),
-        })
-    }
-
-    async fn set_owner(&mut self, uid: u32, gid: u32) -> Result<(), SshError> {
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner
-            .calls
-            .push(format!("fchown {} {uid} {gid}", self.path));
-        if inner.chown_refused {
-            return Err(SshError::SftpPermissionDenied(self.path.clone()));
-        }
-        inner.owners.insert(self.path.clone(), (uid, gid));
-        Ok(())
-    }
-
-    async fn set_permissions(&mut self, mode: u32) -> Result<(), SshError> {
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner.calls.push(format!("fchmod {} {mode:o}", self.path));
-        if let Some(file) = inner.files.get_mut(&self.path) {
-            file.permissions = mode;
-        }
-        Ok(())
-    }
-
-    async fn finish(self: Box<Self>) -> Result<(), SshError> {
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner.calls.push(format!("exclusive_finish {}", self.path));
-        if inner
-            .finish_fails_containing
-            .as_deref()
-            .is_some_and(|n| self.path.contains(n))
-        {
-            return Err(SshError::ChannelError(format!(
-                "close failed: {}",
-                self.path
-            )));
-        }
-        Ok(())
     }
 }
 
@@ -1294,72 +1182,5 @@ impl SftpSession for MockSftpSession {
             file.permissions = mode;
         }
         Ok(())
-    }
-}
-
-/// Handle of [`MockSftpSession::open_read`]: stands for the file it was opened
-/// on. A replacement puts a new file at the path and leaves this one as it was
-/// (like an unlinked inode); an in-place change is visible through it. Reads
-/// still count towards a configured change of the path.
-struct MockReadHandle {
-    inner: Arc<StdMutex<Inner>>,
-    path: String,
-    /// The file as it was when opened.
-    file: MockFile,
-    size: Option<u64>,
-    /// `replacements` of the path at open time.
-    opened_at: u32,
-}
-
-impl MockReadHandle {
-    /// The file this handle stands for right now.
-    fn current(&self, inner: &Inner) -> MockFile {
-        let replaced = inner.replacements.get(&self.path).copied().unwrap_or(0) != self.opened_at;
-        match inner.files.get(&self.path) {
-            Some(live) if !replaced => live.clone(),
-            _ => self.file.clone(),
-        }
-    }
-}
-
-#[async_trait]
-impl SftpReadHandle for MockReadHandle {
-    async fn read_range(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, SshError> {
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner.calls.push(format!("handle_read_range {}", self.path));
-        inner.count_read_for_replacement(&self.path);
-        let file = self.current(&inner);
-        let content = &file.content;
-        let start = usize::try_from(offset)
-            .unwrap_or(usize::MAX)
-            .min(content.len());
-        let end = start.saturating_add(len).min(content.len());
-        Ok(content[start..end].to_vec())
-    }
-
-    async fn fstat(&mut self) -> Result<RemoteEntry, SshError> {
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner.calls.push(format!("fstat {}", self.path));
-        let file = self.current(&inner);
-        Ok(RemoteEntry {
-            name: self
-                .path
-                .rsplit('/')
-                .next()
-                .unwrap_or(&self.path)
-                .to_string(),
-            path: self.path.clone(),
-            is_dir: false,
-            size: self.size.unwrap_or(file.content.len() as u64),
-            permissions: file.permissions,
-            modified: file.modified,
-            uid: None,
-            gid: None,
-            owner: None,
-            group: None,
-            is_symlink: false,
-            is_regular_file: Some(true),
-            size_reported: true,
-        })
     }
 }

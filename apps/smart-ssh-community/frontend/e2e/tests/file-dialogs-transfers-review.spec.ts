@@ -31,11 +31,36 @@ test("upload conflict dialog is captured", async ({ app }) => {
   await captureScreen(app.page, "file-dialog-upload-conflict");
 });
 
+// Issue #2275: the longest form of the confirmation, a link written in place.
+test("upload conflict dialog for a link written in place is captured", async ({ app }) => {
+  await openFiles(app, {
+    pick_upload_files: { result: ["/home/me/app.bin"] },
+    sftp_exists: { result: true },
+    sftp_overwrite_preview: {
+      result: { linkTarget: "/srv/releases/2026-01-15-build-4711/artifacts/app.bin", inPlace: true },
+    },
+    read_local_text_preview: { result: { text: null, size: 2_097_152 } },
+    sftp_read_text: { error: { code: "binary", message: "binary file" } },
+  });
+  await app.page.getByRole("button", { name: "Upload", exact: true }).click();
+  const dialog = app.page.getByRole("dialog");
+  await expect(dialog).toContainText("/srv/releases/2026-01-15-build-4711/artifacts/app.bin");
+  await expect(dialog).toContainText("can leave it incomplete");
+  await expectNoHorizontalPageScroll(app.page);
+  await expectNoSeriousA11yViolations(app.page, "file-dialog-upload-conflict-link");
+  await captureScreen(app.page, "file-dialog-upload-conflict-link");
+});
+
 test("folder confirm dialog is captured", async ({ app }) => {
   await openFiles(app, {
     pick_upload_folder: { result: "/home/me/site" },
     sftp_upload_folder_preview: {
-      result: { folderName: "site", fileCount: 14, folderCount: 3, overwrites: ["/srv/site/index.html", "/srv/site/css/app.css"], skipped: [] },
+      result: { folderName: "site", fileCount: 14, folderCount: 3, skipped: [],
+        overwrites: [
+          { path: "/srv/site/index.html", linkTarget: "/srv/releases/current/index.html", inPlace: false },
+          { path: "/srv/site/css/app.css", linkTarget: null, inPlace: true },
+        ],
+      },
     },
   });
   await app.page.getByRole("button", { name: "Upload folder", exact: true }).click();

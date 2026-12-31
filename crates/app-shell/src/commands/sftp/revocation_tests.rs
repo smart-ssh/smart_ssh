@@ -47,6 +47,8 @@ use crate::test_support::waiting::expect_within;
 
 // --- Test-Double für den erhöhten Kanal --------------------------------------
 
+use gated_writer::GatedWriter;
+
 /// Ein Eintrag des In-Memory-Baums hinter [`GatedSftp`].
 #[derive(Clone)]
 struct Entry {
@@ -66,44 +68,6 @@ struct Entry {
 /// Stelle im Ablauf.
 #[derive(Clone)]
 struct GatedSftp(Arc<Gate>);
-
-/// Writer of [`GatedSftp`]: the first write is recorded like the former
-/// creating `write_range`, later ones as `write_range`, so the op lists and
-/// pause points of the upload tests keep their shape.
-struct GatedWriter {
-    sftp: GatedSftp,
-    path: String,
-    first: bool,
-}
-
-#[async_trait::async_trait]
-impl ssh_manager_core::ssh::ExclusiveFileWriter for GatedWriter {
-    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
-        let op = if std::mem::take(&mut self.first) {
-            "write_file_chunked"
-        } else {
-            "write_range"
-        };
-        self.sftp.record(format!("{op} {}", self.path)).await;
-        self.sftp.write_at(&self.path, offset, data, false).await
-    }
-
-    async fn attributes(&mut self) -> Result<ssh_manager_core::ssh::OpenFileAttributes, SshError> {
-        unreachable!()
-    }
-
-    async fn set_owner(&mut self, _: u32, _: u32) -> Result<(), SshError> {
-        unreachable!()
-    }
-
-    async fn set_permissions(&mut self, _: u32) -> Result<(), SshError> {
-        unreachable!()
-    }
-
-    async fn finish(self: Box<Self>) -> Result<(), SshError> {
-        Ok(())
-    }
-}
 
 struct Gate {
     entries: StdMutex<BTreeMap<String, Entry>>,
@@ -2009,6 +1973,7 @@ async fn test_t9_a_transfer_finished_before_the_revocation_still_reports_success
     );
 }
 
+mod gated_writer;
 mod tests_counting;
 mod tests_create;
 mod tests_sudo_auth;

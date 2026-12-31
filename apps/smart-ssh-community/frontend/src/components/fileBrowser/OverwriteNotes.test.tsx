@@ -1,0 +1,116 @@
+// Issue #2275: what the overwrite confirmations say about links and about
+// files that are written in place.
+import { render, screen, within } from "@testing-library/react";
+import { I18nextProvider } from "react-i18next";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import type { ConfirmedOverwriteDto } from "../../api/types";
+import { testI18n } from "../../testI18n";
+import { EditUploadDialog } from "./EditUploadDialog";
+import { FolderConfirmDialog } from "./FolderConfirmDialog";
+import { UploadConflictDialog } from "./UploadConflictDialog";
+
+const linked: ConfirmedOverwriteDto = { linkTarget: "/srv/real.bin", inPlace: true };
+const plain: ConfirmedOverwriteDto = { linkTarget: null, inPlace: false };
+
+const linkText = (path: string) => testI18n.t("fileBrowser.overwriteLink", { path });
+const inPlaceText = () => testI18n.t("fileBrowser.overwriteInPlace");
+
+function wrap(ui: ReactNode) {
+  return render(<I18nextProvider i18n={testI18n}>{ui}</I18nextProvider>);
+}
+
+const dialogs: [string, (overwrite: ConfirmedOverwriteDto) => ReactNode][] = [
+  [
+    "upload conflict",
+    (overwrite) => (
+      <UploadConflictDialog
+        conflict={{
+          localPath: "/tmp/a.bin",
+          remotePath: "/srv/a.bin",
+          localPreview: { text: null, size: 1 },
+          remoteText: null,
+          remoteReadFailure: null,
+          remoteSize: 1,
+          overwrite,
+        }}
+        elevated={false}
+        elevatedUser={null}
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    ),
+  ],
+  [
+    "edit upload",
+    (overwrite) => (
+      <EditUploadDialog
+        offer={{
+          localText: null,
+          localSize: 1,
+          remoteText: null,
+          remoteReadFailure: null,
+          remoteChangedSinceDownload: false,
+          overwrite,
+        }}
+        uploadAs={null}
+        sessionElevatedUser={null}
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    ),
+  ],
+];
+
+describe.each(dialogs)("%s dialog", (_name, dialog) => {
+  it("names the link target and the in-place write", () => {
+    wrap(dialog(linked));
+    const shown = screen.getByRole("dialog");
+    expect(within(shown).getByText(linkText("/srv/real.bin"))).toBeInTheDocument();
+    expect(within(shown).getByText(inPlaceText())).toBeInTheDocument();
+  });
+
+  it("says neither for a plain file that is replaced as a whole", () => {
+    wrap(dialog(plain));
+    const shown = screen.getByRole("dialog");
+    expect(within(shown).queryByText(linkText("/srv/real.bin"))).not.toBeInTheDocument();
+    expect(within(shown).queryByText(inPlaceText())).not.toBeInTheDocument();
+  });
+});
+
+describe("folder upload confirmation", () => {
+  const folder = (overwrites: (ConfirmedOverwriteDto & { path: string })[]) => (
+    <FolderConfirmDialog
+      folderConfirm={{
+        localPath: "/home/me/site",
+        remoteDir: "/srv",
+        preview: { folderName: "site", fileCount: 3, folderCount: 1, overwrites, skipped: [] },
+      }}
+      onCancel={vi.fn()}
+      onConfirm={vi.fn()}
+    />
+  );
+
+  it("marks each file with its link target and its in-place write", () => {
+    wrap(
+      folder([
+        { path: "/srv/site/link", linkTarget: "/srv/real.bin", inPlace: false },
+        { path: "/srv/site/locked", linkTarget: null, inPlace: true },
+        { path: "/srv/site/plain", ...plain },
+      ]),
+    );
+    const [link, locked, other] = within(screen.getByRole("dialog")).getAllByRole("listitem");
+    const entry = testI18n.t("fileBrowser.folderUpload.inPlaceEntry");
+    expect(within(link).getByText(linkText("/srv/real.bin"))).toBeInTheDocument();
+    expect(within(link).queryByText(entry)).not.toBeInTheDocument();
+    expect(within(locked).getByText(entry)).toBeInTheDocument();
+    expect(other.textContent).toBe("/srv/site/plain");
+    expect(screen.getByText(inPlaceText())).toBeInTheDocument();
+  });
+
+  it("shows no in-place notice when every file is replaced as a whole", () => {
+    wrap(folder([{ path: "/srv/site/plain", ...plain }]));
+    expect(screen.queryByText(inPlaceText())).not.toBeInTheDocument();
+  });
+});

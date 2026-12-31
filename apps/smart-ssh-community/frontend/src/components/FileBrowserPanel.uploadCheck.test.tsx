@@ -11,6 +11,7 @@ import {
   sftpElevationEnable,
   sftpExists,
   sftpList,
+  sftpOverwritePreview,
   sftpReadText,
   sftpRename,
   sftpUpload,
@@ -155,6 +156,35 @@ describe("FileBrowserPanel upload and rename checks (issue #2270)", () => {
         { linkTarget: null, inPlace: false },
       ),
     );
+  });
+
+  // Issue #2275: the preview refuses what would not be uploaded.
+  it("a refused overwrite preview opens no dialog and names the reason", async () => {
+    vi.mocked(sftpList).mockResolvedValue([fileEntry]);
+    vi.mocked(loadFileManagerColumnWidths).mockResolvedValue({});
+    vi.mocked(sftpExists).mockResolvedValue(true);
+    vi.mocked(sftpOverwritePreview).mockRejectedValue({
+      message: "roh",
+      code: "SFTP_REPLACE_LINK_UNRESOLVED",
+    });
+    vi.mocked(pickUploadFiles).mockResolvedValue(["/local/a.txt"]);
+
+    renderPanel();
+    await screen.findByText(/a\.txt/);
+    fireEvent.click(screen.getByText("Hochladen"));
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "error",
+          message: expect.stringContaining(
+            testI18n.t("errors.SFTP_REPLACE_LINK_UNRESOLVED"),
+          ),
+        }),
+      ),
+    );
+    expect(sftpUpload).not.toHaveBeenCalled();
+    expect(screen.queryByText("Datei überschreiben?")).not.toBeInTheDocument();
   });
 
   it("an existence check that fails uploads nothing and reports the failure", async () => {

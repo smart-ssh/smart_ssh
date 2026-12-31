@@ -20,6 +20,17 @@ const TEXT_ASSERTION_LANGUAGES = SUPPORTED_LANGUAGES.filter(
 const fakeT = (key: string) => `translated:${key}`;
 
 describe("translateErrorCode", () => {
+  // Issue #2275: the temporary file name is only in the backend message.
+  it.each(["SFTP_REPLACE_RENAME_FAILED", "SFTP_REPLACE_TEMP_LEFT"])(
+    "appends the temporary file path for %s",
+    (code) => {
+      expect(
+        translateErrorCode(fakeT, code, "raw: it's kept: '/srv/.smartssh-tmp-ab12'"),
+      ).toBe(`translated:errors.${code} (/srv/.smartssh-tmp-ab12)`);
+      expect(translateErrorCode(fakeT, code, "raw without a path")).toBe(`translated:errors.${code}`);
+    },
+  );
+
   // Issue #1173: hop, kind and offered algorithms come from the backend message.
   it("appends the backend message for SSH_NO_COMMON_ALGORITHM", () => {
     expect(
