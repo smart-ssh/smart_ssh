@@ -68,6 +68,61 @@ async fn test_folder_download_with_a_refused_entry_creates_no_file_for_it() {
 }
 
 #[tokio::test]
+async fn test_folder_download_creates_no_folder_for_a_refused_nested_folder() {
+    let _windows = ForceWindowsNameRules::new();
+    let s = setup().await;
+    let _ = s
+        .remote
+        .clone()
+        .with_dir("/srv/data")
+        .with_listed_dir("/srv/data/com1")
+        .with_file("/srv/data/com1/a.txt", b"x".to_vec());
+    let target = tempfile::tempdir().unwrap();
+
+    let err = download_entry_to(
+        &s.emitter,
+        &s.session,
+        &channel(&s),
+        s.session_id,
+        "/srv/data",
+        target.path(),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(err.code, CODE, "{}", err.message);
+    // The accepted root was created, the refused folder inside it was not.
+    assert!(target.path().join("data").is_dir());
+    assert!(!target.path().join("data").join("com1").exists());
+}
+
+#[tokio::test]
+async fn test_folder_download_of_a_refused_folder_creates_nothing() {
+    let _windows = ForceWindowsNameRules::new();
+    let s = setup().await;
+    let _ = s
+        .remote
+        .clone()
+        .with_dir("/srv/aux")
+        .with_file("/srv/aux/a.txt", b"x".to_vec());
+    let target = tempfile::tempdir().unwrap();
+
+    let err = download_entry_to(
+        &s.emitter,
+        &s.session,
+        &channel(&s),
+        s.session_id,
+        "/srv/aux",
+        target.path(),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(err.code, CODE, "{}", err.message);
+    assert_eq!(std::fs::read_dir(target.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
 async fn test_open_locally_of_a_refused_name_creates_no_file() {
     let _windows = ForceWindowsNameRules::new();
     let s = setup().await;

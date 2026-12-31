@@ -17,8 +17,11 @@ use std::path::Path;
 mod acl;
 #[cfg(unix)]
 mod create;
-#[cfg(any(windows, test))]
+// The pure name rule is public on every system (the file browser applies it to
+// server-supplied names); the rest only feeds the Windows check.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
 mod rules;
+pub use rules::reserved_component;
 #[cfg(any(windows, test))]
 pub(crate) use rules::DaclRule;
 #[cfg(windows)]

@@ -908,42 +908,23 @@ impl Drop for ForceWindowsNameRules {
 fn is_safe_local_segment(name: &str, windows: bool) -> bool {
     use std::path::{Component, Path};
     let mut components = Path::new(name).components();
-    // The rules apply to the segment as the path sees it, which is what
-    // `join` hands to the file system (`CON/` is `CON`).
     match (components.next(), components.next()) {
         (Some(Component::Normal(segment)), None) => {
-            !(windows && (name.contains(':') || windows_cannot_store(&segment.to_string_lossy())))
+            // Callers join the whole name, so on Windows it must be the
+            // segment the rules look at (`report./` is not `report.`).
+            !windows || (segment == name && !windows_cannot_store(name))
         }
         _ => false,
     }
 }
 
-/// Windows removes dots and spaces at the end of a name, and some names stand
-/// for a device, with or without an extension. A `:` (refused by the caller)
-/// would name a data stream of another file.
-fn windows_cannot_store(segment: &str) -> bool {
-    if segment.ends_with(['.', ' ']) {
-        return true;
-    }
-    let stem = segment
-        .split('.')
-        .next()
-        .unwrap_or(segment)
-        .trim_end_matches(' ');
-    if ["CON", "PRN", "AUX", "NUL"]
-        .iter()
-        .any(|device| stem.eq_ignore_ascii_case(device))
-    {
-        return true;
-    }
-    let Some((port, number)) = stem.split_at_checked(3) else {
-        return false;
-    };
-    (port.eq_ignore_ascii_case("COM") || port.eq_ignore_ascii_case("LPT"))
-        && matches!(
-            number,
-            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-        )
+/// Windows removes dots and spaces at the end of a name, a separator of either
+/// kind makes it more than one name, and some names stand for a device or a
+/// data stream.
+fn windows_cannot_store(name: &str) -> bool {
+    name.ends_with(['.', ' '])
+        || name.contains(['/', '\\'])
+        || persistence_sqlite::reserved_component(name)
 }
 
 #[cfg(test)]

@@ -598,15 +598,20 @@ Wie „Edit with…“ in Transfer-Clients:
 
    Unter Windows entsteht eine Datei vom Server lokal nur unter einem Namen,
    den Windows genau so behält. Abgelehnt werden ein Name mit `:` (dort
-   bezeichnet er einen Datenstrom), ein Name, der auf Punkt oder Leerzeichen
-   endet (Windows entfernt beides), und die Gerätenamen `CON`, `PRN`, `AUX`,
-   `NUL`, `COM1`–`COM9` und `LPT1`–`LPT9`, ohne Rücksicht auf
+   bezeichnet er einen Datenstrom) oder mit `/` oder `\`, ein Name, der auf
+   Punkt oder Leerzeichen endet (Windows entfernt beides), und die Gerätenamen
+   `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`–`COM9` und
+   `LPT1`–`LPT9`, ohne Rücksicht auf
    Groß-/Kleinschreibung, mit und ohne Endung, auch mit Leerzeichen vor der
    Endung und mit ¹, ² oder ³ statt 1, 2 oder 3. Das gilt für Download,
    Ordner-Download (ein solcher Eintrag wird wie jeder andere abgelehnte Name
    behandelt), „Lokal öffnen“ und „Datei kopieren“. Die Meldung sagt, dass
    Windows unter diesem Namen keine Datei speichern kann, und nennt den Namen.
-   Unter macOS und Linux sind solche Namen erlaubt.
+   Unter macOS und Linux sind Namen mit `:` oder `\`, mit Punkt oder
+   Leerzeichen am Ende und Gerätenamen erlaubt.
+   Ausnahme: „Herunterladen nach…“ für eine einzelne Datei prüft den Namen
+   nicht. Der Name vom Server ist dort nur der Vorschlag im Speichern-Dialog;
+   Ziel und Name wählt der Nutzer.
 3. **Überwachen** der lokalen Datei, solange sie in Bearbeitung ist.
 4. **Änderung erkannt** (der Nutzer speichert im Programm): Die App meldet
    „Datei X wurde lokal geändert. Auf den Server hochladen?“.

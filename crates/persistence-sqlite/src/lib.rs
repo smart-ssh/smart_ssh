@@ -13,6 +13,8 @@ mod chat_session_store;
 /// verschlüsselten Datenbank statt im Schlüsselbund.
 mod credential_store;
 mod data_dir_trust;
+/// Names Windows reads as a device or a data stream (Spec 0054, part 4).
+pub use data_dir_trust::reserved_component;
 /// Spec 0101, A4/A6–A8: Dateizustand erkennen, mit Schlüssel öffnen,
 /// Klartext-Datei umwandeln.
 mod encryption;

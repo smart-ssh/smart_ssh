@@ -98,7 +98,9 @@ const ENDING_IN_DOT_OR_SPACE: [&str; 8] = [
 /// Every device name, lower and upper case, bare, with one and two
 /// extensions, with spaces before the extension, and the superscript digits.
 fn device_names() -> Vec<String> {
-    let mut devices: Vec<String> = ["CON", "PRN", "AUX", "NUL"].map(String::from).into();
+    let mut devices: Vec<String> = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+        .map(String::from)
+        .into();
     for port in ["COM", "LPT"] {
         for number in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"] {
             devices.push(format!("{port}{number}"));
@@ -121,8 +123,24 @@ fn test_windows_refuses_names_ending_in_a_dot_or_space() {
     for name in ENDING_IN_DOT_OR_SPACE {
         assert!(!is_safe_local_segment(name, true), "{name:?}");
     }
-    // A trailing separator does not hide the end of the segment.
-    for name in ["report./", "NUL/"] {
+}
+
+/// Callers join the whole name, not the segment the path parser sees: a name
+/// with a separator of either kind is refused, even where the parser would
+/// drop it.
+#[test]
+fn test_windows_refuses_a_separator_of_either_kind() {
+    for name in [
+        "report./",
+        "report/",
+        "report/.",
+        "NUL/",
+        "report\\",
+        "report.\\",
+        "a\\b",
+        "a\\nul",
+        "x\\..\\y",
+    ] {
         assert!(!is_safe_local_segment(name, true), "{name:?}");
     }
 }

@@ -131,12 +131,12 @@ pub(crate) fn allow_ace_refuses(
 const RESERVED_DEVICE_NAMES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 
 /// Whether a path component names a DOS device or an NTFS stream, which
-/// Windows maps to something other than the folder the name suggests:
+/// Windows maps to something other than the file or folder the name suggests:
 /// `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`..`COM9`,
 /// `LPT1`..`LPT9` (also with the superscript digits and with an extension or
 /// trailing spaces, e.g. `nul.txt`), and any name with a `:` (stream syntax,
 /// including `::$INDEX_ALLOCATION` and `:$I30:$INDEX_ALLOCATION`).
-pub(crate) fn reserved_component(name: &str) -> bool {
+pub fn reserved_component(name: &str) -> bool {
     if name.contains(':') {
         return true;
     }
