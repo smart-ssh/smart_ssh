@@ -9,6 +9,7 @@ import type { ConfirmedOverwriteDto } from "../../api/types";
 import { testI18n } from "../../testI18n";
 import { EditUploadDialog } from "./EditUploadDialog";
 import { FolderConfirmDialog } from "./FolderConfirmDialog";
+import { FolderSummaryDialog } from "./FolderSummaryDialog";
 import { UploadConflictDialog } from "./UploadConflictDialog";
 
 const linked: ConfirmedOverwriteDto = { linkTarget: "/srv/real.bin", inPlace: true };
@@ -113,5 +114,28 @@ describe("folder upload confirmation", () => {
   it("shows no in-place notice when every file is replaced as a whole", () => {
     wrap(folder([{ path: "/srv/site/plain", ...plain }]));
     expect(screen.queryByText(severalText())).not.toBeInTheDocument();
+  });
+});
+
+describe("folder upload summary", () => {
+  it("names a replace error in the user's language", () => {
+    wrap(
+      <FolderSummaryDialog
+        folderSummary={{
+          folderName: "site",
+          filesUploaded: 0,
+          foldersCreated: 0,
+          skipped: [],
+          failed: [
+            { path: "/srv/site/a", error: "raw", errorCode: "SFTP_REPLACE_LINK_CHANGED" },
+          ],
+          notAttempted: 0,
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+    const [entry] = within(screen.getByRole("dialog")).getAllByRole("listitem");
+    expect(entry).toHaveTextContent(testI18n.t("errors.SFTP_REPLACE_LINK_CHANGED"));
+    expect(entry).not.toHaveTextContent("raw");
   });
 });
