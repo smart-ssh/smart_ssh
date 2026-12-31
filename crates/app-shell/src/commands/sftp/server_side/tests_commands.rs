@@ -218,6 +218,15 @@ struct Fixture {
     elevated: MockSftpSession,
 }
 
+fn elevated_sftp(sudo_auth: SudoAuth, sftp: &MockSftpSession) -> ElevatedSftp {
+    ElevatedSftp {
+        target_user: "root".to_string(),
+        sudo_auth,
+        server_logging: false,
+        sftp: Box::new(sftp.clone()),
+    }
+}
+
 fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
     let exec = Exec {
         seen: Arc::default(),
@@ -241,15 +250,7 @@ fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
         .with_real_path(".", "/home/u");
     let registry = ElevatedSftpRegistry::default();
     let session_id = SessionId::new_v4();
-    registry.insert_for_tests(
-        session_id,
-        ElevatedSftp {
-            target_user: "root".to_string(),
-            sudo_auth,
-            server_logging: false,
-            sftp: Box::new(elevated.clone()),
-        },
-    );
+    registry.insert_for_tests(session_id, elevated_sftp(sudo_auth, &elevated));
     Fixture {
         session,
         registry,
@@ -265,6 +266,15 @@ impl Fixture {
     }
     fn commands(&self) -> Seen {
         self.exec.seen.lock().unwrap().clone()
+    }
+    /// Registers a new password-less elevated channel over the given file
+    /// system.
+    fn use_elevated(&mut self, elevated: MockSftpSession) {
+        self.registry.insert_for_tests(
+            self.session_id,
+            elevated_sftp(SudoAuth::Nopasswd, &elevated),
+        );
+        self.elevated = elevated;
     }
 }
 
@@ -323,6 +333,112 @@ async fn test_a_relative_selection_runs_on_the_server_as_an_absolute_path() {
         assert!(command.contains("/home/u"), "{command}");
     }
     assert!(commands[2].contains("/home/u/t"), "{}", commands[2]);
+}
+
+/// Issue #2013: the default home view sends relative paths. A recursive delete
+/// of a folder there is one server command on the absolute path, started
+/// through the split exec, with no SFTP change.
+#[tokio::test]
+async fn test_a_recursive_delete_in_the_home_view_runs_as_one_server_command() {
+    for selected in ["./d", "d"] {
+        let mut f = fixture(0, SudoAuth::Nopasswd);
+        finishing_split(&mut f);
+        delete_impl(&f.session, &f.channel(), selected)
+            .await
+            .unwrap();
+        let commands = f.commands();
+        assert_eq!(commands.len(), 1, "{selected}: {commands:?}");
+        let command = &commands[0].0;
+        assert!(command.contains("rm -rf --"), "{command}");
+        assert!(command.contains("/home/u"), "{command}");
+        // The removed name is the selected one.
+        assert!(command.contains(&quoted_twice("; n='d';")), "{command}");
+        assert_eq!(*f.exec.elevated_starts.lock().unwrap(), [false]);
+        assert_no_sftp_change(&f);
+    }
+}
+
+/// Issue #2013: the home folder cannot be resolved (no answer, or an answer
+/// that is not absolute): delete, chmod and chown end without changes, with
+/// neither a server command nor the checked steps.
+#[tokio::test]
+async fn test_an_unresolved_home_folder_ends_the_action_without_changes() {
+    for answer in [None, Some("home/u")] {
+        let mut f = fixture(0, SudoAuth::Nopasswd);
+        let mut elevated = MockSftpSession::new().with_file("/t", "x");
+        if let Some(answer) = answer {
+            elevated = elevated.with_real_path(".", answer);
+        }
+        f.use_elevated(elevated);
+        let channel = f.channel();
+        let errors = [
+            delete_impl(&f.session, &channel, "./t").await.unwrap_err(),
+            chmod_impl(&f.session, &channel, "./t", 0o700, true, false)
+                .await
+                .unwrap_err(),
+            chown_impl(&f.session, &channel, "./t", Some("0"), None, true)
+                .await
+                .unwrap_err(),
+        ];
+        for err in errors {
+            assert_eq!(
+                err.code,
+                Some("SSH_SFTP_TREE_CHANGED"),
+                "{answer:?}: {err:?}"
+            );
+        }
+        assert!(f.commands().is_empty(), "{answer:?}: {:?}", f.commands());
+        assert_no_sftp_change(&f);
+    }
+}
+
+/// Issue #2013: a link in the home path. The server answers the lookup with
+/// the link's target, so the server command is built from the target; the
+/// error of a refused run still names the path as selected.
+#[tokio::test]
+async fn test_a_link_in_the_home_path_builds_the_server_command_from_the_target() {
+    use app_logic::sftp_ops::server_side::EXIT_PATH_CHANGED;
+    for exit_code in [0, EXIT_PATH_CHANGED] {
+        let mut f = fixture(exit_code, SudoAuth::Nopasswd);
+        // Models only the answer for `.` of a home `/home/u` that links to
+        // `/data/u`.
+        f.use_elevated(
+            MockSftpSession::new()
+                .with_file("/t", "x")
+                .with_real_path(".", "/data/u"),
+        );
+        finishing_split(&mut f);
+        let result = delete_impl(&f.session, &f.channel(), "./d").await;
+        if exit_code == 0 {
+            result.unwrap();
+        } else {
+            let err = result.unwrap_err();
+            assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{err:?}");
+            assert!(err.message.contains("./d"), "{}", err.message);
+            assert!(!err.message.contains("/data/u"), "{}", err.message);
+        }
+        let commands = f.commands();
+        assert_eq!(commands.len(), 1, "{commands:?}");
+        assert!(commands[0].0.contains("/data/u"), "{}", commands[0].0);
+        assert!(!commands[0].0.contains("/home/u"), "{}", commands[0].0);
+        assert!(
+            commands[0].0.contains(&quoted_twice("; n='d';")),
+            "{}",
+            commands[0].0
+        );
+        assert_no_sftp_change(&f);
+    }
+}
+
+/// `fragment` of the script as it appears inside the two `sh -c` quotings of a
+/// server command.
+fn quoted_twice(fragment: &str) -> String {
+    use ssh_manager_core::ssh::elevated::shell_single_quote;
+    let inside = |s: &str| {
+        let quoted = shell_single_quote(s);
+        quoted[1..quoted.len() - 1].to_string()
+    };
+    inside(&inside(fragment))
 }
 
 /// A split-start transport that finishes at once.

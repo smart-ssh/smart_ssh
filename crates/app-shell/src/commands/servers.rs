@@ -223,12 +223,14 @@ pub async fn delete_server(
     let result = app_logic::servers::delete_server(
         state.profile_store.as_ref(),
         state.credential_store.as_ref(),
+        &state.security_store,
         id,
         confirm,
         state.session_extension.as_deref(),
     )
     .await?;
     if result.executed {
+        crate::mcp_settings::forget_allowed_server_live(&state, id);
         // Issue #1195: drop the id from the "notice dismissed" list. The
         // server is gone either way; a failed settings write must not turn
         // the delete into an error, but it is not silent.
@@ -263,12 +265,14 @@ pub async fn delete_unusable_server(
     let result = app_logic::servers::delete_unusable_server(
         state.profile_store.as_ref(),
         state.credential_store.as_ref(),
+        &state.security_store,
         id,
         confirm,
         state.session_extension.as_deref(),
     )
     .await?;
     if result.executed {
+        crate::mcp_settings::forget_allowed_server_live(&state, id);
         if let Err(err) = crate::ui_preferences::forget_deleted_server(&app, &id.0.to_string()) {
             tracing::warn!(error = %err.message, "could not clear elevation notice preference");
         }

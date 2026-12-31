@@ -10,6 +10,7 @@
 //! back, compare, mark, then remove" can be tested without a window.
 
 use persistence_sqlite::SqliteSecurityStore;
+pub use persistence_sqlite::MCP_ALLOWED_SERVERS_KEY;
 use serde_json::Value;
 
 use crate::error::CommandResult;
@@ -79,7 +80,7 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
                     .as_str()
                     .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
         }
-        LOCAL_SERVER_TAGS_KEY | "mcpServerAllowedServerIds" => string_array(value),
+        LOCAL_SERVER_TAGS_KEY | MCP_ALLOWED_SERVERS_KEY => string_array(value),
         FILE_TYPE_PROGRAMS_KEY => value.as_object().is_some_and(|programs| {
             programs.len() <= 1_000
                 && programs
@@ -89,6 +90,22 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
         "elevatedIdleTimeoutMinutes" | "mcpServerConfirmTimeoutSecs" => small_int(value),
         _ => false,
     }
+}
+
+/// Error code of a failed read or write of a security setting.
+pub const SETTINGS_FAILED: &str = "SECURITY_SETTINGS_FAILED";
+
+/// Removes `id` from the stored MCP allow list when its server is deleted, so
+/// a server restored later under the same id is not exposed to MCP clients
+/// without a new decision. A failure is an error, never "nothing to do": a
+/// database that cannot be read or a move out of `settings.json` that has not
+/// finished means the list cannot be trusted.
+pub async fn forget_allowed_server(
+    db: &SqliteSecurityStore,
+    id: ssh_manager_core::shared::ServerId,
+) -> CommandResult<()> {
+    use crate::error::ResultCodeExt;
+    db.forget_servers(&[id.0]).await.or_code(SETTINGS_FAILED)
 }
 
 /// What the move does with a value of the wrong shape: `true` fails the move
@@ -121,6 +138,11 @@ pub trait LegacySettingsFile: Sync {
 ///   once if the database has none yet. Security keys found
 ///   in it are reported once at `warn` (key names only, no values) and
 ///   returned for removal; a failed removal is retried at the next start.
+///
+/// Every run also drops the MCP allow-list entries that have no server. With
+/// the marker set this is the first step, so an unreadable file or an error
+/// while taking over the file type programs does not skip it; on the first run
+/// it happens before the marker is set.
 pub async fn migrate_security_settings(
     db: &SqliteSecurityStore,
     legacy: &dyn LegacySettingsFile,
@@ -129,25 +151,18 @@ pub async fn migrate_security_settings(
         .migration_state()
         .await
         .map_err(|e| format!("security settings migration state unreadable: {e}"))?;
-    let mut entries = legacy
-        .read_security_entries()
-        .map_err(|e| format!("settings.json could not be read: {}", e.message))?;
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-
     if state.settings_done {
-        settle_file_type_programs(db, &entries).await?;
-        if !entries.is_empty() {
-            let keys: Vec<String> = entries.into_iter().map(|(k, _)| k).collect();
-            tracing::warn!(
-                keys = ?keys,
-                "security settings found in settings.json after they moved into the database; \
-                 ignored and removed (Spec 0101, A12.1)"
-            );
-            return Ok(keys);
-        }
-        return Ok(Vec::new());
+        // Neither step depends on the other: both run, both errors are kept.
+        let swept = sweep_allow_list(db).await;
+        let rest = after_move(db, legacy).await;
+        return match (swept, rest) {
+            (Ok(()), rest) => rest,
+            (Err(sweep), Ok(_)) => Err(sweep),
+            (Err(sweep), Err(rest)) => Err(format!("{sweep}; {rest}")),
+        };
     }
 
+    let entries = file_entries(legacy)?;
     if !entries.is_empty() {
         // A value the database already has is newer than the file (an earlier
         // run of this move that failed late, or a write by the user): never
@@ -177,6 +192,8 @@ pub async fn migrate_security_settings(
         }
     }
     settle_file_type_programs(db, &entries).await?;
+    // Before the marker: until the adopted list is swept, no reader gets it.
+    sweep_allow_list(db).await?;
     db.mark_settings_done()
         .await
         .map_err(|e| format!("security settings move could not be marked: {e}"))?;
@@ -188,6 +205,42 @@ pub async fn migrate_security_settings(
         );
     }
     Ok(keys)
+}
+
+/// A start after the move: takes over the file type programs if the database
+/// has none yet and returns the file's security keys for removal.
+async fn after_move(
+    db: &SqliteSecurityStore,
+    legacy: &dyn LegacySettingsFile,
+) -> Result<Vec<String>, String> {
+    let entries = file_entries(legacy)?;
+    settle_file_type_programs(db, &entries).await?;
+    let keys: Vec<String> = entries.into_iter().map(|(k, _)| k).collect();
+    if !keys.is_empty() {
+        tracing::warn!(
+            keys = ?keys,
+            "security settings found in settings.json after they moved into the database; \
+             ignored and removed (Spec 0101, A12.1)"
+        );
+    }
+    Ok(keys)
+}
+
+/// The security entries of the file, sorted by key.
+fn file_entries(legacy: &dyn LegacySettingsFile) -> Result<Vec<(String, Value)>, String> {
+    let mut entries = legacy
+        .read_security_entries()
+        .map_err(|e| format!("settings.json could not be read: {}", e.message))?;
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(entries)
+}
+
+/// Drops every MCP allow-list entry without a server, such as the ids of
+/// servers deleted by a version that did not clean the list.
+async fn sweep_allow_list(db: &SqliteSecurityStore) -> Result<(), String> {
+    db.forget_missing_servers()
+        .await
+        .map_err(|e| format!("the MCP allow list could not be cleaned: {e}"))
 }
 
 /// Makes sure the database holds the programs per file type from now on.
@@ -308,6 +361,17 @@ mod tests {
         }
     }
 
+    /// A `settings.json` that cannot be read.
+    struct Damaged;
+    impl LegacySettingsFile for Damaged {
+        fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>> {
+            Err(crate::error::CommandError::with_code(
+                "damaged",
+                "SETTINGS_STORE_UNREADABLE",
+            ))
+        }
+    }
+
     /// Runs the move and removes the returned keys, as the caller does.
     async fn migrate_and_remove(db: &SqliteSecurityStore, file: &FakeFile) -> Result<(), String> {
         let keys = migrate_security_settings(db, file).await?;
@@ -396,6 +460,114 @@ mod tests {
         assert!(planted.0.lock().unwrap().is_empty());
     }
 
+    const NIL: &str = "00000000-0000-0000-0000-000000000000";
+
+    /// A database with one server, and an allow list naming it (upper case),
+    /// the local pseudo-server, a non-id and a server that no longer exists.
+    async fn db_with_a_stale_list(dir: &std::path::Path) -> (SqliteSecurityStore, Value, Value) {
+        use ssh_manager_core::profiles::ProfileStore;
+        let profiles = SqliteProfileStore::connect_plaintext(&dir.join("db.sqlite"))
+            .await
+            .unwrap();
+        let server = crate::test_support::ServerBuilder::new().name("s").build();
+        profiles.create_server(&server).await.unwrap();
+        let present = server.id.0.to_string().to_uppercase();
+        let gone = uuid::Uuid::new_v4().to_string();
+        let stale = json!([present, NIL, "not-a-uuid", gone]);
+        let swept = json!([present, NIL, "not-a-uuid"]);
+        let db = profiles.security_store(tokio::runtime::Handle::current());
+        (db, stale, swept)
+    }
+
+    /// Issue #2082: ids left on the list by a version that did not clean it go
+    /// at start-up. Fails without the sweep on the "already moved" path.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2082_every_start_drops_listed_ids_without_a_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, stale, swept) = db_with_a_stale_list(dir.path()).await;
+        db.set_settings(&[(MCP_ALLOWED_SERVERS_KEY, stale)])
+            .await
+            .unwrap();
+        db.mark_settings_done().await.unwrap();
+
+        migrate_security_settings(&db, &FakeFile::new(&[]))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            db.get_setting(MCP_ALLOWED_SERVERS_KEY).await.unwrap(),
+            Some(swept)
+        );
+    }
+
+    /// Issue #2082: an old file that cannot be read, or file type programs that
+    /// cannot be stored, do not skip the sweep of a later start. Fails when the
+    /// sweep runs after either step.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2082_a_failing_later_step_does_not_skip_the_sweep() {
+        for unreadable_file in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let (db, stale, swept) = db_with_a_stale_list(dir.path()).await;
+            db.set_settings(&[(MCP_ALLOWED_SERVERS_KEY, stale)])
+                .await
+                .unwrap();
+            db.mark_settings_done().await.unwrap();
+
+            let result = if unreadable_file {
+                migrate_security_settings(&db, &Damaged).await
+            } else {
+                // No programs stored yet, so the step has to insert them.
+                db.fail_file_type_program_inserts().await.unwrap();
+                migrate_security_settings(&db, &FakeFile::new(&[])).await
+            };
+
+            assert!(result.is_err(), "unreadable file: {unreadable_file}");
+            assert_eq!(
+                db.get_setting(MCP_ALLOWED_SERVERS_KEY).await.unwrap(),
+                Some(swept),
+                "unreadable file: {unreadable_file}"
+            );
+        }
+    }
+
+    /// Issue #2082: the list the one-time move adopts from the file is swept
+    /// too. Fails without the sweep on the move path.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2082_the_move_sweeps_the_list_it_adopts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, stale, swept) = db_with_a_stale_list(dir.path()).await;
+        let file = FakeFile::new(&[(MCP_ALLOWED_SERVERS_KEY, stale)]);
+
+        migrate_security_settings(&db, &file).await.unwrap();
+
+        assert_eq!(
+            db.get_setting(MCP_ALLOWED_SERVERS_KEY).await.unwrap(),
+            Some(swept)
+        );
+        assert!(db.migration_state().await.unwrap().settings_done);
+    }
+
+    /// Issue #2082: a sweep that fails leaves the move unfinished, so no
+    /// reader gets the unswept list. Fails if the sweep runs after the marker
+    /// or its error is dropped.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2082_a_failed_sweep_leaves_the_move_unfinished() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, stale, _) = db_with_a_stale_list(dir.path()).await;
+        db.set_settings(&[
+            (MCP_ALLOWED_SERVERS_KEY, stale),
+            (FILE_TYPE_PROGRAMS_KEY, json!({})),
+        ])
+        .await
+        .unwrap();
+        db.fail_inserts_into("security_settings").await.unwrap();
+
+        let result = migrate_security_settings(&db, &FakeFile::new(&[])).await;
+
+        assert!(result.is_err());
+        assert!(!db.migration_state().await.unwrap().settings_done);
+    }
+
     /// Issue #2111, review: a database created empty is settled with its move
     /// markers and holds no value; the start-up adopts nothing from the file,
     /// also after an interrupted first open.
@@ -480,15 +652,6 @@ mod tests {
     /// marker, so the next start retries once the file is repaired.
     #[tokio::test(flavor = "multi_thread")]
     async fn test_1719_unreadable_file_is_no_move_and_sets_no_marker() {
-        struct Damaged;
-        impl LegacySettingsFile for Damaged {
-            fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>> {
-                Err(crate::error::CommandError::with_code(
-                    "damaged",
-                    "SETTINGS_STORE_UNREADABLE",
-                ))
-            }
-        }
         let dir = tempfile::tempdir().unwrap();
         let db = db(dir.path()).await;
 

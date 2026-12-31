@@ -149,7 +149,16 @@ pub async fn start_new_chat(
         None
     };
 
+    // Issue #2047: no request of the new chat is answered yet, so each message
+    // until then takes the current notes into the snapshot. The
+    // record's lock is held across the history change, so no note entry can be
+    // recorded in between (see `announce_note_changes`).
     {
+        let _record = session.ai.announced_notes.lock().await;
+        session
+            .ai
+            .note_snapshot_open
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         let mut chat_session_id = session.persistence.chat_session_id.lock().await;
         let mut context = session.ai.context.lock().await;
         let mut summary = session.ai.summary.lock().await;
@@ -157,6 +166,10 @@ pub async fn start_new_chat(
             ssh_manager_core::sync::lock_tolerating_poison(&session.safety.mcp_origin_flags);
         // Kontext-Lock nur für diese reinen Speicheroperationen.
         context.history.retain(is_os_banner);
+        session
+            .ai
+            .outdated_note_prefix
+            .store(0, std::sync::atomic::Ordering::SeqCst);
         flags.clear();
         flags.resize(context.history.len(), false);
         *summary = None;
@@ -200,6 +213,7 @@ mod tests {
     use super::*;
     use crate::events::TestEmitter;
     use crate::orchestration::test_support::*;
+    use crate::test_support::server_note_section;
     use ssh_manager_core::ai::{AiEvent, ChatMessage};
     use std::sync::atomic::Ordering;
 
@@ -237,6 +251,55 @@ mod tests {
         }
         *session.safety.mcp_origin_flags.lock().unwrap() = vec![false, false];
         (session, store, id, tmp)
+    }
+
+    /// Issue #2047 review: reopening the note snapshot and clearing the history
+    /// are one step under the record's lock, so no note entry is recorded
+    /// between them.
+    #[tokio::test]
+    async fn test_new_chat_reopens_the_snapshot_and_clears_the_history_under_one_lock() {
+        // Not persisted: no title is generated first, which reads the parts too.
+        let session = test_session(Vec::new(), MockSshTransport::default());
+        let emitter = TestEmitter::default();
+        // Holds the context, which the new chat locks to clear the history.
+        let context = session.ai.context.lock().await;
+        let mut new_chat = Box::pin(start_new_chat(&session, Uuid::new_v4(), &emitter, None));
+        assert!(futures::poll!(new_chat.as_mut()).is_pending());
+        assert!(session.ai.announced_notes.try_lock().is_err());
+        drop(context);
+        new_chat.await.unwrap();
+    }
+
+    /// Issue #2047: the new chat has sent nothing yet, so its first message
+    /// takes the current notes into the system text without an entry.
+    #[tokio::test]
+    async fn test_new_chat_reopens_the_note_snapshot() {
+        let (session, _store, _old_id, _tmp) = persisted_session().await;
+        let snapshot = vec![server_note_section(session.server_id, "web-1", "ALT")];
+        let newer = vec![server_note_section(session.server_id, "web-1", "NEU")];
+        session.ai.system_context_parts.lock().await.note_sections = snapshot.clone();
+        *session.ai.announced_notes.lock().await = snapshot;
+        // As after a resume: nothing of the new chat is outdated.
+        session.ai.outdated_note_prefix.store(9, Ordering::SeqCst);
+
+        start_new_chat(&session, Uuid::new_v4(), &TestEmitter::default(), None)
+            .await
+            .unwrap();
+
+        assert_eq!(session.ai.outdated_note_prefix.load(Ordering::SeqCst), 0);
+        assert!(
+            !crate::orchestration::announce_note_changes(
+                &session,
+                std::future::ready(newer.clone()),
+                crate::orchestration::HistoryPlacement::Append { persist: true }
+            )
+            .await
+        );
+        assert_eq!(
+            session.ai.system_context_parts.lock().await.note_sections,
+            newer
+        );
+        assert_eq!(*session.ai.announced_notes.lock().await, newer);
     }
 
     /// Issue #1507: after "new chat" the events carry no chat id until the

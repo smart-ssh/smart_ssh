@@ -36,6 +36,11 @@ async fn fixture_named(
     let db = SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
         .await
         .unwrap();
+    // The settings move is done on any database that reaches an import.
+    db.security_store(tokio::runtime::Handle::current())
+        .mark_settings_done()
+        .await
+        .unwrap();
     let now = Utc::now();
     let sid = ServerId::new();
     let r = CredentialRef::new(format!("server:{}:password", sid.0));
