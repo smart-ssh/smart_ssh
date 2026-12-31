@@ -56,11 +56,12 @@ where
     .await
 }
 
-/// [`collect_side_call_text`] on the session's own provider: a question whose
+/// [`collect_side_call_text`] on the session's own `provider`: a question whose
 /// id is open in the session's chat turn gets no outcome (the user's answer is
 /// the one outcome for that id), any other is cancelled.
 pub(crate) async fn collect_session_side_call_text<F, Fut>(
     session: &crate::session::Session,
+    provider: &dyn AiProvider,
     context: ssh_manager_core::ai::RedactedContext,
     on_usage: F,
 ) -> (String, SideCallEnd)
@@ -69,7 +70,7 @@ where
     Fut: std::future::Future<Output = ()>,
 {
     collect_side_call(
-        &*session.ai.provider,
+        provider,
         context,
         |request| session.refuse_provider_confirmation(request),
         on_usage,

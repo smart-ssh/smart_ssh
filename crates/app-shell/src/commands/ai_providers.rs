@@ -881,6 +881,15 @@ pub(super) async fn active_ai_provider_config(state: &AppState) -> CommandResult
     pick_active_provider(state.ai_provider_store.list().await.store_err()?)
 }
 
+/// The active provider, `None` when none is active (a connect then has no
+/// AI). A store that cannot be read is an error, not "no provider".
+pub(super) async fn find_active_ai_provider_config(
+    state: &AppState,
+) -> CommandResult<Option<AiProviderConfig>> {
+    let configs = state.ai_provider_store.list().await.store_err()?;
+    Ok(configs.into_iter().find(|c| c.is_active))
+}
+
 /// Reine Auswahl-Logik aus `active_ai_provider_config` herausgezogen (wie
 /// `missing_required_base_url`/`map_connect_result` an anderer Stelle in
 /// dieser Datei), damit sich der "kein aktiver Provider"-Fehlerfall ohne
@@ -891,12 +900,10 @@ pub(super) async fn active_ai_provider_config(state: &AppState) -> CommandResult
 /// die UI den Text übersetzen kann (§1 der Spec, Zeile "Kein aktiver
 /// KI-Provider beim Verbinden").
 fn pick_active_provider(configs: Vec<AiProviderConfig>) -> CommandResult<AiProviderConfig> {
-    configs.into_iter().find(|c| c.is_active).ok_or_else(|| {
-        CommandError::with_code(
-            "kein aktiver AI-Provider konfiguriert — bitte zuerst in den Einstellungen einrichten",
-            "AI_NO_ACTIVE_PROVIDER",
-        )
-    })
+    configs
+        .into_iter()
+        .find(|c| c.is_active)
+        .ok_or_else(app_logic::error::no_active_provider_error)
 }
 
 #[cfg(test)]

@@ -18,7 +18,7 @@ use crate::events::{
     emit_chat_response_empty, emit_chat_response_refused, emit_chat_response_truncated,
     emit_chat_text_delta, emit_chat_web_research_unavailable, EventEmitter,
 };
-use crate::session::Session;
+use crate::session::{Session, SessionProvider};
 use crate::state::{ActionId, SessionId};
 
 pub(super) use self::activity_funnel::emit_activity_event;
@@ -266,6 +266,7 @@ pub(crate) async fn wait_for_rate_limit_budget(
 /// der Wiederholversuch ohne Web-Werkzeuge läuft hier durch.
 async fn wait_before_main_send(
     session: &Session,
+    chat: &SessionProvider,
     session_id: SessionId,
     emitter: &dyn EventEmitter,
     estimated_tokens: usize,
@@ -276,7 +277,7 @@ async fn wait_before_main_send(
         () = async {
             wait_for_ai_request_slot(session).await;
             wait_for_rate_limit_budget(
-                &session.ai.provider_budget,
+                &chat.budget,
                 estimated_tokens,
                 emitter,
                 session_id,
@@ -323,6 +324,15 @@ pub async fn run_chat_turn(
     // Verbinden Zweitmeinung, Injection-Check oder Geheimnis-Schwärzung nicht
     // wie eingestellt eingerichtet werden konnten.
     super::action_exec::announce_session_setup_notices(session, session_id, emitter);
+    // A session without AI has no turn; the chat commands refuse it before
+    // they get here (`Session::require_chat_provider`).
+    let chat = match session.require_chat_provider() {
+        Ok(chat) => chat,
+        Err(err) => {
+            emit_chat_error(emitter, session_id, err.message, err.code);
+            return false;
+        }
+    };
     // Das Stopp-Flag wird NICHT hier zurückgesetzt, sondern in
     // `app_shell::commands::send_turn_impl` atomar mit dem Start des
     // Turns (Spec 0066: ein Reset erst hier, nach
@@ -401,6 +411,7 @@ pub async fn run_chat_turn(
 
         match run_one_round(
             session,
+            chat,
             session_id,
             emitter,
             profile_store,
@@ -559,6 +570,7 @@ seal_wrapper!(seal_for_note, NoteSuggestion);
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 async fn run_one_round(
     session: &Session,
+    chat: &SessionProvider,
     session_id: SessionId,
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
@@ -605,15 +617,15 @@ async fn run_one_round(
         };
     let estimated_tokens =
         crate::compaction::estimate_request_tokens(request_context.as_session_context());
-    if wait_before_main_send(session, session_id, emitter, estimated_tokens).await {
+    if wait_before_main_send(session, chat, session_id, emitter, estimated_tokens).await {
         emit_chat_response_cancelled(emitter, session_id);
         return RoundOutcome::StoppedBeforeSend;
     }
     // Issue #169: geklont, weil ein abgelehnter Request mit Web-Werkzeugen
     // genau einmal mit demselben (bereits kompaktierten und geschwärzten)
     // Kontext wiederholt wird, s. `AiError::WebResearchRejected` unten.
-    let mut stream = session.ai.provider.send(request_context.clone());
-    crate::events::emit_chat_ai_request_started(emitter, session_id, &session.ai.label);
+    let mut stream = chat.provider.send(request_context.clone());
+    crate::events::emit_chat_ai_request_started(emitter, session_id, &chat.label);
     let mut trace = RequestTrace::new();
     // Issue #169: höchstens ein Wiederholversuch ohne Web-Werkzeuge je
     // Anfrage, nie eine Schleife.
@@ -681,7 +693,7 @@ async fn run_one_round(
         };
         let Some(event) = next else {
             drop(stream);
-            trace.log_finished(session, "stopped_by_user");
+            trace.log_finished(chat, "stopped_by_user");
             flush_text_buffer(session, &mut text_buffer).await;
             emit_chat_response_cancelled(emitter, session_id);
             return RoundOutcome::Finished;
@@ -703,7 +715,7 @@ async fn run_one_round(
             event,
             AiEvent::Retrying { .. } | AiEvent::WebContentIngested
         ) {
-            trace.log_first_content(session);
+            trace.log_first_content(chat);
         }
         match event {
             AiEvent::TextDelta(delta) => {
@@ -905,7 +917,7 @@ async fn run_one_round(
                 super::provider_notices::handle_confirmation(session, session_id, emitter, request);
             }
             AiEvent::Done => {
-                trace.log_finished(session, "done");
+                trace.log_finished(chat, "done");
                 flush_text_buffer(session, &mut text_buffer).await;
                 // Spec 0080, A2: nur
                 // bei `Done` (nicht bei `TextTruncated`/`Error`, s.
@@ -930,7 +942,7 @@ async fn run_one_round(
                 break;
             }
             AiEvent::TextTruncated => {
-                trace.log_finished(session, "done");
+                trace.log_finished(chat, "done");
                 // Spec 0065, Teil 2: der bis hierhin gestreamte Text bleibt
                 // gültig und sichtbar (genau wie bei `Done`) — zusätzlich
                 // ein eigenes Event, das das Frontend in einen Hinweis samt
@@ -953,17 +965,18 @@ async fn run_one_round(
                 // used` sichert das zusätzlich ab (ein zweiter landet im
                 // allgemeinen Fehlerzweig unten).
                 web_research_retry_used = true;
-                trace.log_finished(session, "error");
+                trace.log_finished(chat, "error");
                 drop(stream);
                 flush_text_buffer(session, &mut text_buffer).await;
-                session.ai.provider.disable_web_research();
+                chat.provider.disable_web_research();
                 emit_chat_web_research_unavailable(emitter, session_id);
-                if wait_before_main_send(session, session_id, emitter, estimated_tokens).await {
+                if wait_before_main_send(session, chat, session_id, emitter, estimated_tokens).await
+                {
                     emit_chat_response_cancelled(emitter, session_id);
                     return RoundOutcome::StoppedBeforeSend;
                 }
-                stream = session.ai.provider.send(request_context.clone());
-                crate::events::emit_chat_ai_request_started(emitter, session_id, &session.ai.label);
+                stream = chat.provider.send(request_context.clone());
+                crate::events::emit_chat_ai_request_started(emitter, session_id, &chat.label);
                 trace = RequestTrace::new();
             }
             // Issue #2044: the provider closed the stream while the user
@@ -977,13 +990,13 @@ async fn run_one_round(
                     code = err.code(),
                     "AI stream ended with an error after a long wait for the user",
                 );
-                trace.log_finished(session, "error_after_user_wait");
+                trace.log_finished(chat, "error_after_user_wait");
                 flush_text_buffer(session, &mut text_buffer).await;
                 break;
             }
             AiEvent::Error(err) => {
                 trace.log_finished(
-                    session,
+                    chat,
                     match err {
                         AiError::Timeout { .. } => "content_timeout",
                         AiError::TotalDeadline { .. } => "total_deadline",
@@ -996,7 +1009,7 @@ async fn run_one_round(
                 // message text (the provider line already carries it).
                 tracing::warn!(
                     session_id = %session_id,
-                    request_id = ?session.ai.provider.last_request_id(),
+                    request_id = ?chat.provider.last_request_id(),
                     code = err.code(),
                     "AI turn ended with an error",
                 );
@@ -1005,7 +1018,7 @@ async fn run_one_round(
                     session_id,
                     describe_ai_error(&err),
                     Some(err.code()),
-                    ai_error_details(&err, &session.ai.label, session.redactor.as_ref()),
+                    ai_error_details(&err, &chat.label, session.redactor.as_ref()),
                 );
                 break;
             }

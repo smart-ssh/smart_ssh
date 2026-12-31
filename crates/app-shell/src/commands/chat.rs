@@ -33,6 +33,8 @@ pub async fn send_chat_message(
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
     // Issue #1507: the user is active (a flag only, no content).
     session.note_user_input();
+    // Before the attachments are handed out: without AI nothing changes.
+    session.require_chat_provider()?;
     // Resolved and checked before anything else: an error sends nothing.
     // Registered chat content extensions take the ids (Issue #505, ADR 0141).
     let ids = attachment_ids.as_deref().unwrap_or(&[]);
@@ -271,6 +273,9 @@ async fn send_turn_impl<R: tauri::Runtime>(
     policy_store: &persistence_sqlite::SqlitePolicyStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
 ) -> CommandResult<()> {
+    // A session without AI takes no message: history, prompt history and
+    // attachments stay as they are.
+    session.require_chat_provider()?;
     let resend = text.is_none();
     if resend {
         let last_is_user_text = {
@@ -698,11 +703,16 @@ pub struct SessionAiProviderDto {
 pub async fn get_session_ai_provider(
     state: State<'_, AppState>,
     session_id: SessionId,
-) -> CommandResult<SessionAiProviderDto> {
+) -> CommandResult<Option<SessionAiProviderDto>> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
-    Ok(SessionAiProviderDto {
-        display_name: session.ai.label.clone(),
-        model: session.ai.model.clone(),
+    Ok(session_ai_provider(&session))
+}
+
+/// `None` for a session without AI.
+pub(crate) fn session_ai_provider(session: &Session) -> Option<SessionAiProviderDto> {
+    session.ai.chat.as_ref().map(|chat| SessionAiProviderDto {
+        display_name: chat.label.clone(),
+        model: chat.model.clone(),
     })
 }
 

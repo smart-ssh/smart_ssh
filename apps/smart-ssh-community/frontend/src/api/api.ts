@@ -337,7 +337,7 @@ export const answerProviderConfirmation = (
 /** Issue #1372: the provider name and model this session was pinned to at
  * connect time (shown in the chat header). */
 export const getSessionAiProvider = (sessionId: string) =>
-  invoke<{ displayName: string; model: string }>("get_session_ai_provider", { sessionId });
+  invoke<{ displayName: string; model: string } | null>("get_session_ai_provider", { sessionId });
 
 /** Issue #271, Spec 0034 §11: beginnt in der bestehenden Verbindung einen
  * neuen Chat (SSH, Terminal und Dateibrowser bleiben). Liefert die ID der

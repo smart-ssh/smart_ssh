@@ -26,7 +26,7 @@ use crate::events::{
     emit_note_shrink_succeeded, emit_note_shrink_suggested, emit_note_update_expired,
     emit_note_update_suggested, ActionResultPayload, EventEmitter,
 };
-use crate::session::Session;
+use crate::session::{Session, SessionProvider};
 use crate::state::{ActionId, SessionId};
 use crate::system_prompt::{
     note_format, note_update_rules, with_response_language, PromptLanguage,
@@ -216,10 +216,7 @@ pub(crate) async fn execute_note_update(
         profile_store,
         target,
         new_content.clone(),
-        NoteEditor::Ai {
-            provider: session.ai.label.clone(),
-            model: session.ai.model.clone(),
-        },
+        note_editor(session, persist),
     )
     .await
     {
@@ -252,6 +249,24 @@ pub(crate) async fn execute_note_update(
             )
             .await
         }
+    }
+}
+
+/// Who the note history names for an applied proposal: the session's chat
+/// provider. Without one (ADR: see docs/adr), an action of the app itself
+/// (`persist`) is the user's own "take over into note", and any other comes
+/// from an MCP client.
+fn note_editor(session: &Session, persist: bool) -> NoteEditor {
+    match session.chat_provider() {
+        Some(chat) => NoteEditor::Ai {
+            provider: chat.label.clone(),
+            model: chat.model.clone(),
+        },
+        None if persist => NoteEditor::User,
+        None => NoteEditor::Ai {
+            provider: "MCP client".to_string(),
+            model: "unknown".to_string(),
+        },
     }
 }
 
@@ -505,6 +520,10 @@ async fn ensure_session_title(
     let Some(chat_session_id) = *session.persistence.chat_session_id.lock().await else {
         return;
     };
+    // A session without AI gets no title.
+    let Some(chat) = session.chat_provider() else {
+        return;
+    };
 
     let first_in_memory = first_user_text(&session.ai.context.lock().await.history);
     let first_stored = match store.first_user_message_text(chat_session_id).await {
@@ -527,7 +546,7 @@ async fn ensure_session_title(
         }
     }
 
-    let title = match request_ai_title(session, session_id, emitter).await {
+    let title = match request_ai_title(session, chat, session_id, emitter).await {
         Ok(title) => title,
         Err(reason) => {
             tracing::warn!(
@@ -582,6 +601,7 @@ fn first_user_text(history: &[ChatMessage]) -> Option<String> {
 /// redacted and truncated (`sanitize_generated_title`).
 async fn request_ai_title(
     session: &Session,
+    chat: &SessionProvider,
     session_id: SessionId,
     emitter: &dyn EventEmitter,
 ) -> Result<String, TitleFailure> {
@@ -618,17 +638,18 @@ async fn request_ai_title(
 
     wait_for_ai_request_slot(session).await;
     wait_for_rate_limit_budget(
-        &session.ai.provider_budget,
+        &chat.budget,
         crate::compaction::estimate_request_tokens(request_context.as_session_context()),
         emitter,
         session_id,
     )
     .await;
     let usage_purpose = request_context.purpose();
-    let (text_buffer, end) = collect_session_side_call_text(session, request_context, |u| {
-        session.report_ai_usage(usage_purpose.into(), u)
-    })
-    .await;
+    let (text_buffer, end) =
+        collect_session_side_call_text(session, &*chat.provider, request_context, |u| {
+            session.report_ai_usage(usage_purpose.into(), u)
+        })
+        .await;
     // Refused/error and a truncated title (Spec 0065, Teil 2) count as failed;
     // a plain stream end is a success.
     match end {
@@ -794,6 +815,10 @@ pub async fn suggest_note_update_on_disconnect(
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     options: &DisconnectNoteSuggestion,
 ) -> bool {
+    // A session without AI asks no provider.
+    let Some(chat) = session.chat_provider() else {
+        return false;
+    };
     if !disconnect_request_allowed(session, profile_store, options).await {
         return false;
     }
@@ -854,14 +879,14 @@ pub async fn suggest_note_update_on_disconnect(
 
     wait_for_ai_request_slot(session).await;
     wait_for_rate_limit_budget(
-        &session.ai.provider_budget,
+        &chat.budget,
         crate::compaction::estimate_request_tokens(request_context.as_session_context()),
         emitter,
         session_id,
     )
     .await;
     let usage_purpose = request_context.purpose();
-    let mut stream = session.ai.provider.send(request_context);
+    let mut stream = chat.provider.send(request_context);
     let mut proposed: Option<AiAction> = None;
     while let Some(event) = stream.next().await {
         match event {

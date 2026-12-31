@@ -1127,6 +1127,7 @@ async fn test_stop_during_pre_send_wait_prevents_the_request() {
 
     let round = run_one_round(
         &session,
+        session.chat_provider().unwrap(),
         session_id,
         &emitter,
         &profile_store,

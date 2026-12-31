@@ -58,17 +58,19 @@ fn test_session(server_id: ServerId) -> Session {
             Box::new(DefaultOutputRedactor::new()),
         ),
         ai: app_logic::session::AiConfig {
-            provider: Box::new(NoopAiProvider),
+            chat: Some(app_logic::session::SessionProvider {
+                provider: Box::new(NoopAiProvider),
+                budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
+                label: "test-provider".to_string(),
+                model: "test-model".to_string(),
+            }),
             provider_confirmations: Default::default(),
-            provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(SessionContext {
                 system_context: String::new(),
                 history: Vec::new(),
                 available_actions: default_action_schemas(),
                 max_tokens_hint: None,
             }),
-            label: "test-provider".to_string(),
-            model: "test-model".to_string(),
             system_context_parts: AsyncMutex::new(
                 app_logic::compaction::SystemContextParts::default(),
             ),

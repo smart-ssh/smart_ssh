@@ -634,6 +634,7 @@ async fn test_side_call_with_an_open_chat_id_gets_no_outcome() {
 
     let (_, end) = crate::side_call::collect_session_side_call_text(
         &session,
+        &*session.chat_provider().unwrap().provider,
         empty_side_call_context(),
         |_| std::future::ready(()),
     )

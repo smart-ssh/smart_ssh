@@ -6,20 +6,15 @@ use std::sync::{Arc, Mutex as StdMutex};
 use ssh_manager_core::ai::{AiProvider, SessionContext};
 use tokio::sync::Mutex as AsyncMutex;
 
-/// Issue #871: the AI configuration and conversation state of a session
-/// (provider, rate-limit budget, context, summary, request pacing, open
-/// provider confirmations, which are cancelled on drop). Each field keeps
-/// its own mutex.
-pub struct AiConfig {
+/// The chat provider of a session with what belongs to it: rate-limit budget
+/// and the name and model it was chosen with at connect time.
+pub struct SessionProvider {
     pub provider: Box<dyn AiProvider>,
-    /// Issue #1639: provider questions the user has not answered yet.
-    pub provider_confirmations: crate::provider_confirmation::ProviderConfirmations,
     /// Spec 0061: der Rate-Limit-Budget-Wächter für `provider` (aus
     /// `AppState.rate_limit_registry` bei `connect()` aufgelöst; s.
     /// `SafetyState::risk_second_opinion_budget` zur Begründung, warum der
     /// Wächter ein eigenes Feld ist).
-    pub provider_budget: Arc<ai_providers::ProviderBudgetGuard>,
-    pub context: AsyncMutex<SessionContext>,
+    pub budget: Arc<ai_providers::ProviderBudgetGuard>,
     /// Für `NoteEditor::Ai { provider, model }` bei `ProposeNoteUpdate`
     /// (Spec 0003, Abschnitt 5.3) — aus der aktiven `AiProviderConfig` zum
     /// Verbindungszeitpunkt übernommen, damit spätere Notiz-Historie
@@ -27,6 +22,23 @@ pub struct AiConfig {
     /// Vorschlag gemacht hat.
     pub label: String,
     pub model: String,
+}
+
+/// Issue #871: the AI configuration and conversation state of a session
+/// (chat provider, context, summary, request pacing, open
+/// provider confirmations, which are cancelled on drop). Each field keeps
+/// its own mutex.
+pub struct AiConfig {
+    /// `None`: the session was connected without an active AI provider and has
+    /// no AI (Spec 0007). Whatever needs the provider goes through
+    /// [`crate::session::Session::chat_provider`] and does nothing or fails
+    /// with `AI_NO_ACTIVE_PROVIDER`; the checks on an action (filter engine,
+    /// risk classification, confirmation, second opinion, redaction, fencing)
+    /// do not depend on it.
+    pub chat: Option<SessionProvider>,
+    /// Issue #1639: provider questions the user has not answered yet.
+    pub provider_confirmations: crate::provider_confirmation::ProviderConfirmations,
+    pub context: AsyncMutex<SessionContext>,
     /// Spec 0057, §4.1: die ungefencten Rohbestandteile des aktuellen
     /// System-Prompts (Basis-Text, Notiz-Sektionen nach Scope geordnet; die
     /// Remote-OS-Info gehört nicht dazu, sie steht als eigene, gefencte
@@ -70,8 +82,9 @@ pub struct AiConfig {
     /// Spec 0057, §3.1: geschätztes Kontextfenster (Token) des bei
     /// `connect()` aktiven KI-Providers/-Modells — einmalig aufgelöst über
     /// `crate::compaction::model_context_window_tokens`, analog zu
-    /// `label`/`model` oben (ein während der Sitzung geänderter aktiver
-    /// Provider greift wie dort erst bei der nächsten `connect()`).
+    /// [`SessionProvider::label`] (ein während der Sitzung geänderter aktiver
+    /// Provider greift wie dort erst bei der nächsten `connect()`). `0` ohne
+    /// Provider: dann wird nie eine Anfrage kompaktiert.
     pub model_context_window_tokens: usize,
     /// Spec 0057, §2: die aktuelle rollierende Zusammenfassung alter,
     /// bereits aus dem KI-Kontext verdichteter Gesprächsrunden — `None`,
@@ -100,7 +113,7 @@ pub struct AiConfig {
     /// Notiz-Vorschlag) und unabhängig von der konkreten `AiProvider`-
     /// Instanz: `SafetyState::risk_second_opinion_provider`/
     /// `injection_check_provider` können denselben API-Key/dasselbe
-    /// Rate-Limit-Kontingent wie `provider` teilen, ohne dass die App das unterscheiden könnte —
+    /// Rate-Limit-Kontingent wie der Chat-Provider teilen, ohne dass die App das unterscheiden könnte —
     /// s. `orchestration::wait_for_ai_request_slot`, das dieses Feld unmittelbar
     /// vor jedem `send()`-Aufruf konsultiert. `None` vor dem ersten Aufruf.
     pub request_paced_at: AsyncMutex<Option<tokio::time::Instant>>,
@@ -111,11 +124,25 @@ impl Drop for AiConfig {
     /// questions as cancelled, so the provider never waits for an answer that
     /// cannot come.
     fn drop(&mut self) {
-        self.provider_confirmations.cancel_all(&*self.provider);
+        if let Some(chat) = &self.chat {
+            self.provider_confirmations.cancel_all(&*chat.provider);
+        }
     }
 }
 
 impl crate::session::Session {
+    /// The chat provider, `None` for a session without AI.
+    pub(crate) fn chat_provider(&self) -> Option<&SessionProvider> {
+        self.ai.chat.as_ref()
+    }
+
+    /// The chat provider for a command that needs the AI; a session without
+    /// one refuses it with `AI_NO_ACTIVE_PROVIDER`.
+    pub fn require_chat_provider(&self) -> Result<&SessionProvider, crate::error::CommandError> {
+        self.chat_provider()
+            .ok_or_else(crate::error::no_active_provider_error)
+    }
+
     /// `true` while a provider confirmation with this id is open.
     pub(crate) fn provider_confirmation_is_open(&self, request_id: &str) -> bool {
         self.ai.provider_confirmations.is_open(request_id)
@@ -161,9 +188,13 @@ impl crate::session::Session {
         key: &str,
         option_id: &str,
     ) -> crate::provider_confirmation::ProviderAnswerResult {
+        // Without a provider nothing was ever registered.
+        let Some(chat) = self.chat_provider() else {
+            return crate::provider_confirmation::ProviderAnswerResult::UnknownRequest;
+        };
         self.ai
             .provider_confirmations
-            .answer(&*self.ai.provider, key, option_id)
+            .answer(&*chat.provider, key, option_id)
     }
 
     /// Resolves a request that is never shown (malformed, side call without a
@@ -174,10 +205,13 @@ impl crate::session::Session {
         &self,
         request: &ssh_manager_core::ai::ProviderConfirmation,
     ) {
+        let Some(chat) = self.chat_provider() else {
+            return;
+        };
         if !self
             .ai
             .provider_confirmations
-            .refuse_unless_open(&*self.ai.provider, &request.request_id)
+            .refuse_unless_open(&*chat.provider, &request.request_id)
         {
             tracing::warn!("provider confirmation ignored: request id is already open");
         }
@@ -186,8 +220,8 @@ impl crate::session::Session {
     /// Resolves every open provider confirmation as cancelled (turn stopped
     /// or ended, session closed). Returns their keys.
     pub fn cancel_provider_confirmations(&self) -> Vec<String> {
-        self.ai
-            .provider_confirmations
-            .cancel_all(&*self.ai.provider)
+        self.chat_provider().map_or_else(Vec::new, |chat| {
+            self.ai.provider_confirmations.cancel_all(&*chat.provider)
+        })
     }
 }

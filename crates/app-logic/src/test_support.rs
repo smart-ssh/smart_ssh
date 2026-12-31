@@ -131,17 +131,19 @@ fn session_with_ai_transport_and_server_id(
             ssh_manager_core::ai::DefaultOutputRedactor::new(),
         )),
         ai: crate::session::AiConfig {
-            provider: Box::new(ai_provider),
+            chat: Some(crate::session::SessionProvider {
+                provider: Box::new(ai_provider),
+                budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
+                label: "test-provider".to_string(),
+                model: "test-model".to_string(),
+            }),
             provider_confirmations: Default::default(),
-            provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(ssh_manager_core::ai::SessionContext {
                 system_context: String::new(),
                 history: Vec::new(),
                 available_actions: ssh_manager_core::ai::default_action_schemas(),
                 max_tokens_hint: None,
             }),
-            label: "test-provider".to_string(),
-            model: "test-model".to_string(),
             system_context_parts: AsyncMutex::new(crate::compaction::SystemContextParts::default()),
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),

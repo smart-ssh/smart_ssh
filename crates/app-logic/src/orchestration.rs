@@ -83,6 +83,10 @@ mod provider_notices;
 mod remote_files;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
+mod tests_no_ai;
+
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
 mod tests_exec_guard;
 mod web_activity;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.

@@ -32,7 +32,7 @@ use crate::capability_probes;
 use crate::error::CommandError;
 use crate::session::{
     history_contains_untrusted_content, AiConfig, ChatPersistence, SafetyState, Session,
-    SessionCapabilities, SessionParts, ShellCapability, TransportState,
+    SessionCapabilities, SessionParts, SessionProvider, ShellCapability, TransportState,
 };
 use crate::session_extension::ScopeLookup;
 use crate::state::{AppState, SessionId};
@@ -45,6 +45,12 @@ pub type ResolvedSideProvider =
 
 /// Everything [`build_session`] needs that is not in [`AppState`] and not
 /// Tauri-free to obtain.
+pub struct BuiltProvider {
+    pub config: AiProviderConfig,
+    pub provider: Box<dyn AiProvider>,
+    pub budget: Arc<ProviderBudgetGuard>,
+}
+
 pub struct SessionBuildInput {
     pub server_id: ServerId,
     pub session_id: SessionId,
@@ -52,9 +58,9 @@ pub struct SessionBuildInput {
     pub server: Server,
     pub resume: Option<uuid::Uuid>,
     pub persist_chat_session: bool,
-    pub active_config: AiProviderConfig,
-    pub ai_provider: Box<dyn AiProvider>,
-    pub ai_provider_budget: Arc<ProviderBudgetGuard>,
+    /// The active provider, already built; `None` connects without AI
+    /// (refused together with `resume`).
+    pub chat_provider: Option<BuiltProvider>,
     /// Extension scope of the server (issue #843).
     pub scope_lookup: ScopeLookup,
     pub prompt_language: PromptLanguage,
@@ -292,9 +298,7 @@ pub async fn build_session(
         server,
         resume,
         persist_chat_session,
-        active_config,
-        ai_provider,
-        ai_provider_budget,
+        chat_provider,
         scope_lookup,
         prompt_language,
         second_opinion,
@@ -303,6 +307,11 @@ pub async fn build_session(
         red_risk_always_confirm,
     } = input;
     let is_local = crate::dto::is_local(server_id);
+    // Only the AI chat continues a saved conversation.
+    if resume.is_some() && chat_provider.is_none() {
+        transport.disconnect().await.ok();
+        return Err(crate::error::no_active_provider_error());
+    }
 
     // Issue #1666: what the server offers is decided at connect: command
     // execution by the probes, then SFTP (subsystem, else over exec), then
@@ -438,10 +447,12 @@ pub async fn build_session(
         sanitized_os.as_deref().map(build_os_banner_message);
 
     // Spec 0057, §3.1: resolved once per connect.
-    let model_context_window_tokens = crate::compaction::model_context_window_tokens(
-        active_config.provider_type,
-        &active_config.model,
-    );
+    let model_context_window_tokens = chat_provider.as_ref().map_or(0, |built| {
+        crate::compaction::model_context_window_tokens(
+            built.config.provider_type,
+            &built.config.model,
+        )
+    });
 
     let (risk_second_opinion_provider, risk_second_opinion_budget, second_opinion_source) =
         match second_opinion {
@@ -474,11 +485,11 @@ pub async fn build_session(
     let ai_usage_reporting = AiUsageReporting {
         observers: state.ai_usage_observers.clone(),
         runtime_session_id: session_id.to_string(),
-        main: AiUsageSource {
-            provider_config_id: active_config.id.0.to_string(),
-            provider_type: active_config.provider_type,
-            configured_model: active_config.model.clone(),
-        },
+        main: chat_provider.as_ref().map(|built| AiUsageSource {
+            provider_config_id: built.config.id.0.to_string(),
+            provider_type: built.config.provider_type,
+            configured_model: built.config.model.clone(),
+        }),
         side_call: side_call_source,
     };
 
@@ -552,12 +563,13 @@ pub async fn build_session(
         // could miss earlier injected content. `compact_for_send` runs
         // before the first `send()` anyway.
         (loaded, Some(existing_id), initial_summary)
-    } else if !should_create_chat_session(is_local, persist_chat_session) {
-        (Vec::new(), None, None)
-    } else {
+    } else if let Some(built) = chat_provider
+        .as_ref()
+        .filter(|_| should_create_chat_session(is_local, persist_chat_session))
+    {
         match state
             .chat_session_store
-            .create_session(&server_id, Some(active_config.id.0))
+            .create_session(&server_id, Some(built.config.id.0))
             .await
         {
             Ok(id) => (Vec::new(), Some(id), None),
@@ -568,6 +580,9 @@ pub async fn build_session(
                 (Vec::new(), None, None)
             }
         }
+    } else {
+        // No AI, the local pseudo-server or an MCP session: no saved chat.
+        (Vec::new(), None, None)
     };
     // Spec 0064: in front of the history, not via `push_history_scoped`
     // (that would persist it again on every resume).
@@ -602,17 +617,19 @@ pub async fn build_session(
         tags: server.tags,
         redactor: crate::session::SwappableRedactor::new(redactor),
         ai: AiConfig {
-            provider: ai_provider,
+            chat: chat_provider.map(|built| SessionProvider {
+                provider: built.provider,
+                budget: built.budget,
+                label: built.config.display_name,
+                model: built.config.model,
+            }),
             provider_confirmations: Default::default(),
-            provider_budget: ai_provider_budget,
             context: tokio::sync::Mutex::new(SessionContext {
                 system_context,
                 history: initial_history,
                 available_actions,
                 max_tokens_hint: None,
             }),
-            label: active_config.display_name,
-            model: active_config.model,
             system_context_parts: tokio::sync::Mutex::new(system_context_parts),
             model_context_window_tokens,
             summary: tokio::sync::Mutex::new(initial_summary),
