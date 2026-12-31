@@ -253,7 +253,7 @@ pub(crate) async fn execute_note_update(
 }
 
 /// Who the note history names for an applied proposal: the session's chat
-/// provider. Without one (ADR: see docs/adr), an action of the app itself
+/// provider. Without one (ADR 0195), an action of the app itself
 /// (`persist`) is the user's own "take over into note", and any other comes
 /// from an MCP client.
 fn note_editor(session: &Session, persist: bool) -> NoteEditor {

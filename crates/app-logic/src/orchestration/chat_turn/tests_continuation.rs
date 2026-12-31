@@ -1124,7 +1124,6 @@ async fn test_stop_during_pre_send_wait_prevents_the_request() {
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
     let session_id = Uuid::new_v4();
-
     let round = run_one_round(
         &session,
         session.chat_provider().unwrap(),

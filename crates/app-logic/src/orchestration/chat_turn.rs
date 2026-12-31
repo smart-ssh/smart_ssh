@@ -231,7 +231,7 @@ pub(crate) async fn wait_for_ai_request_slot(session: &Session) {
 /// `None` und wird nie blockiert; ein zu knapp geschätztes/verpasstes
 /// proaktives Warten fängt das reaktive 429-Retry weiterhin ab. Aufrufer
 /// übergibt den zur jeweiligen `AiProvider`-Instanz gehörenden Wächter
-/// (`session.ai.provider_budget`/`session.safety.risk_second_opinion_budget`/
+/// (`SessionProvider::budget`/`session.safety.risk_second_opinion_budget`/
 /// `session.safety.injection_check_budget` — s. die Doc-Kommentare dort) und eine
 /// Schätzung der Input-Tokens dieses konkreten Requests (`crate::
 /// compaction::estimate_request_tokens`, „denselben Schätzer

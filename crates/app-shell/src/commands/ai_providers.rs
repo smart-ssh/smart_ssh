@@ -897,8 +897,7 @@ pub(super) async fn find_active_ai_provider_config(
 /// `HostKeyStore`, ...) testen lässt.
 ///
 /// Spec 0069, Teil A4: ein Code statt eines rohen deutschen Strings, damit
-/// die UI den Text übersetzen kann (§1 der Spec, Zeile "Kein aktiver
-/// KI-Provider beim Verbinden").
+/// die UI den Text übersetzen kann.
 fn pick_active_provider(configs: Vec<AiProviderConfig>) -> CommandResult<AiProviderConfig> {
     configs
         .into_iter()

@@ -335,7 +335,7 @@ export const answerProviderConfirmation = (
 ) => invoke<void>("answer_provider_confirmation", { sessionId, key, optionId });
 
 /** Issue #1372: the provider name and model this session was pinned to at
- * connect time (shown in the chat header). */
+ * connect time (shown in the chat header); `null` for a session without AI. */
 export const getSessionAiProvider = (sessionId: string) =>
   invoke<{ displayName: string; model: string } | null>("get_session_ai_provider", { sessionId });
 

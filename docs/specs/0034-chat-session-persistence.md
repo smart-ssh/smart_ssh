@@ -32,6 +32,10 @@ Einträge leben und sterben mit dem Chat: Sie überstehen Trennen, Neustart und
 Fortsetzen und verschwinden beim Löschen des Chats, bei der Bereinigung nach
 der Aufbewahrungsfrist und mit dem Server.
 
+Ohne aktiven KI-Anbieter verbundene Sitzungen legen keine Chat-Sitzung an, und
+ein gespeicherter Chat lässt sich dann nicht fortsetzen (Spec 0007,
+Abschnitt 8.4).
+
 Der Anbieter einer Sitzung ist rein informativ: Beim Fortsetzen ist
 **nicht** derselbe Anbieter nötig, der Textverlauf ist anbieterunabhängig
 (Abschnitt 5).
