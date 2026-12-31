@@ -25,7 +25,7 @@ pub(super) fn delimiter_of(input: &str, word: &Word) -> Res<(String, bool)> {
             }
             // DIALECT: dash, zsh, posh and ash compute the text of `$'…'` and
             // `$"…"` differently from bash.
-            PartKind::AnsiCQuoted | PartKind::LocaleQuoted(_) => {
+            PartKind::AnsiCQuoted | PartKind::LocaleQuoted(_) | PartKind::Alternative(_) => {
                 return Err(LexError::AmbiguousHereDocDelimiter)
             }
             PartKind::DoubleQuoted(inner) => {

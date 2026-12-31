@@ -18,16 +18,22 @@
 //! the tokenizer cannot read, ends the input in one opaque node; a compound
 //! command nested too deep recovers. Nothing is dropped silently.
 //!
-//! Shell dialects: the bash reading only (sub-issue #1988 adds the others);
-//! forms that other dialects read differently are kept unread as
-//! [`OpaqueReason::Ambiguous`] until then.
+//! Shell dialects: where they read the text differently at a point listed in
+//! [`crate::dialect`], the list element is read once per reading and the
+//! results become an [`Alt`](crate::ast::Alt) node (module `fork`). Other forms
+//! that dialects read differently are kept unread as
+//! [`OpaqueReason::Ambiguous`] or refused by the tokenizer.
 
+mod bodies;
 mod command;
 mod compound;
+mod fork;
 mod list;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_dialects;
 #[cfg(test)]
 mod tests_properties;
 #[cfg(test)]
@@ -59,7 +65,7 @@ impl Default for ParseOptions {
     fn default() -> Self {
         Self {
             max_depth: DEFAULT_MAX_DEPTH,
-            dialects: DialectSet::BASH,
+            dialects: DialectSet::ALL_POSIX_LIKE,
         }
     }
 }
@@ -73,12 +79,21 @@ pub fn parse(input: &str, options: &ParseOptions) -> Program {
 /// [`parse`] and the number of bytes the tokenizer consumed (re-reads
 /// counted), to check that the work is linear.
 pub(crate) fn parse_with_work(input: &str, options: &ParseOptions) -> (Program, usize) {
+    let (mut program, work) = read_all(input, options);
+    fork::refuse_excess_readings(&mut program);
+    (program, work)
+}
+
+/// [`parse_with_work`] before the lists with too many readings are refused.
+fn read_all(input: &str, options: &ParseOptions) -> (Program, usize) {
     let mut lexer = Lexer::for_parser(input, options.dialects, options.max_depth, 0);
     let mut parser = Parser::new(&mut lexer);
     let lists = parser.top_level(&list::Stop::NONE);
     let mut program = Program {
         span: Span::new(0, input.len()),
+        dialects: options.dialects,
         lists,
+        here_documents: false,
     };
     attach_here_documents(&mut program, &parser.bodies);
     (program, lexer.work())
@@ -89,6 +104,8 @@ pub(crate) fn parse_with_work(input: &str, options: &ParseOptions) -> (Program, 
 pub fn parse_counting(input: &str, options: &ParseOptions) -> (Program, usize) {
     parse_with_work(input, options)
 }
+
+pub(crate) use bodies::BodyMemo;
 
 /// What ends a nested list that a substitution holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,14 +152,16 @@ fn finish_nested(
     };
     let mut program = Program {
         span: Span::new(start, end.max(start)),
+        dialects: parser.lex.dialects(),
         lists,
+        here_documents: false,
     };
     attach_here_documents(&mut program, &parser.bodies);
     Ok(program)
 }
 
 /// A token and, for a `<<`, which one of the text it is.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Tok {
     token: Token,
     slot: usize,
@@ -161,7 +180,7 @@ enum Class<'a> {
 }
 
 /// Why the parser cannot go on with the item it is reading.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Failure {
     opaque: Opaque,
     /// Nothing is read after this item (the input is used up): the tokenizer
@@ -219,6 +238,15 @@ impl<'l, 'a> Parser<'l, 'a> {
                 {
                     slot = self.declared;
                     self.declared += 1;
+                }
+                TokenKind::Error(LexError::DialectSyntax) => {
+                    if let Some(Token {
+                        kind: TokenKind::HereDocBody(body),
+                        span,
+                    }) = self.lex.take_refused_body()
+                    {
+                        self.bodies.push((body, span));
+                    }
                 }
                 _ => {}
             }
@@ -316,6 +344,13 @@ impl<'l, 'a> Parser<'l, 'a> {
         }
         let tok = self.bump();
         match tok.token.kind {
+            TokenKind::Error(LexError::DialectSyntax) => Failure {
+                opaque: Opaque {
+                    reason: OpaqueReason::UnexpectedToken,
+                    span: tok.token.span,
+                },
+                fatal: false,
+            },
             TokenKind::Error(error) => Failure {
                 opaque: Opaque {
                     reason: if error == LexError::NestingTooDeep {

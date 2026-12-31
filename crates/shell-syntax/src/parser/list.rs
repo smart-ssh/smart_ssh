@@ -1,17 +1,21 @@
 //! Lists, and-or lists and pipelines.
 
+use std::sync::Arc;
+
+use super::fork::Level;
 use super::{Class, Failure, Parse, Parser};
 use crate::ast::{
     AndOrOp, AndOrTail, Command, List, Opaque, OpaqueReason, PipeOp, Pipeline, PipelinePrefix,
     PrefixKind, Program, Terminator, TerminatorKind,
 };
+use crate::dialect::{Divergence, Reading};
 use crate::span::Span;
 use crate::token::{LexError, Operator};
 
 /// What ends a list without being part of it: the next token is a closing
 /// word at the start of a command, or one of the closing operators.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Stop {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stop {
     pub(super) words: &'static [&'static str],
     pub(super) rparen: bool,
     pub(super) rbrace: bool,
@@ -43,7 +47,7 @@ impl Stop {
         }
     }
 
-    fn stops(&self, class: Class<'_>) -> bool {
+    pub(super) fn stops(&self, class: Class<'_>) -> bool {
         match class {
             Class::Eof => true,
             Class::Word(Some(word)) => self.words.contains(&word),
@@ -62,30 +66,16 @@ impl Stop {
 pub(super) const CLOSING_WORDS: &[&str] = &["then", "elif", "else", "fi", "do", "done", "esac"];
 
 impl Parser<'_, '_> {
-    /// The commands of a body up to a stop token (not consumed). A failure is
-    /// the caller's: the body cannot be read.
-    pub(super) fn lists(&mut self, stop: &Stop) -> Parse<Vec<List>> {
-        let mut lists = Vec::new();
-        loop {
-            self.skip_newlines(true);
-            let class = self.look(true);
-            if stop.stops(class) {
-                return Ok(lists);
-            }
-            self.list(stop, &mut lists)?;
-        }
-    }
-
-    /// The body of a compound command: at least one command.
-    pub(super) fn body(&mut self, stop: &Stop) -> Parse<Program> {
-        let lists = self.lists(stop)?;
-        if lists.is_empty() {
+    /// The commands of a body: at least one command.
+    pub(super) fn body(&mut self, stop: &Stop) -> Parse<Arc<Program>> {
+        let body = self.shared_body(stop)?;
+        if body.lists.is_empty() {
             return Err(self.fail());
         }
-        Ok(self.program_of(lists))
+        Ok(body)
     }
 
-    /// A body that may be empty (a `case` clause).
+    /// The program that holds `lists`.
     pub(super) fn program_of(&self, lists: Vec<List>) -> Program {
         let span = match (lists.first(), lists.last()) {
             (Some(first), Some(last)) => Span::new(
@@ -94,25 +84,59 @@ impl Parser<'_, '_> {
             ),
             _ => Span::new(self.last_end, self.last_end),
         };
-        Program { span, lists }
+        Program {
+            span,
+            dialects: self.lex.dialects(),
+            lists,
+            here_documents: false,
+        }
     }
 
     /// The commands of the whole input: what cannot be read becomes an
     /// [`Opaque`] command and the next item is read after it.
     pub(super) fn top_level(&mut self, stop: &Stop) -> Vec<List> {
         let mut lists = Vec::new();
-        loop {
-            self.skip_newlines(true);
-            let class = self.look(true);
-            if class == Class::Eof {
-                return lists;
+        // At the top level no step fails: what cannot be read is recovered.
+        while let Ok(true) = self.forked_step(stop, Level::Input, &mut lists) {}
+        lists
+    }
+
+    /// Reads the next list, or what cannot be read in its place; `false` at
+    /// the stop token. In a substitution, what the tokenizer cannot read and a
+    /// refusal of the rest by the parser fail the enclosing word. In the body
+    /// of a compound command every failure is returned.
+    pub(super) fn step(
+        &mut self,
+        stop: &Stop,
+        level: Level,
+        out: &mut Vec<List>,
+    ) -> Result<bool, LexError> {
+        self.skip_newlines(true);
+        if stop.stops(self.look(true)) {
+            return Ok(false);
+        }
+        let start = self.next_span().start;
+        let declared = self.declared;
+        if let Err(failure) = self.list(stop, out) {
+            // A split: the caller reads the element again.
+            if self.lex.has_split() {
+                return Ok(true);
             }
-            let start = self.next_span().start;
-            let declared = self.declared;
-            if let Err(failure) = self.list(stop, &mut lists) {
-                lists.push(self.recovered(start, declared, failure));
+            // The failure is dropped here: the element around the body is read
+            // again per group and fails there.
+            if level == Level::Body {
+                return Err(LexError::DialectSyntax);
+            }
+            let nested = level == Level::Substitution;
+            match failure.opaque.reason {
+                OpaqueReason::Unreadable(error) if nested && failure.fatal => return Err(error),
+                OpaqueReason::TooDeep if nested && failure.fatal => {
+                    return Err(LexError::NestingTooDeep)
+                }
+                _ => out.push(self.recovered(start, declared, failure)),
             }
         }
+        Ok(true)
     }
 
     /// The opaque list for a failure; the `;` or `&` that ends the item it
@@ -159,27 +183,14 @@ impl Parser<'_, '_> {
     /// the parser, fails the enclosing word.
     pub(super) fn nested_lists(&mut self, stop: &Stop) -> Result<Vec<List>, LexError> {
         let mut lists = Vec::new();
-        loop {
-            self.skip_newlines(true);
-            if stop.stops(self.look(true)) {
-                return Ok(lists);
-            }
-            let start = self.next_span().start;
-            let declared = self.declared;
-            if let Err(failure) = self.list(stop, &mut lists) {
-                match failure.opaque.reason {
-                    OpaqueReason::Unreadable(error) if failure.fatal => return Err(error),
-                    OpaqueReason::TooDeep if failure.fatal => return Err(LexError::NestingTooDeep),
-                    _ => lists.push(self.recovered(start, declared, failure)),
-                }
-            }
-        }
+        while self.forked_step(stop, Level::Substitution, &mut lists)? {}
+        Ok(lists)
     }
 
     /// A list with one opaque command for what failed, from `start` to where
     /// the parser resumes, or to `body_end` when that is further (the end of
     /// the here-document bodies the item declared; 0 for none).
-    fn opaque_list(&self, start: usize, body_end: usize, failure: Failure) -> List {
+    pub(super) fn opaque_list(&self, start: usize, body_end: usize, failure: Failure) -> List {
         let end = failure
             .opaque
             .span
@@ -209,7 +220,7 @@ impl Parser<'_, '_> {
     /// when it is read. The list does not come back as a return value: that
     /// would add copies of it to the frame of every caller, and the frames of
     /// one nesting level are what the 256 KB stack test bounds.
-    fn list(&mut self, stop: &Stop, out: &mut Vec<List>) -> Parse<()> {
+    pub(super) fn list(&mut self, stop: &Stop, out: &mut Vec<List>) -> Parse<()> {
         let first = self.pipeline()?;
         let mut rest = Vec::new();
         loop {
@@ -235,6 +246,12 @@ impl Parser<'_, '_> {
             Class::Op(Operator::Semi) => Some(TerminatorKind::Semi),
             Class::Op(Operator::Amp) => Some(TerminatorKind::Amp),
             Class::Newline => Some(TerminatorKind::Newline),
+            // Read by `pipeline` as the end of the list.
+            Class::Op(Operator::PipeAmp)
+                if self.dialect_reading(Divergence::PipeAmp)? == Reading::Coprocess =>
+            {
+                Some(TerminatorKind::Amp)
+            }
             class if stop.stops(class) => None,
             // A word, a `(` or a redirection after the end of a compound
             // command, a stray closer, what the tokenizer cannot read.
@@ -253,6 +270,19 @@ impl Parser<'_, '_> {
         Ok(())
     }
 
+    /// After a `!` at `start`: the Korn shells read a `(` right behind it as
+    /// the file name pattern `!(…)`, which names a command that the text does
+    /// not tell. Where they end it, and what follows, is not known, so their
+    /// reading refuses the rest.
+    fn refuse_negated_pattern(&mut self, start: usize) -> Parse<()> {
+        if !self.paren_follows()
+            || self.dialect_reading(Divergence::NegatedGroup)? == Reading::Plain
+        {
+            return Ok(());
+        }
+        Err(self.refuse_rest(start))
+    }
+
     /// `[time [-p]] [!] command [(| | |&) command]…`.
     fn pipeline(&mut self) -> Parse<Pipeline> {
         let start = self.next_span().start;
@@ -261,12 +291,16 @@ impl Parser<'_, '_> {
             match self.look(true) {
                 Class::Word(Some("!")) => {
                     let span = self.bump().token.span;
+                    self.refuse_negated_pattern(span.start)?;
                     prefixes.push(PipelinePrefix {
                         kind: PrefixKind::Bang,
                         span,
                     });
                 }
                 Class::Word(Some("time")) => {
+                    if self.dialect_reading(Divergence::TimeKeyword)? == Reading::Plain {
+                        break;
+                    }
                     let mut span = self.bump().token.span;
                     let mut posix = false;
                     // The options are read in command position, so that a
@@ -302,14 +336,23 @@ impl Parser<'_, '_> {
                 commands.push(self.command()?);
                 let with_stderr = match self.look(false) {
                     Class::Op(Operator::Pipe) => false,
-                    Class::Op(Operator::PipeAmp) => true,
+                    Class::Op(Operator::PipeAmp) => {
+                        match self.dialect_reading(Divergence::PipeAmp)? {
+                            Reading::Extension => true,
+                            // It ends the list: `list` takes it as terminator.
+                            Reading::Coprocess => break,
+                            Reading::Background | Reading::Plain | Reading::SyntaxError => {
+                                return Err(self.fail())
+                            }
+                        }
+                    }
                     _ => break,
                 };
                 let span = self.bump().token.span;
                 pipes.push(PipeOp { with_stderr, span });
                 self.skip_newlines(true);
                 // Some shells read a `!` here as the negation, bash reads a
-                // command word (DIALECT, #1988).
+                // command word (DIALECT).
                 if self.look(true) == Class::Word(Some("!")) {
                     let span = self.bump().token.span;
                     return Err(Self::ambiguous(span));

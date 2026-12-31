@@ -1,15 +1,18 @@
 //! Compound commands: groups, subshells, `if`, loops, `case`, `[[ … ]]` and
 //! arithmetic.
 
+use std::sync::Arc;
+
 use super::command::is_name;
 use super::list::Stop;
 use super::{Class, Parse, Parser};
 use crate::ast::{
     CaseClause, CaseTerminator, CaseTerminatorKind, Compound, CompoundKind, IfBranch, Program,
 };
+use crate::dialect::{Divergence, Reading};
 use crate::lexer::Mode;
 use crate::span::Span;
-use crate::token::{hides_arithmetic_code, Operator, PartKind, Token, TokenKind, Word};
+use crate::token::{hides_arithmetic_code, LexError, Operator, PartKind, Token, TokenKind, Word};
 
 impl Parser<'_, '_> {
     /// A compound command with the redirections after it.
@@ -33,10 +36,17 @@ impl Parser<'_, '_> {
                 self.opened(|this| this.while_clause(word == "until"))
             }
             Class::Word(Some(word @ ("for" | "select"))) => {
+                if word == "select" {
+                    self.extension_only(Divergence::Select)?;
+                }
                 self.opened(|this| this.for_clause(word == "select"))
             }
             Class::Word(Some("case")) => self.opened(Self::case_clause),
-            Class::Word(Some("[[")) => self.opened(Self::test_clause),
+            Class::Word(Some("[[")) => {
+                // After a function name, too.
+                self.extension_only(Divergence::DoubleBracket)?;
+                self.opened(Self::test_clause)
+            }
             Class::Op(Operator::LBrace) => self.opened(Self::brace_clause),
             Class::Op(Operator::LParen) => self.opened(Self::paren_clause),
             _ => return Err(self.fail()),
@@ -84,11 +94,15 @@ impl Parser<'_, '_> {
 
     /// After a `(`: `((expression))` or a subshell.
     fn paren_clause(&mut self) -> Parse<CompoundKind> {
-        if self.arithmetic_open() {
+        self.refuse_continued_paren()?;
+        if self.paren_follows()
+            && self.dialect_reading(Divergence::DoubleParen)? == Reading::Extension
+        {
+            self.lex.bump_raw();
             let expression = self.arithmetic_expression()?;
-            // The POSIX shells read `((` as two subshells (DIALECT, #1988),
-            // so only text that cannot be a command is read as arithmetic,
-            // and the shell evaluates a subscript, which can run a command.
+            // Only text that cannot be a command is read as arithmetic: bash
+            // falls back to two subshells when no `))` closes it, and the shell
+            // evaluates a subscript, which can run a command.
             if !is_plain_arithmetic(&expression, self.input)
                 || hides_arithmetic_code(&expression.parts, self.input)
             {
@@ -105,11 +119,34 @@ impl Parser<'_, '_> {
         Ok(CompoundKind::Subshell(body))
     }
 
-    /// After the first `(` of `((` was consumed: consumes the second one if it
-    /// follows directly. The raw cursor stands right behind the first `(` only
-    /// while no token is buffered, so a non-empty buffer is no `((`.
+    /// Whether a `(` follows the consumed token directly (the second one of
+    /// `((`, or the one of `!(`). The raw cursor stands right behind that token
+    /// only while no token is buffered, so a non-empty buffer is no match.
+    pub(super) fn paren_follows(&self) -> bool {
+        self.buf.is_empty() && self.lex.peek_raw() == Some(b'(')
+    }
+
+    /// A line continuation between the two `(`: some shells join them to `((`,
+    /// others read two subshells (DIALECT), so the rest is refused.
+    fn refuse_continued_paren(&mut self) -> Parse<()> {
+        if !self.buf.is_empty() {
+            return Ok(());
+        }
+        let mut rest = self.lex.text_from(self.lex.pos());
+        let mut continued = false;
+        while let Some(after) = rest.strip_prefix("\\\n") {
+            rest = after;
+            continued = true;
+        }
+        if continued && rest.starts_with('(') {
+            return Err(self.refuse_rest(self.last_end.saturating_sub(1)));
+        }
+        Ok(())
+    }
+
+    /// Consumes the second `(` of `((` if it follows.
     fn arithmetic_open(&mut self) -> bool {
-        if self.buf.is_empty() && self.lex.peek_raw() == Some(b'(') {
+        if self.paren_follows() {
             self.lex.bump_raw();
             return true;
         }
@@ -192,6 +229,8 @@ impl Parser<'_, '_> {
     fn for_clause(&mut self, select: bool) -> Parse<CompoundKind> {
         if !select && self.look(true) == Class::Op(Operator::LParen) {
             self.bump();
+            // A syntax error for the others.
+            self.extension_only(Divergence::DoubleParen)?;
             if !self.arithmetic_open() {
                 return Err(self.fail());
             }
@@ -243,7 +282,7 @@ impl Parser<'_, '_> {
     }
 
     /// `do …; done`.
-    fn loop_body(&mut self) -> Parse<Program> {
+    fn loop_body(&mut self) -> Parse<Arc<Program>> {
         self.expect_word("do")?;
         let body = self.body(&Stop::words(&["done"]))?;
         self.expect_word("done")?;
@@ -302,12 +341,17 @@ impl Parser<'_, '_> {
                     _ => return Err(self.fail()),
                 }
             }
-            let lists = self.lists(&Stop::CASE_BODY)?;
-            let body = self.program_of(lists);
+            let body = self.shared_body(&Stop::CASE_BODY)?;
             let kind = match self.look(true) {
                 Class::Op(Operator::DoubleSemi) => Some(CaseTerminatorKind::Break),
-                Class::Op(Operator::SemiAmp) => Some(CaseTerminatorKind::FallThrough),
-                Class::Op(Operator::DoubleSemiAmp) => Some(CaseTerminatorKind::Continue),
+                Class::Op(Operator::SemiAmp) => {
+                    self.extension_only(Divergence::SemiAmp)?;
+                    Some(CaseTerminatorKind::FallThrough)
+                }
+                Class::Op(Operator::DoubleSemiAmp) => {
+                    self.extension_only(Divergence::DoubleSemiAmp)?;
+                    Some(CaseTerminatorKind::Continue)
+                }
                 Class::Word(Some("esac")) => None,
                 _ => return Err(self.fail()),
             };
@@ -325,39 +369,49 @@ impl Parser<'_, '_> {
         Ok(CompoundKind::Case { subject, clauses })
     }
 
-    /// `[[ … ]]` after the opening: the words up to `]]`. Operators between
-    /// them are words of their own; no command runs in there but through
-    /// substitutions, which the words hold as trees.
+    /// `[[ … ]]` after the opening: the words up to `]]`. No command runs in
+    /// there but through substitutions, which the words hold as trees. A
+    /// condition with anything else between its words (operators, newlines, a
+    /// word a dialect refuses) is kept unread as a whole, up to its `]]`:
+    /// none of it may be read as commands.
     fn test_clause(&mut self) -> Parse<CompoundKind> {
+        let start = self.last_end.saturating_sub(2);
         let mut words: Vec<Word> = Vec::new();
+        let mut parens = 0usize;
+        let mut unread = false;
         loop {
             match self.look(true) {
-                Class::Word(Some("]]")) => {
+                // Within parentheses `]]` can be part of a pattern.
+                Class::Word(Some("]]")) if parens == 0 => {
                     self.bump();
-                    if self.evaluates_subscript(&words) {
-                        let span = Span::new(words[0].span.start, self.last_end);
+                    if unread || self.evaluates_subscript(&words) {
+                        let span = Span::new(start, self.last_end);
                         return Err(Self::ambiguous(span));
                     }
                     return Ok(CompoundKind::Test(words));
                 }
                 Class::Word(_) | Class::Op(Operator::LBrace | Operator::RBrace) => {
                     words.push(self.bump_word());
+                    continue;
                 }
-                // Grouping, combining and comparison operators: bash reads
-                // them inside the brackets, the POSIX shells read a command
-                // boundary or a redirection (DIALECT, #1988). The text is
-                // kept unread.
-                Class::Op(
-                    Operator::AndIf | Operator::OrIf | Operator::LParen | Operator::RParen,
-                )
-                | Class::Redirect
-                | Class::Newline => {
-                    let span = self.bump().token.span;
-                    return Err(Self::ambiguous(span));
-                }
-                _ => return Err(self.fail()),
+                Class::Eof => return Err(self.fail()),
+                Class::Error if !self.next_is_refused_word() => return Err(self.fail()),
+                Class::Op(Operator::LParen) => parens += 1,
+                Class::Op(Operator::RParen) => parens = parens.saturating_sub(1),
+                _ => {}
             }
+            unread = true;
+            self.bump();
         }
+    }
+
+    /// Whether the next token stands for a word a dialect refuses; the cursor
+    /// stands behind it.
+    fn next_is_refused_word(&self) -> bool {
+        matches!(
+            self.buf.front().map(|tok| &tok.token.kind),
+            Some(TokenKind::Error(LexError::DialectSyntax))
+        )
     }
 
     /// Whether the words hold an operator that evaluates its operands as

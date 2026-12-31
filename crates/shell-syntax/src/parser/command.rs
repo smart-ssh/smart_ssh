@@ -7,11 +7,10 @@ use crate::ast::{
     AssignValue, Assignment, Command, Coproc, FunctionDef, HereDoc, Redirect, RedirectTarget,
     SimpleCommand,
 };
+use crate::dialect::{Divergence, Reading};
 use crate::lexer::{has_foreign_name_byte, is_name_byte};
 use crate::span::Span;
-use crate::token::{
-    expands_again, hides_arithmetic_code, Operator, PartKind, RedirectOp, TokenKind, Word, WordPart,
-};
+use crate::token::{expands_again, Operator, PartKind, RedirectOp, TokenKind, Word, WordPart};
 
 /// What a simple command has read so far.
 #[derive(Default)]
@@ -29,12 +28,20 @@ impl Parser<'_, '_> {
     /// on without a `?`: each of those would add a command-sized temporary to
     /// this frame, which every nesting level of the input pays.
     pub(super) fn command(&mut self) -> Parse<Command> {
+        if self.keyword_is_a_name()? {
+            return self.simple_command();
+        }
         match self.look(true) {
             Class::Word(Some(word)) if COMPOUND_WORDS.contains(&word) => {
                 self.compound().map(Command::Compound)
             }
             Class::Word(Some("function")) => self.function_keyword(),
             Class::Word(Some("coproc")) => self.coproc(),
+            // ksh93 only: the others read a command name.
+            Class::Word(Some("namespace")) => {
+                let start = self.next_span().start;
+                Err(self.refuse_rest(start))
+            }
             Class::Word(Some(word)) if CLOSING_WORDS.contains(&word) => Err(self.fail()),
             Class::Word(_) | Class::Redirect => self.simple_command(),
             Class::Op(Operator::LBrace | Operator::LParen) => {
@@ -42,6 +49,21 @@ impl Parser<'_, '_> {
             }
             _ => Err(self.fail()),
         }
+    }
+
+    /// Whether the next word is a keyword of an extension that the dialects
+    /// being followed read as a command name.
+    #[inline(never)]
+    fn keyword_is_a_name(&mut self) -> Parse<bool> {
+        let point = match self.look(true) {
+            Class::Word(Some("[[")) => Divergence::DoubleBracket,
+            Class::Word(Some("function")) => Divergence::FunctionKeyword,
+            Class::Word(Some("select")) => Divergence::Select,
+            Class::Word(Some("coproc")) => Divergence::Coproc,
+            Class::Word(Some("namespace")) => Divergence::Namespace,
+            _ => return Ok(false),
+        };
+        Ok(self.dialect_reading(point)? == Reading::Plain)
     }
 
     /// `[assignments] [words] [redirections]` in any order after the
@@ -147,6 +169,9 @@ impl Parser<'_, '_> {
                 let joined = text.replace("\\\n", "");
                 joined.starts_with('-') && joined.len() > 1
             });
+        if redirect.op == RedirectOp::DupOut {
+            self.split_where_readings_differ(&target.parts, expands_again)?;
+        }
         if closes_and_more
             || redirect.op == RedirectOp::DupOut && expands_again(&target.parts, self.input)
         {
@@ -309,7 +334,7 @@ impl Parser<'_, '_> {
         }
         let base = word.span.start;
         match clip_parts(&word.parts, Span::new(base + 1, base + end.close)) {
-            Some(parts) if !hides_arithmetic_code(&parts, self.input) => Ok(()),
+            Some(parts) if !self.hides_code_here(&parts)? => Ok(()),
             _ => Err(Self::ambiguous(word.span)),
         }
     }
@@ -392,7 +417,7 @@ impl Parser<'_, '_> {
             Some(span) => match clip_parts(&word.parts, span) {
                 // The shell evaluates the subscript of an indexed array as
                 // arithmetic.
-                Some(parts) if hides_arithmetic_code(&parts, self.input) => {
+                Some(parts) if self.hides_code_here(&parts)? => {
                     return Err(Self::ambiguous(word.span));
                 }
                 Some(parts) => Some(parts),

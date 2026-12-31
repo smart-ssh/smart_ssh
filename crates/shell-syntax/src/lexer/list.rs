@@ -602,13 +602,14 @@ impl Lexer<'_> {
         let start = self.pos;
         let saved_pending = std::mem::take(&mut self.pending);
         let saved_nest = self.nest;
-        // DIALECT (#1988): the shells disagree whether the body of a
+        // DIALECT: the shells disagree whether the body of a
         // here-document that waits on the line starts after a newline inside
         // the substitution; the parser leaves that text unread.
         self.nest.outer_heredocs |= self.parse.is_some() && !saved_pending.is_empty();
         // `brace_in_quotes` is set by `outside_quotes` for a `${ …; }` that
         // began inside `"…"`; only a brace body keeps it.
         self.nest.brace_in_quotes &= closer == Closer::Brace;
+        self.nest.quoted_expansion = false;
         let saved_due = std::mem::replace(&mut self.heredoc_due, false);
         let saved_expect = self.expect_delimiter.take();
         let saved_closer = self.closer.replace(closer);

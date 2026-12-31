@@ -14,6 +14,9 @@ pub(crate) mod walk;
 
 pub use simple::{NodeKind, SimpleCommandRef, SimpleCommands};
 
+use std::sync::Arc;
+
+use crate::dialect::DialectSet;
 use crate::span::Span;
 use crate::token::{LexError, RedirectFd, RedirectOp, Word, WordPart};
 
@@ -22,13 +25,20 @@ use crate::token::{LexError, RedirectFd, RedirectOp, Word, WordPart};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
     pub span: Span,
+    /// The dialects this list was read as.
+    pub dialects: DialectSet,
     pub lists: Vec<List>,
+    /// A compound body that declares here-documents, whose bodies may still
+    /// have to be attached to it.
+    pub(crate) here_documents: bool,
 }
 
 impl Program {
     /// Every simple command, including those inside compound bodies,
-    /// function bodies, substitutions and here-document bodies, each with the
-    /// kinds of the nodes around it. The order is that of the tree: the
+    /// function bodies, substitutions, here-document bodies and the branches
+    /// of alternatives (a command in several branches is listed once per
+    /// branch), each with its dialects and the kinds of the nodes around it.
+    /// The order is that of the tree: the
     /// commands of a here-document body come right after their command
     /// (`cat <<E; x` with the body `$(b)` gives `cat`, `b`, `x`).
     pub fn simple_commands(&self) -> SimpleCommands<'_> {
@@ -129,6 +139,19 @@ pub enum Command {
     FunctionDef(FunctionDef),
     Coproc(Coproc),
     Opaque(Opaque),
+    Alt(Alt),
+}
+
+/// What the dialects read differently: a stretch of a list, or one command of a
+/// list. For a stretch it is the only command of a list without a terminator
+/// and each branch holds the lists (with their terminators) as its dialects
+/// read them; for a command it stands in that command's place and each branch
+/// holds one list with the one command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alt {
+    pub span: Span,
+    /// The sets of the branches partition the set of the enclosing program.
+    pub branches: Vec<(DialectSet, Program)>,
 }
 
 impl Command {
@@ -139,6 +162,7 @@ impl Command {
             Command::FunctionDef(node) => node.span,
             Command::Coproc(node) => node.span,
             Command::Opaque(node) => node.span,
+            Command::Alt(node) => node.span,
         }
     }
 }
@@ -245,38 +269,35 @@ pub struct Compound {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompoundKind {
     /// `{ …; }`
-    BraceGroup(Program),
+    BraceGroup(Arc<Program>),
     /// `( … )`
-    Subshell(Program),
+    Subshell(Arc<Program>),
     /// `if` / `elif` branches and the optional `else`.
     If {
         branches: Vec<IfBranch>,
-        else_body: Option<Program>,
+        else_body: Option<Arc<Program>>,
     },
     While {
-        condition: Program,
-        body: Program,
+        condition: Arc<Program>,
+        body: Arc<Program>,
     },
     Until {
-        condition: Program,
-        body: Program,
+        condition: Arc<Program>,
+        body: Arc<Program>,
     },
     /// `for name [in words]; do …; done`; `items` is `None` without `in`.
     For {
         name: Span,
         items: Option<Vec<Word>>,
-        body: Program,
+        body: Arc<Program>,
     },
     /// `for ((init; cond; step)); do …; done`; `header` is the text between
     /// the parentheses with its nested substitutions.
-    ArithFor {
-        header: Word,
-        body: Program,
-    },
+    ArithFor { header: Word, body: Arc<Program> },
     Select {
         name: Span,
         items: Option<Vec<Word>>,
-        body: Program,
+        body: Arc<Program>,
     },
     Case {
         subject: Word,
@@ -301,8 +322,8 @@ pub enum CompoundKind {
 pub struct IfBranch {
     /// From `if` or `elif` to the end of the body.
     pub span: Span,
-    pub condition: Program,
-    pub body: Program,
+    pub condition: Arc<Program>,
+    pub body: Arc<Program>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -310,7 +331,7 @@ pub struct CaseClause {
     /// From the first pattern to the end of the terminator.
     pub span: Span,
     pub patterns: Vec<Word>,
-    pub body: Program,
+    pub body: Arc<Program>,
     /// `None` for the last clause without one.
     pub terminator: Option<CaseTerminator>,
 }

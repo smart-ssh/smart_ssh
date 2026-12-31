@@ -4,7 +4,10 @@
 //! boundaries. Tokens plus the blanks (space, tab) and line continuations
 //! between them cover the input exactly.
 
+use std::sync::Arc;
+
 use crate::ast::Program;
+use crate::dialect::DialectSet;
 use crate::Span;
 
 /// One token of the command text.
@@ -72,6 +75,11 @@ pub enum PartKind {
     DoubleQuoted(Vec<WordPart>),
     /// `$'…'`.
     AnsiCQuoted,
+    /// A stretch of a word, or a whole here-document body, that the dialects
+    /// read differently without ending it elsewhere (ADR 0192): one list of
+    /// parts per reading, empty where a reading has none. The sets partition
+    /// the set of the enclosing program. Only the parser returns it.
+    Alternative(Vec<(DialectSet, Vec<WordPart>)>),
     /// `$"…"` with the parts inside.
     LocaleQuoted(Vec<WordPart>),
     /// A backslash and the character it escapes.
@@ -93,15 +101,15 @@ pub enum PartKind {
     /// `$(…)` read by the parser: the commands inside, as a tree. The
     /// tokenizer alone ([`Lexer::tokenize`](crate::Lexer::tokenize)) returns
     /// [`PartKind::CommandSubstitution`] instead.
-    CommandSubstitutionTree(Box<Program>),
+    CommandSubstitutionTree(Arc<Program>),
     /// `` `…` `` read by the parser: the commands inside (after the shell
     /// removed the backslashes), as a tree with spans into the input.
-    BackticksTree(Box<Program>),
+    BackticksTree(Arc<Program>),
     /// `<(…)` or `>(…)` read by the parser.
-    ProcessSubstitutionTree { input: bool, program: Box<Program> },
+    ProcessSubstitutionTree { input: bool, program: Arc<Program> },
     /// `${ …; }` (the value is the output) or `${| …; }` (`reply`: the value
     /// is `REPLY`), read by the parser only.
-    FunctionSubstitutionTree { reply: bool, program: Box<Program> },
+    FunctionSubstitutionTree { reply: bool, program: Arc<Program> },
     /// `~` or `~user` at the start of a word.
     Tilde,
     /// One of `*`, `?`, `[`.
@@ -263,6 +271,12 @@ pub struct HereDocBody {
 /// Why the tokenizer produced an [`TokenKind::Error`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LexError {
+    /// The dialects read the text here differently: the parser reads the
+    /// enclosing list element once per reading. It never stays in a tree.
+    DialectSplit,
+    /// The dialects being followed refuse the operator or a part of a word.
+    /// The input after it is read on.
+    DialectSyntax,
     UnterminatedSingleQuote,
     UnterminatedDoubleQuote,
     UnterminatedAnsiC,
@@ -376,6 +390,9 @@ fn hides_code(parts: &[WordPart], input: &str, quoted: bool) -> bool {
         PartKind::Literal => quoted && part.span.slice(input).is_none_or(has_code_byte),
         // Refused when it was read, unless its text is plain itself.
         PartKind::Arithmetic(_) => false,
+        PartKind::Alternative(branches) => branches
+            .iter()
+            .any(|(_, parts)| hides_code(parts, input, quoted)),
         PartKind::LineContinuation
         | PartKind::Tilde
         | PartKind::Glob
@@ -405,6 +422,9 @@ pub(crate) fn expands_again(parts: &[WordPart], input: &str) -> bool {
             // Without the `$'` that opens it.
             .and_then(|text| text.get(2..))
             .is_none_or(|text| text.contains('\\') || holds_code(text)),
+        PartKind::Alternative(branches) => branches
+            .iter()
+            .any(|(_, parts)| expands_again(parts, input)),
         PartKind::Tilde | PartKind::LineContinuation => false,
         _ => true,
     })

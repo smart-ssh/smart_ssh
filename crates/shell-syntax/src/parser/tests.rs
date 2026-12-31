@@ -4,8 +4,14 @@ use super::*;
 use crate::ast::*;
 use crate::token::{PartKind, RedirectFd};
 
+/// The bash reading, which these tests describe; `tests_dialects` covers the
+/// places where the dialects differ.
 pub(super) fn tree(input: &str) -> Program {
-    parse(input, &ParseOptions::default())
+    let options = ParseOptions {
+        dialects: crate::DialectSet::BASH53,
+        ..ParseOptions::default()
+    };
+    parse(input, &options)
 }
 
 fn text(input: &str, span: Span) -> &str {
@@ -53,6 +59,12 @@ fn command_nodes(input: &str, command: &Command, out: &mut Vec<String>) {
             command_nodes(input, &coproc.command, out);
         }
         Command::Compound(compound) => compound_nodes(input, compound, out),
+        Command::Alt(alt) => {
+            out.push(label("alt", alt.span));
+            for (_, branch) in &alt.branches {
+                program_nodes(input, branch, out);
+            }
+        }
     }
 }
 
@@ -67,8 +79,8 @@ fn compound_nodes(input: &str, compound: &Compound, out: &mut Vec<String>) {
             "if",
             branches
                 .iter()
-                .flat_map(|b| [&b.condition, &b.body])
-                .chain(else_body.iter())
+                .flat_map(|b| [&*b.condition, &*b.body])
+                .chain(else_body.as_deref())
                 .collect(),
         ),
         CompoundKind::While { condition, body } => ("while", vec![condition, body]),
@@ -76,7 +88,7 @@ fn compound_nodes(input: &str, compound: &Compound, out: &mut Vec<String>) {
         CompoundKind::For { body, .. } => ("for", vec![body]),
         CompoundKind::ArithFor { body, .. } => ("arith-for", vec![body]),
         CompoundKind::Select { body, .. } => ("select", vec![body]),
-        CompoundKind::Case { clauses, .. } => ("case", clauses.iter().map(|c| &c.body).collect()),
+        CompoundKind::Case { clauses, .. } => ("case", clauses.iter().map(|c| &*c.body).collect()),
         CompoundKind::Test(_) => ("test", vec![]),
         CompoundKind::Arithmetic(_) => ("arith", vec![]),
     };

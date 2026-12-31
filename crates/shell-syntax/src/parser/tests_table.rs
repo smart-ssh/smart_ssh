@@ -579,11 +579,23 @@ fn arithmetic_that_the_shells_read_differently_is_ambiguous() {
 
 #[test]
 fn test_command_with_operators_is_ambiguous() {
-    // dash reads `[[` as a command name and `&&`, `(`, `<` as operators.
-    assert_ambiguous("[[ a && b ]]", &["b ]]"]);
-    assert_ambiguous("[[ a || b ]]", &["b ]]"]);
-    assert_ambiguous("[[ ( a ) ]]", &["]]"]);
-    assert_ambiguous("[[ a < b ]]", &["b ]]"]);
+    // The whole test is one opaque node: nothing in it is read as a command.
+    for input in [
+        "[[ a && b ]]",
+        "[[ a || b ]]",
+        "[[ ( a ) ]]",
+        "[[ a < b ]]",
+        "[[ a =~ x|y ]]",
+        "[[ a; b ]]",
+        "[[ a & b ]]",
+        "[[ a =~ ( ]] ) ]]",
+    ] {
+        assert_ambiguous(input, &[]);
+    }
+    assert_ambiguous("[[ a && b ]]; c", &["c"]);
+    // No `]]` that ends it: the rest is part of the opaque node.
+    assert!(has_opaque("[[ a ); b"));
+    assert_eq!(simple_texts("[[ a ); b"), Vec::<&str>::new());
     assert!(!has_opaque("[[ a == b ]] && c"));
 }
 
@@ -592,12 +604,6 @@ fn bang_after_a_pipe_is_ambiguous() {
     // mksh and zsh read `! b` as a negated command.
     assert_ambiguous("a | ! b", &["b"]);
     assert!(!has_opaque("a && ! b"));
-}
-
-#[test]
-fn both_outputs_redirection_is_refused_by_the_parser() {
-    // dash reads `&` and `> f`: the word before the redirection is a command.
-    assert!(format!("{:?}", tree("a &> f")).contains("Unreadable(AmbiguousConstruct)"));
 }
 
 #[test]
@@ -828,7 +834,7 @@ fn backticks_inside_expansions_are_not_read_as_inside_the_quotes() {
 
 #[test]
 fn escaped_backticks_in_a_here_document_body_are_not_read() {
-    // The shells unescape the body differently (DIALECT, #1988).
+    // The shells unescape the body differently (DIALECT).
     assert!(has_opaque("cat <<E\n`a \\$(b)`\nE\n"));
     // Without a backslash the backticks are read.
     assert!(!has_opaque("cat <<E\n`a $(b)`\nE\n"));

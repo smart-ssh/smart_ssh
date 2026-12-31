@@ -20,7 +20,7 @@ mod parser;
 pub mod span;
 pub mod token;
 
-pub use dialect::{Dialect, DialectSet};
+pub use dialect::{Dialect, DialectSet, Divergence, Reading};
 pub use lexer::{Lexer, Mode, Tokenized};
 #[cfg(any(test, feature = "work-counter"))]
 pub use parser::parse_counting;
