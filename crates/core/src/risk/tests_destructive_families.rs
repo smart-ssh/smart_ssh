@@ -725,6 +725,15 @@ fn a_redirection_target_in_front_of_cd_does_not_hide_it() {
     }
 }
 
+// Issue #2263: a `cd` operand that only the reading of the unchanged text finds
+// and cannot assess (a glob) keeps the generic finding for a later read.
+#[test]
+fn an_unknown_operand_found_only_in_the_unchanged_text_counts() {
+    for c in [">|x=1 cd d*; cat foo", ">|x=1 cd d?v && cat foo"] {
+        assert!(secret_path_read_reason(c).is_some(), "{c}");
+    }
+}
+
 // Issue #2263: a code string handed to another shell inherits the `cd` targets
 // found so far, also when another operand cannot be assessed.
 #[test]

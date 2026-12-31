@@ -456,9 +456,8 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
 
 /// [`shell_words`] without joined redirection operators: the `&`, `|` or `;`
 /// of `>&`, `<&`, `>|`, `>;` ends the word and starts a new stage. A shell
-/// does not read it so; the `sftp-server` walk and [`cd_prefixes_found`] keep
-/// this as one more reading, in which the word behind the operator may start a
-/// command.
+/// does not read it so; the `sftp-server` walk keeps this as one more reading,
+/// in which the word behind the operator may start a command.
 pub(super) fn shell_words_split_at_operators(segment: &str) -> Vec<ShellWord> {
     split_words(segment, false)
 }
@@ -846,27 +845,24 @@ pub(super) fn glob_reads_private_key(segment: &str) -> bool {
 /// `&`, `|` or `;` of an operator. In the second reading the redirection target
 /// may be an assignment or wrapper in front of the `cd` (`>|x=1 cd dir`).
 pub(super) fn cd_prefixes_found(command: &str) -> (Vec<String>, bool) {
-    let (mut prefixes, joined_complete) = cd_prefixes_in(
-        &segment_command(&without_glued_redirection_operators(command)),
-        shell_words,
-    );
-    let (as_it_stands, stands_complete) =
-        cd_prefixes_in(&segment_command(command), shell_words_split_at_operators);
+    let (mut prefixes, joined_complete) = cd_prefixes_in(&segment_command(
+        &without_glued_redirection_operators(command),
+    ));
+    let (as_it_stands, stands_complete) = cd_prefixes_in(&segment_command(command));
     prefixes.extend(as_it_stands);
     prefixes.sort();
     prefixes.dedup();
     (prefixes, joined_complete && stands_complete)
 }
 
-/// One reading of [`cd_prefixes_found`]: the `cd` targets of `segments`, split
-/// into words by `split`.
-fn cd_prefixes_in(segments: &[String], split: fn(&str) -> Vec<ShellWord>) -> (Vec<String>, bool) {
+/// One reading of [`cd_prefixes_found`]: the `cd` targets of `segments`.
+fn cd_prefixes_in(segments: &[String]) -> (Vec<String>, bool) {
     let mut prefixes = Vec::new();
     let mut complete = true;
     for segment in segments {
         // Through the wrapper/assignment resolver, so `builtin cd x` and
         // `FOO=1 cd x` count like `cd x`.
-        let words = split(&resolve_effective_command(&segment.to_lowercase()));
+        let words = shell_words(&resolve_effective_command(&segment.to_lowercase()));
         let Some(first) = words.first() else { continue };
         if !matches!(first.text.as_str(), "cd" | "pushd") {
             continue;
