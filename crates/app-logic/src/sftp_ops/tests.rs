@@ -1560,6 +1560,42 @@ async fn test_a_relative_selected_path_without_the_canonical_extension() {
     }
 }
 
+/// Issue #2013: a link in the home path (`/h` points to `/keep`). A lookup
+/// that resolves it places the selection in the target; an answer that still
+/// names the link ends as tree-changed before anything is changed.
+#[tokio::test]
+async fn test_a_link_in_the_home_path_follows_the_lookup_answer() {
+    let tree = |resolves: bool| {
+        let sftp = TreeSftp::default()
+            .dir("/")
+            .dir("/h")
+            .dir("/h/u")
+            .dir("/keep")
+            .dir("/keep/u")
+            .dir("/keep/u/d")
+            .file("/keep/u/d/f");
+        sftp.swap_for_link("/h", "/keep");
+        *sftp.home.lock().unwrap() = "/h/u".to_string();
+        sftp.real_path.store(resolves, Ordering::SeqCst);
+        sftp.elevated.store(true, Ordering::SeqCst);
+        sftp
+    };
+    let p = Progress::default();
+    for path in ["./d", "d"] {
+        let mut sftp = tree(true);
+        delete_recursive(&mut sftp, path, &p).await.unwrap();
+        // The log records where a change lands: below the link's target.
+        assert_eq!(
+            changes(&sftp),
+            ["remove /keep/u/d/f", "remove_dir /keep/u/d"]
+        );
+        let mut sftp = tree(false);
+        let err = delete_recursive(&mut sftp, path, &p).await.unwrap_err();
+        assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path}: {err}");
+        assert!(changes(&sftp).is_empty(), "{:?}", sftp.log());
+    }
+}
+
 /// Elevated, no canonical-path extension: a relative selection whose parent
 /// folder is replaced by a link right after the entry was looked at still
 /// ends as tree-changed, and nothing is removed or changed.
