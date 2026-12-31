@@ -178,7 +178,7 @@ pub struct SftpOpenSignals {
     /// re-adjusts) the rest of it stays stuck in the client's write.
     pub handshake_started: Signal,
     /// The client closed a channel opened or requested by those tests, a
-    /// shell channel or a `never-ending` command channel.
+    /// shell channel, or a `never-ending` or `flood-unread` command channel.
     pub channel_closed: Signal,
     /// A shell request arrived.
     pub shell_requested: Signal,
@@ -385,7 +385,10 @@ pub struct RunningTestServer {
     #[allow(dead_code)]
     pub refused_pty_channel: Arc<ExecChannelWatch>,
     /// Issue #1191: every byte a simulated `sudo -S` received on stdin.
-    #[allow(dead_code, reason = "read by tests/sudo_password.rs only")]
+    #[allow(
+        dead_code,
+        reason = "read by tests/sudo_password.rs and channel_close_on_drop.rs only"
+    )]
     pub sudo_stdin: Arc<std::sync::Mutex<Vec<u8>>>,
     /// ADR 0122, R4 — s. [`SetstatModeWatch`].
     pub setstat_mode: Arc<SetstatModeWatch>,
@@ -1796,12 +1799,12 @@ fn answer_exec(
     command: &str,
     session: &mut Session,
 ) -> Result<(), russh::Error> {
-    // Issue #2337: more messages than a russh channel buffers (100), and the
-    // channel stays open: a client that does not read them stalls its
-    // connection.
+    // Issue #2337: the channel stays open and nothing is sent.
     if command == "stay-open" {
         return Ok(());
     }
+    // More messages than a russh channel buffers (100), and the channel stays
+    // open: a client that does not read them stalls its connection.
     if command == "flood-unread" {
         for _ in 0..300 {
             session.data(channel, b"F".to_vec())?;

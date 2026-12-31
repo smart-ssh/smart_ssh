@@ -161,7 +161,8 @@ pub fn spawn_terminal_actor_with_idle(
 /// How the terminal actor ended.
 enum TerminalEnd {
     /// The command sender was dropped on purpose (`disconnect` emptied
-    /// `session.terminal` and already sent the status event itself), or the
+    /// `session.terminal` and already sent the status event itself, or "File
+    /// transfer only" emptied it, issue #2337), or the
     /// shell's connection was replaced by a reconnect (issue #2130) or closed
     /// on purpose (issue #2219), or input was refused because "File transfer
     /// only" switched the terminal off (issue #2337); no event, as the

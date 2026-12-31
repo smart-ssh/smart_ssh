@@ -33,8 +33,8 @@ impl SshTransport for ExecCountingTransport {
 }
 
 /// Issue #2337: the profile says "File transfer only" when the session is
-/// reconnected (saved without the open sessions hearing of it, e.g. by a
-/// backup restore): no exec request on the new transport.
+/// reconnected (changed without the open sessions hearing of it): no exec
+/// request on the new transport.
 #[tokio::test]
 async fn test_reconnect_of_a_server_now_file_transfer_only_sends_no_exec_request() {
     let _guard = lock_async().await;

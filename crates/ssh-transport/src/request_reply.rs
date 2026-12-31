@@ -243,6 +243,13 @@ impl ReplayChannel {
         self.channel.end().await;
     }
 
+    /// [`Self::end`] without the interrupt signal of a command channel, for a
+    /// stop that is not a cancel (the output cap).
+    pub(crate) async fn end_without_interrupt(mut self) {
+        self.channel.interrupt_on_close(false);
+        self.channel.end().await;
+    }
+
     /// Like `Channel::wait`, but hands out the early messages first.
     pub(crate) async fn wait(&mut self) -> Option<ChannelMsg> {
         match self.early.pop_front() {

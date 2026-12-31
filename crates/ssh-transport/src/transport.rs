@@ -61,8 +61,9 @@ pub struct RusshTransport {
     pub(crate) max_output_bytes: usize,
     /// Issue #353: set when any hop's session ends.
     pub(crate) loss: ssh_manager_core::ssh::ConnectionLossWatch,
-    /// Issue #881: where the SFTP tap pumps run (the session scope). `None`
-    /// until the application sets it; see `sftp_tap::tap`.
+    /// Issue #881: where the SFTP tap pumps and the channel close tasks run
+    /// (the session scope). `None` until the application sets it; see
+    /// `sftp_tap::tap`.
     pub(crate) spawner: Option<ssh_manager_core::ssh::TaskSpawner>,
 }
 
@@ -143,7 +144,7 @@ async fn drain_channel_ending(
     let mut acc = ExecAccumulator::with_limit_and_sink(max_output_bytes, sink);
     loop {
         if acc.cap_reached() {
-            channel.end().await;
+            channel.end_without_interrupt().await;
             end = DrainEnd::Stopped;
             break;
         }
@@ -594,7 +595,7 @@ impl RusshTransport {
             .map_err(map_not_started_error)?;
         // From here the command may be running: a dropped channel asks it to
         // stop, like a cancel.
-        channel.interrupt_on_drop();
+        channel.interrupt_on_close(true);
         channel
             .exec(true, command)
             .await

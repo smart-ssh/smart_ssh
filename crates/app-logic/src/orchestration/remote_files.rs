@@ -541,9 +541,7 @@ async fn run_privileged(
     // Issue #2337: "File transfer only" may have been saved after the write
     // was confirmed; no exec request goes out then.
     if session.capabilities().file_transfer_only {
-        return Err(SshError::ChannelError(
-            "Command execution is switched off for this server (File transfer only)".into(),
-        ));
+        return Err(crate::session::exec_off());
     }
     transport.execute_with_stdin(command, &stdin).await
 }
@@ -1089,7 +1087,7 @@ mod file_transfer_only_tests {
             .unwrap_err();
         assert!(
             err.to_string()
-                .contains("Command execution is switched off"),
+                .contains("command execution is switched off"),
             "{err}"
         );
         assert!(executed.lock().unwrap().is_empty(), "no exec request");

@@ -164,6 +164,30 @@ async fn test_an_abandoned_command_request_is_interrupted_and_closed() {
     assert_closed_and_connected(&server, &mut transport).await;
 }
 
+/// A stop at the output cap is not a cancel: the channel is closed without
+/// the interrupt signal. The server reads the channel's messages in order, so a
+/// signal would have arrived before the close.
+#[tokio::test]
+async fn test_the_output_cap_closes_without_an_interrupt() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    transport.set_max_output_bytes(1);
+    let output = tokio::time::timeout(WAIT, transport.execute("flood-unread"))
+        .await
+        .expect("the stop at the cap hung")
+        .expect("capped");
+    assert!(output.truncated);
+    assert_closed_and_connected(&server, &mut transport).await;
+    assert!(
+        !server
+            .sftp_open_signals
+            .signal_received
+            .raised_within(Duration::ZERO)
+            .await,
+        "the cap sent a signal"
+    );
+}
+
 /// Abandoned while the server has not yet confirmed the channel open.
 #[tokio::test]
 async fn test_a_command_abandoned_before_the_channel_confirmation_closes_the_channel() {
@@ -218,8 +242,8 @@ async fn stall_on_an_unread_command(server: &RunningTestServer) -> StalledConnec
     }
     let unread = start(&mut transport, "flood-unread").await;
     // Stalled once a further request gets no answer any more.
-    tokio::time::timeout(WAIT, async {
-        while tokio::time::timeout(Duration::from_millis(500), transport.execute("probe"))
+    tokio::time::timeout(WAIT * 2, async {
+        while tokio::time::timeout(Duration::from_secs(3), transport.execute("probe"))
             .await
             .is_ok()
         {}

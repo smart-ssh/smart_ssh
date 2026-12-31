@@ -41,7 +41,8 @@ pub struct SessionManager {
     /// während eines offenen Host-Key-Dialogs den Tab nicht einfach
     /// verschwinden lässt.
     pending_connections: StdMutex<HashMap<SessionId, ServerId>>,
-    /// Issue #2337: one open latch per server, see [`Self::exec_latch`].
+    /// Issue #2337: the current latch per server; a closed one stays until
+    /// [`Self::exec_latch`] replaces it.
     exec_latches: StdMutex<HashMap<ServerId, ExecLatch>>,
     /// Issue #242: Chat-Sitzungen, die gerade fortgesetzt (Resume) oder
     /// gelöscht werden. Schließt die Lücke zwischen "Resume gestartet" und

@@ -7,7 +7,7 @@ use app_logic::state::SessionId;
 use super::ElevatedSftpRegistry;
 
 /// Issue #1194, Spec 0067 A5: the server profile no longer allows elevated
-/// rights. Revokes the elevated channel of every session to `server_id`
+/// rights, or (issue #2337) was set to "File transfer only". Revokes the elevated channel of every session to `server_id`
 /// (the same revoke as on disconnect/reconnect) and returns the sessions
 /// whose channel was active.
 pub(crate) fn revoke_for_server(

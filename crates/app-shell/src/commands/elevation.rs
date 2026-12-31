@@ -626,10 +626,12 @@ async fn browser_session(
     Ok(session)
 }
 
-/// `Unsupported` answer of [`sftp_elevation_enable`] for a session that cannot
-/// elevate at all: no command execution (issue #1862; `sudo` runs over an exec
-/// channel) or the local pseudo-server (no sudo/sftp-server). Decided before
-/// any profile read or channel open. `None` means the session may proceed.
+/// Refusal of [`sftp_elevation_enable`] for a session that cannot elevate,
+/// decided before any profile read or channel open: `DisabledForServer` for a
+/// session switched to "File transfer only" (issue #2337), `Unsupported` for
+/// one without command execution (issue #1862; `sudo` runs over an exec
+/// channel) and for the local pseudo-server (no sudo/sftp-server). `None`
+/// means the session may proceed.
 fn enable_refusal(
     session: &app_logic::session::Session,
     target_user: Option<&str>,
@@ -637,9 +639,13 @@ fn enable_refusal(
     // Transport boundary instead of a special case in the logic: the local
     // pseudo-server has no sudo/sftp-server (CLAUDE.md, "No special-casing
     // ... in the core loop").
-    if session_has_exec(session) && !app_logic::dto::is_local(session.server_id) {
+    let kind = if session.capabilities().file_transfer_only {
+        app_logic::dto::ElevationFailureKind::DisabledForServer
+    } else if session_has_exec(session) && !app_logic::dto::is_local(session.server_id) {
         return None;
-    }
+    } else {
+        app_logic::dto::ElevationFailureKind::Unsupported
+    };
     Some(app_logic::dto::ElevationResultDto {
         active: false,
         target_user: target_user.map_or_else(
@@ -648,7 +654,7 @@ fn enable_refusal(
         ),
         sftp_server_path: None,
         failure: Some(app_logic::dto::ElevationFailureDto {
-            kind: app_logic::dto::ElevationFailureKind::Unsupported,
+            kind,
             sudoers_line: None,
             detail: None,
         }),

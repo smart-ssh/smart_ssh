@@ -259,8 +259,9 @@ impl Drop for CommandSlot<'_> {
 
 impl SessionTransport {
     /// Spec 0086, A3.2: Das Bauen einer Sitzung aus allen Bestandteilen
-    /// bleibt erlaubt — `connect()` in `app-shell` legt den frisch
-    /// aufgebauten Transport hier ab, bevor die [`Session`] entsteht.
+    /// bleibt erlaubt, bevor die [`Session`] entsteht. Der Connect-Aufbau
+    /// (`connect::session_builder`) legt seinen Transport mit
+    /// [`Self::latched`] ab.
     pub fn new(transport: Box<dyn SshTransport>) -> Self {
         Self::latched(transport, ExecLatch::new())
     }
@@ -791,7 +792,9 @@ impl Session {
     /// from the new one at once, with the exec fallback of the connect
     /// (#1666). The command shell is probed again under a fresh deadline. A
     /// session that is file transfer only gets neither the fallback nor the
-    /// probe (#2337, see `probe_shell_on_reconnect`). Elevated state lives outside the session and is dropped
+    /// probe (#2337): the setting is applied before the SFTP reopen reads the
+    /// capability, and a session that already is file transfer only stays so,
+    /// also if the profile turned it off again (#2292). Elevated state lives outside the session and is dropped
     /// by the caller.
     async fn replace_connection(
         &self,
@@ -804,11 +807,14 @@ impl Session {
         *self.sftp.inner.lock().await = None;
         let latch = self.transport.exec_latch().clone();
         let file_transfer_only = file_transfer_only || latch.is_closed();
-        self.probe_shell_on_reconnect(
-            &mut Latched::new(transport.as_mut(), latch),
-            file_transfer_only,
-        )
-        .await;
+        if file_transfer_only {
+            self.apply_file_transfer_only();
+        } else if !self.capabilities().file_transfer_only {
+            let mut latched = Latched::new(transport.as_mut(), latch);
+            self.safety
+                .reprobe_command_shell(&mut latched, self.capabilities().exec)
+                .await;
+        }
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
@@ -1045,7 +1051,7 @@ pub use capabilities::{
     spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
 };
 pub use exec_latch::ExecLatch;
-pub(crate) use exec_latch::{shell_off, Latched};
+pub(crate) use exec_latch::{exec_off, shell_off, Latched};
 pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle, OpenedOn};
 
 /// Issue #353: the one status transition for every way a connection can end

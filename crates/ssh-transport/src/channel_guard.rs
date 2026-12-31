@@ -98,8 +98,8 @@ fn stop_reading(channel: Channel<Msg>) -> ChannelWriteHalf<Msg> {
 async fn send_close(channel: &ChannelWriteHalf<Msg>, interrupt: bool) {
     if interrupt {
         let _ = channel.signal(russh::Sig::INT).await;
-        let _ = channel.eof().await;
     }
+    let _ = channel.eof().await;
     let _ = channel.close().await;
 }
 
@@ -113,10 +113,10 @@ impl CloseOnDrop {
         }
     }
 
-    /// For a command channel: closing it ([`Self::end`] or a drop) sends the
-    /// interrupt signal first, so a running command is asked to stop.
-    pub(crate) fn interrupt_on_drop(&mut self) {
-        self.interrupt = true;
+    /// Set for a command channel: closing it ([`Self::end`] or a drop) then
+    /// sends the interrupt signal first, so a running command is asked to stop.
+    pub(crate) fn interrupt_on_close(&mut self, interrupt: bool) {
+        self.interrupt = interrupt;
     }
 
     /// Closes the channel now instead of on drop. Nothing more is read.

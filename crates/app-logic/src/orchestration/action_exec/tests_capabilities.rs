@@ -672,9 +672,9 @@ async fn test_reconnect_with_file_transfer_only_sends_no_exec_request() {
 }
 
 /// Issue #2337: "File transfer only" saved after a command was confirmed
-/// stops it at the exec request. Counter-proof: without the check in
-/// `run_prepared_command` the user gets no `EXEC_OFF_NOTE` (the latch still
-/// refuses the request).
+/// stops it before the exec request. Counter-proof: without the check in
+/// `run_prepared_command` the run ends as `ShellChanged` (the setting reset
+/// the command shell) and the user gets no `EXEC_OFF_NOTE`.
 #[tokio::test]
 async fn test_file_transfer_only_saved_after_confirmation_sends_no_exec_request() {
     let transport = MockSshTransport::default();

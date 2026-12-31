@@ -35,7 +35,7 @@ use tokio::sync::{oneshot, watch};
 const EXEC_OFF: &str = "command execution is switched off for this server (File transfer only); \
      a command that had already started may have run";
 
-fn exec_off() -> SshError {
+pub(crate) fn exec_off() -> SshError {
     SshError::ChannelError(EXEC_OFF.to_string())
 }
 
