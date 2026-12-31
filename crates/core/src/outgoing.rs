@@ -718,6 +718,37 @@ mod tests {
         assert_eq!(out.secret_ids(), Some(&ids(&["0:a", "0:b", "2:b", "2:c"])));
     }
 
+    /// Names `b` only for a text that contains `y`.
+    struct NamingOnY;
+
+    #[async_trait]
+    impl OutgoingTransform for NamingOnY {
+        async fn prepare_outgoing(
+            &self,
+            _: &ServerScope,
+            _: OutgoingKind,
+            text: &str,
+        ) -> Result<Prepared, Rejection> {
+            Ok(Prepared::new(text.to_string(), vec![]))
+        }
+
+        fn secret_ids(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<SecretIds> {
+            text.contains('y').then(|| ids(&["b"]))
+        }
+    }
+
+    #[test]
+    fn test_composite_asks_for_secret_ids_about_the_chained_preview() {
+        let c = CompositeOutgoingTransform::new(vec![
+            Step::new("x", "y", "s") as Arc<dyn OutgoingTransform>,
+            Arc::new(NamingOnY),
+        ]);
+        assert_eq!(
+            c.secret_ids(&scope(), OutgoingKind::Command, "x"),
+            Some(ids(&["1:b"]))
+        );
+    }
+
     #[tokio::test]
     async fn test_nested_composites_keep_the_identifier_spaces_apart() {
         let inner = CompositeOutgoingTransform::new(vec![

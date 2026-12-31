@@ -612,3 +612,41 @@ async fn test_transforms_with_overlapping_identifiers_send_their_own_confirmed_s
         assert!(written, "{shown}");
     }
 }
+
+/// Names [`ID_A`] only for its preview: the command itself stands for no
+/// secret until the path substitution is applied.
+struct PreviewOnly;
+
+#[async_trait]
+impl OutgoingTransform for PreviewOnly {
+    async fn prepare_outgoing(
+        &self,
+        _: &ServerScope,
+        _: OutgoingKind,
+        text: &str,
+    ) -> Result<Prepared, Rejection> {
+        Ok(Prepared::new(
+            text.to_string(),
+            vec![SecretString::from(format!("hunter-{ID_A}-value"))],
+        )
+        .with_secret_ids(set(&[ID_A])))
+    }
+
+    fn requires_confirmation(&self, _: &ServerScope, _: OutgoingKind, _: &str) -> bool {
+        true
+    }
+
+    fn secret_ids(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<SecretIds> {
+        Some(set(if text.contains('A') { &[ID_A] } else { &[] }))
+    }
+
+    fn filter_preview(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<String> {
+        Some(text.replace('x', "A"))
+    }
+}
+
+#[tokio::test]
+async fn test_a_secret_named_only_for_the_preview_is_covered_by_the_confirmation() {
+    let (ran, shown) = run_command_with(Arc::new(PreviewOnly)).await;
+    assert_eq!(ran, vec!["cat x".to_string()], "{shown}");
+}
