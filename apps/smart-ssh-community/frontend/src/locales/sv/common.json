@@ -756,7 +756,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Filen kan nu bara skrivas direkt, vilket bekräftelsen inte sa. Inget laddades upp; starta uppladdningen igen.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Med förhöjda rättigheter ersätts en fil bara i sin helhet, vilket kräver en skrivbar mapp och samma ägare och grupp. Filen är oförändrad; ladda upp utan förhöjda rättigheter eller välj en annan mapp.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Den nya filen kunde inte få den gamlas rättigheter, ägare och grupp. Den gamla filen är oförändrad.",
-    "SFTP_REPLACE_RENAME_FAILED": "Den gamla filen togs bort, men den nya kunde inte byta namn. Det nya innehållet ligger under det tillfälliga namnet; byt namn på servern",
+    "SFTP_REPLACE_RENAME_FAILED": "Den nya filen kunde inte läggas på plats; den gamla kan redan vara borttagen. Det nya innehållet ligger under det tillfälliga namnet; byt namn på servern",
     "SFTP_REPLACE_TEMP_LEFT": "En tillfällig fil kunde inte tas bort; radera den på servern"
   },
   "mcpServer": {

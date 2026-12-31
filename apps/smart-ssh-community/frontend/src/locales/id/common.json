@@ -753,7 +753,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Berkas kini hanya dapat ditulis langsung, padahal konfirmasi tidak menyebutkannya. Tidak ada yang diunggah; mulai unggahan lagi.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Dengan hak istimewa, berkas hanya diganti secara utuh, yang memerlukan folder yang dapat ditulis serta pemilik dan grup yang sama. Berkas tidak berubah; unggah tanpa hak istimewa atau pilih folder lain.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Berkas baru tidak dapat diberi izin, pemilik, dan grup berkas lama. Berkas lama tidak berubah.",
-    "SFTP_REPLACE_RENAME_FAILED": "Berkas lama telah dihapus, tetapi yang baru tidak dapat diganti namanya. Isi baru ada di bawah nama sementara; ganti namanya di server",
+    "SFTP_REPLACE_RENAME_FAILED": "Berkas baru tidak dapat ditempatkan; berkas lama mungkin sudah dihapus. Isi baru ada di bawah nama sementara; ganti namanya di server",
     "SFTP_REPLACE_TEMP_LEFT": "Berkas sementara tidak dapat dihapus; hapus di server"
   },
   "mcpServer": {

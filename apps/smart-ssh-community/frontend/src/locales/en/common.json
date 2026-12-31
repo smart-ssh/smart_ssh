@@ -756,7 +756,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "The file can now only be written in place, which you were not told. Nothing was uploaded; start the upload again.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "With elevated rights a file is only replaced as a whole, which needs a writable folder and the same owner and group. The file is unchanged; upload without elevated rights or choose another folder.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "The new file could not be given the permissions, owner and group of the old one. The old file is unchanged.",
-    "SFTP_REPLACE_RENAME_FAILED": "The old file was removed, but the new one could not be renamed. The new content is under its temporary name; rename it on the server",
+    "SFTP_REPLACE_RENAME_FAILED": "The new file could not be put in place; the old one may already have been removed. The new content is under its temporary name; rename it on the server",
     "SFTP_REPLACE_TEMP_LEFT": "A temporary file could not be removed; delete it on the server"
   },
   "mcpServer": {

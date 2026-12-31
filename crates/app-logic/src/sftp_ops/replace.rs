@@ -421,7 +421,7 @@ pub async fn finish_replacement(
     let rename_failed = |cause: SshError| {
         CommandError::with_code(
             format!(
-                "{target} was removed, but the rename failed ({cause}); the new content is \
+                "{target} may have been removed, and the rename failed ({cause}); the new content is \
                  in: '{temp}'"
             ),
             REPLACE_RENAME_FAILED,

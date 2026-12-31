@@ -756,7 +756,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Tiedoston voi nyt vain kirjoittaa suoraan, mitä vahvistus ei kertonut. Mitään ei lähetetty; aloita lähetys uudelleen.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Korotetuilla oikeuksilla tiedosto korvataan vain kokonaisena, mikä vaatii kirjoitettavan kansion sekä saman omistajan ja ryhmän. Tiedosto on ennallaan; lähetä ilman korotettuja oikeuksia tai valitse toinen kansio.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Uudelle tiedostolle ei voitu antaa vanhan oikeuksia, omistajaa ja ryhmää. Vanha tiedosto on ennallaan.",
-    "SFTP_REPLACE_RENAME_FAILED": "Vanha tiedosto poistettiin, mutta uutta ei voitu nimetä uudelleen. Uusi sisältö on väliaikaisella nimellä; nimeä se uudelleen palvelimella",
+    "SFTP_REPLACE_RENAME_FAILED": "Uutta tiedostoa ei voitu siirtää paikalleen; vanha on ehkä jo poistettu. Uusi sisältö on väliaikaisella nimellä; nimeä se uudelleen palvelimella",
     "SFTP_REPLACE_TEMP_LEFT": "Väliaikaista tiedostoa ei voitu poistaa; poista se palvelimelta"
   },
   "mcpServer": {

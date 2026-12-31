@@ -762,7 +762,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Teraz plik można tylko zapisać w miejscu, o czym potwierdzenie nie informowało. Nic nie przesłano; rozpocznij przesyłanie ponownie.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Z podwyższonymi uprawnieniami plik jest zastępowany tylko w całości, co wymaga folderu z prawem zapisu oraz tego samego właściciela i grupy. Plik pozostał bez zmian; prześlij bez podwyższonych uprawnień lub wybierz inny folder.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Nowemu plikowi nie udało się nadać uprawnień, właściciela i grupy starego. Stary plik pozostał bez zmian.",
-    "SFTP_REPLACE_RENAME_FAILED": "Stary plik usunięto, ale nie udało się zmienić nazwy nowego. Nowa zawartość jest pod nazwą tymczasową; zmień ją na serwerze",
+    "SFTP_REPLACE_RENAME_FAILED": "Nie udało się wstawić nowego pliku na miejsce; stary mógł już zostać usunięty. Nowa zawartość jest pod nazwą tymczasową; zmień ją na serwerze",
     "SFTP_REPLACE_TEMP_LEFT": "Nie udało się usunąć pliku tymczasowego; usuń go na serwerze"
   },
   "mcpServer": {

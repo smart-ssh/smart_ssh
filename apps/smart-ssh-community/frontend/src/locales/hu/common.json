@@ -756,7 +756,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "A fájl most már csak helyben írható, amiről a megerősítés nem szólt. Semmi nem lett feltöltve; indítsa újra a feltöltést.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Emelt jogosultsággal a fájl csak egészben cserélhető le, ehhez írható mappa, valamint azonos tulajdonos és csoport kell. A fájl változatlan; töltse fel emelt jogosultság nélkül, vagy válasszon másik mappát.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Az új fájl nem kaphatta meg a régi jogosultságait, tulajdonosát és csoportját. A régi fájl változatlan.",
-    "SFTP_REPLACE_RENAME_FAILED": "A régi fájl törlődött, de az újat nem sikerült átnevezni. Az új tartalom az ideiglenes néven van; nevezze át a kiszolgálón",
+    "SFTP_REPLACE_RENAME_FAILED": "Az új fájlt nem sikerült a helyére tenni; a régi talán már törlődött. Az új tartalom az ideiglenes néven van; nevezze át a kiszolgálón",
     "SFTP_REPLACE_TEMP_LEFT": "Egy ideiglenes fájlt nem sikerült törölni; törölje a kiszolgálón"
   },
   "mcpServer": {

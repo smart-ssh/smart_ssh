@@ -759,7 +759,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Le fichier ne peut plus qu’être écrit sur place, ce que la confirmation n’indiquait pas. Rien n’a été envoyé ; relancez l’envoi.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Avec des droits élevés, un fichier n’est remplacé qu’en entier, ce qui exige un dossier accessible en écriture et les mêmes propriétaire et groupe. Le fichier est inchangé ; envoyez sans droits élevés ou choisissez un autre dossier.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Le nouveau fichier n’a pas pu recevoir les droits, le propriétaire et le groupe de l’ancien. L’ancien fichier est inchangé.",
-    "SFTP_REPLACE_RENAME_FAILED": "L’ancien fichier a été supprimé, mais le nouveau n’a pas pu être renommé. Le nouveau contenu se trouve sous son nom temporaire ; renommez-le sur le serveur",
+    "SFTP_REPLACE_RENAME_FAILED": "Le nouveau fichier n’a pas pu être mis en place ; l’ancien est peut-être déjà supprimé. Le nouveau contenu se trouve sous son nom temporaire ; renommez-le sur le serveur",
     "SFTP_REPLACE_TEMP_LEFT": "Un fichier temporaire n’a pas pu être supprimé ; supprimez-le sur le serveur"
   },
   "mcpServer": {

@@ -756,7 +756,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Het bestand kan nu alleen nog ter plekke worden geschreven, wat de bevestiging niet vermeldde. Er is niets geüpload; start de upload opnieuw.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Met verhoogde rechten wordt een bestand alleen als geheel vervangen; daarvoor zijn een beschrijfbare map en dezelfde eigenaar en groep nodig. Het bestand is ongewijzigd; upload zonder verhoogde rechten of kies een andere map.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Het nieuwe bestand kon de rechten, eigenaar en groep van het oude niet krijgen. Het oude bestand is ongewijzigd.",
-    "SFTP_REPLACE_RENAME_FAILED": "Het oude bestand is verwijderd, maar het nieuwe kon niet worden hernoemd. De nieuwe inhoud staat onder de tijdelijke naam; hernoem die op de server",
+    "SFTP_REPLACE_RENAME_FAILED": "Het nieuwe bestand kon niet op zijn plaats worden gezet; het oude is mogelijk al verwijderd. De nieuwe inhoud staat onder de tijdelijke naam; hernoem die op de server",
     "SFTP_REPLACE_TEMP_LEFT": "Een tijdelijk bestand kon niet worden verwijderd; verwijder het op de server"
   },
   "mcpServer": {

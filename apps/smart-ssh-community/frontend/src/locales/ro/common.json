@@ -759,7 +759,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Fișierul poate fi acum doar scris direct, lucru pe care confirmarea nu l-a spus. Nu s-a încărcat nimic; porniți din nou încărcarea.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Cu drepturi elevate un fișier este înlocuit doar în întregime, ceea ce cere un dosar cu drept de scriere și același proprietar și grup. Fișierul este neschimbat; încărcați fără drepturi elevate sau alegeți alt dosar.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Noului fișier nu i s-au putut da permisiunile, proprietarul și grupul celui vechi. Fișierul vechi este neschimbat.",
-    "SFTP_REPLACE_RENAME_FAILED": "Fișierul vechi a fost eliminat, dar cel nou nu a putut fi redenumit. Noul conținut se află sub numele temporar; redenumiți-l pe server",
+    "SFTP_REPLACE_RENAME_FAILED": "Fișierul nou nu a putut fi pus la loc; cel vechi poate fi deja eliminat. Noul conținut se află sub numele temporar; redenumiți-l pe server",
     "SFTP_REPLACE_TEMP_LEFT": "Un fișier temporar nu a putut fi eliminat; ștergeți-l pe server"
   },
   "mcpServer": {

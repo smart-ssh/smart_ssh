@@ -756,7 +756,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Die Datei lässt sich jetzt nur noch direkt beschreiben, was die Bestätigung nicht gesagt hat. Es wurde nichts hochgeladen; starte den Upload erneut.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Mit erhöhten Rechten wird eine Datei nur als Ganzes ersetzt; dafür braucht es einen beschreibbaren Ordner und denselben Besitzer und dieselbe Gruppe. Die Datei ist unverändert; lade ohne erhöhte Rechte hoch oder wähle einen anderen Ordner.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Die neue Datei konnte die Rechte, den Besitzer und die Gruppe der alten nicht bekommen. Die alte Datei ist unverändert.",
-    "SFTP_REPLACE_RENAME_FAILED": "Die alte Datei wurde entfernt, aber die neue ließ sich nicht umbenennen. Der neue Inhalt liegt unter dem temporären Namen; benenne ihn auf dem Server um",
+    "SFTP_REPLACE_RENAME_FAILED": "Die neue Datei ließ sich nicht an ihren Platz bringen; die alte ist möglicherweise schon entfernt. Der neue Inhalt liegt unter dem temporären Namen; benenne ihn auf dem Server um",
     "SFTP_REPLACE_TEMP_LEFT": "Eine temporäre Datei ließ sich nicht entfernen; lösche sie auf dem Server"
   },
   "mcpServer": {

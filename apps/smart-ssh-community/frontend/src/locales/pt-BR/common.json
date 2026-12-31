@@ -759,7 +759,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Agora o arquivo só pode ser gravado diretamente, o que a confirmação não informava. Nada foi enviado; inicie o envio novamente.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Com privilégios elevados um arquivo só é substituído por inteiro, o que exige uma pasta com permissão de gravação e o mesmo proprietário e grupo. O arquivo não mudou; envie sem privilégios elevados ou escolha outra pasta.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Não foi possível dar ao novo arquivo as permissões, o proprietário e o grupo do antigo. O arquivo antigo não mudou.",
-    "SFTP_REPLACE_RENAME_FAILED": "O arquivo antigo foi removido, mas não foi possível renomear o novo. O novo conteúdo está com o nome temporário; renomeie-o no servidor",
+    "SFTP_REPLACE_RENAME_FAILED": "Não foi possível colocar o novo arquivo no lugar; o antigo pode já ter sido removido. O novo conteúdo está com o nome temporário; renomeie-o no servidor",
     "SFTP_REPLACE_TEMP_LEFT": "Não foi possível remover um arquivo temporário; exclua-o no servidor"
   },
   "mcpServer": {

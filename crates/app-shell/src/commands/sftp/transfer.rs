@@ -288,7 +288,7 @@ pub(super) async fn download_file(
                 run.session_id,
                 transfer_id,
                 SftpTransferEnd::Failed {
-                    error: run.channel.transfer_error_message(&err),
+                    error: run.channel.transfer_error(&err).0,
                     error_code: None,
                     incomplete_remote_path: None,
                 },
@@ -651,14 +651,15 @@ async fn end_failed_upload(
     }
     // Spec 0086, A2.1: the same text as in the command result when the
     // elevated mode was revoked in the middle of the transfer.
+    let (error, code) = run.channel.transfer_error(&err);
     emit_sftp_transfer_finished(
         run.emitter,
         run.session_id,
         transfer_id,
         SftpTransferEnd::Failed {
-            error: run.channel.transfer_error_message(&err),
+            error,
             // Issue #2275: the frontend has its own text for these.
-            error_code: err.code.filter(|code| code.starts_with("SFTP_REPLACE_")),
+            error_code: code.filter(|code| code.starts_with("SFTP_REPLACE_")),
             incomplete_remote_path,
         },
     );

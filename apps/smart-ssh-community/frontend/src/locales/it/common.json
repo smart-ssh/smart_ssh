@@ -759,7 +759,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Ora il file può solo essere scritto sul posto, cosa che la conferma non diceva. Non è stato caricato nulla; riavvia il caricamento.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Con privilegi elevati un file viene sostituito solo per intero: servono una cartella scrivibile e gli stessi proprietario e gruppo. Il file è invariato; carica senza privilegi elevati o scegli un’altra cartella.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Non è stato possibile assegnare al nuovo file permessi, proprietario e gruppo di quello vecchio. Il vecchio file è invariato.",
-    "SFTP_REPLACE_RENAME_FAILED": "Il vecchio file è stato rimosso, ma non è stato possibile rinominare quello nuovo. Il nuovo contenuto si trova sotto il nome temporaneo; rinominalo sul server",
+    "SFTP_REPLACE_RENAME_FAILED": "Non è stato possibile mettere al suo posto il nuovo file; quello vecchio potrebbe essere già stato rimosso. Il nuovo contenuto si trova sotto il nome temporaneo; rinominalo sul server",
     "SFTP_REPLACE_TEMP_LEFT": "Non è stato possibile rimuovere un file temporaneo; eliminalo sul server"
   },
   "mcpServer": {

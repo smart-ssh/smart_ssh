@@ -11,7 +11,8 @@ use crate::ssh::transport::{ExclusiveFileWriter, OpenFileAttributes, SftpReadHan
 use crate::ssh::types::RemoteEntry;
 use crate::sync::lock_tolerating_poison;
 
-/// Writer returned by [`MockSftpSession::create_file_exclusive_writer`] and
+/// Writer returned by [`MockSftpSession::create_file_exclusive_writer`],
+/// [`MockSftpSession::create_private_file_writer`] and
 /// [`MockSftpSession::create_file_writer`].
 pub(super) struct MockExclusiveWriter {
     pub(super) inner: Arc<StdMutex<Inner>>,

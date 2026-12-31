@@ -753,7 +753,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Giờ tệp chỉ có thể được ghi trực tiếp, điều mà bước xác nhận không nêu. Chưa tải lên gì; hãy tải lên lại.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Với quyền nâng cao, tệp chỉ được thay thế toàn bộ, việc này cần thư mục ghi được và cùng chủ sở hữu, nhóm. Tệp không đổi; hãy tải lên không dùng quyền nâng cao hoặc chọn thư mục khác.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Không thể gán quyền, chủ sở hữu và nhóm của tệp cũ cho tệp mới. Tệp cũ không đổi.",
-    "SFTP_REPLACE_RENAME_FAILED": "Tệp cũ đã bị xóa nhưng không đổi tên được tệp mới. Nội dung mới nằm dưới tên tạm; hãy đổi tên trên máy chủ",
+    "SFTP_REPLACE_RENAME_FAILED": "Không đưa được tệp mới vào chỗ; tệp cũ có thể đã bị xóa. Nội dung mới nằm dưới tên tạm; hãy đổi tên trên máy chủ",
     "SFTP_REPLACE_TEMP_LEFT": "Không xóa được một tệp tạm; hãy xóa nó trên máy chủ"
   },
   "mcpServer": {

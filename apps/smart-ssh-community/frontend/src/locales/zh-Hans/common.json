@@ -753,7 +753,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "现在只能直接写入该文件，而确认时并未说明。未上传任何内容；请重新上传。",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "使用提升权限时只整体替换文件，这需要可写的文件夹以及相同的所有者和组。文件未更改；请不使用提升权限上传，或选择其他文件夹。",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "无法为新文件设置旧文件的权限、所有者和组。旧文件未更改。",
-    "SFTP_REPLACE_RENAME_FAILED": "旧文件已删除，但新文件无法重命名。新内容保存在临时名称下；请在服务器上重命名",
+    "SFTP_REPLACE_RENAME_FAILED": "新文件无法就位；旧文件可能已被删除。新内容保存在临时名称下；请在服务器上重命名",
     "SFTP_REPLACE_TEMP_LEFT": "无法删除临时文件；请在服务器上删除"
   },
   "mcpServer": {

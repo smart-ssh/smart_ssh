@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use app_logic::folder_upload::OverwriteTarget;
 use app_logic::sftp_ops::replace::{
-    preview_overwrite, ConfirmedOverwrite, REPLACE_ELEVATED_NOT_POSSIBLE,
-    REPLACE_IN_PLACE_UNCONFIRMED, REPLACE_LINK_CHANGED, REPLACE_LINK_UNRESOLVED,
-    REPLACE_NOT_A_FILE, REPLACE_RENAME_FAILED,
+    preview_overwrite, ConfirmedOverwrite, REPLACE_ATTRIBUTES_FAILED,
+    REPLACE_ELEVATED_NOT_POSSIBLE, REPLACE_IN_PLACE_UNCONFIRMED, REPLACE_LINK_CHANGED,
+    REPLACE_LINK_UNRESOLVED, REPLACE_NOT_A_FILE, REPLACE_RENAME_FAILED,
 };
 use ssh_manager_core::ssh::mock::{lstat_entry, MockSftpSession};
 
@@ -770,6 +770,31 @@ async fn test_2275_elevated_an_unfinished_overwrite_leaves_nothing() {
         assert_eq!(end(&s)["state"], state, "{}", end(&s));
         assert!(end(&s)["incompleteRemotePath"].is_null(), "{}", end(&s));
     }
+}
+
+/// The name of the temporary file survives a revocation: after a failed rename
+/// it is the only copy of the new content.
+#[tokio::test]
+async fn test_2275_a_revocation_keeps_the_name_of_the_temporary_file() {
+    let s = setup().await;
+    let channel = elevated(&s, &remote_with_target());
+    let mut guard = lock_browser_sftp(&s.session, &channel).await;
+    let mut sftp = guard.sftp().await.unwrap();
+    assert!(s.registry.revoke_session(s.session_id));
+    // An operation after the revocation marks the command as revoked.
+    ssh_manager_core::ssh::SftpSession::lstat(&mut sftp, TARGET)
+        .await
+        .expect_err("revoked");
+
+    let named = CommandError::with_code("the new content is in: '/t/tmp'", REPLACE_RENAME_FAILED);
+    assert_eq!(
+        channel.transfer_error(&named),
+        (named.message.clone(), Some(REPLACE_RENAME_FAILED))
+    );
+    let other = CommandError::with_code("could not", REPLACE_ATTRIBUTES_FAILED);
+    let (message, code) = channel.transfer_error(&other);
+    assert_ne!(message, other.message);
+    assert_eq!(code, None);
 }
 
 /// After the elevated mode is revoked, the open writer sends nothing more:

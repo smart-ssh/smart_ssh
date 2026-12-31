@@ -14,6 +14,7 @@ use crate::elevated_sftp::{
 };
 use app_logic::error::{CommandError, CommandResult};
 use app_logic::session::{NormalSftpGuard, Session, SessionManager};
+use app_logic::sftp_ops::replace::{REPLACE_RENAME_FAILED, REPLACE_TEMP_LEFT};
 use app_logic::state::{AppState, SessionId};
 
 // --- Spec 0020, Abschnitt 5: Manueller Dateibrowser -------------------------
@@ -186,11 +187,18 @@ impl BrowserChannel {
     /// Übersetzung, aus demselben Widerrufs-Vermerk, den
     /// [`with_browser_channel`] liest — keine zweite, eigene Regel je Befehl
     /// (ADR 0078 §4). Alle anderen Fehler bleiben, wie sie sind (A2.2).
-    pub(super) fn transfer_error_message(&self, err: &CommandError) -> String {
-        if self.revoked_mid_command.load(Ordering::SeqCst) {
-            ELEVATED_CHANNEL_INACTIVE.to_string()
+    ///
+    /// Returns the text together with the error code the event may carry: a
+    /// code of the replaced error would make the frontend show that error's
+    /// text instead. The two replace errors that name the temporary file keep
+    /// text and code (issue #2275): after a failed rename it is the only copy
+    /// of the new content.
+    pub(super) fn transfer_error(&self, err: &CommandError) -> (String, Option<&'static str>) {
+        let names_temp_file = matches!(err.code, Some(REPLACE_RENAME_FAILED | REPLACE_TEMP_LEFT));
+        if !names_temp_file && self.revoked_mid_command.load(Ordering::SeqCst) {
+            (ELEVATED_CHANNEL_INACTIVE.to_string(), None)
         } else {
-            err.message.clone()
+            (err.message.clone(), err.code)
         }
     }
 

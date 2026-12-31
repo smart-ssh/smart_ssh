@@ -215,6 +215,35 @@ describe("useSftpTransfers", () => {
     expect(sftpUpload).toHaveBeenCalledWith("s1", "/tmp/f.txt", "/home/u/f.txt", null, { linkTarget: null, inPlace: false });
   });
 
+  it("uploads a folder with the overwrites as the preview reported them (issue #2275)", async () => {
+    const overwrites = [
+      { path: "/home/u/site/link", linkTarget: "/srv/real", inPlace: false },
+      { path: "/home/u/site/locked", linkTarget: null, inPlace: true },
+    ];
+    const { pickUploadFolder, sftpUploadFolder, sftpUploadFolderPreview } = await import("../../api/api");
+    vi.mocked(pickUploadFolder).mockResolvedValue("/tmp/site");
+    vi.mocked(sftpUploadFolderPreview).mockResolvedValue({
+      folderName: "site",
+      fileCount: 2,
+      folderCount: 0,
+      overwrites,
+      skipped: [],
+    });
+    vi.mocked(sftpUploadFolder).mockResolvedValue({
+      folderName: "site",
+      filesUploaded: 2,
+      foldersCreated: 0,
+      skipped: [],
+      failed: [],
+      notAttempted: 0,
+    });
+    const { result } = setup();
+    await act(() => result.current.handleUploadFolderButton());
+    await waitFor(() => expect(result.current.folderConfirm).not.toBeNull());
+    await act(async () => result.current.handleConfirmFolderUpload());
+    expect(sftpUploadFolder).toHaveBeenCalledWith("s1", "/tmp/site", "/home/u", overwrites, null);
+  });
+
   it("cancelling the conflict does not upload", async () => {
     vi.mocked(sftpExists).mockResolvedValue(true);
     vi.mocked(readLocalTextPreview).mockResolvedValue({} as never);

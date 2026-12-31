@@ -1,4 +1,8 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
 use ssh_manager_core::ssh::mock::{lstat_entry, MockSftpSession};
+use ssh_manager_core::ssh::OpenFileAttributes;
 
 use super::*;
 
@@ -103,6 +107,132 @@ async fn test_2275_a_probe_file_that_stays_is_named() {
         .find(|p| p.contains(TEMP_PREFIX))
         .unwrap();
     assert!(err.message.ends_with(&format!(": '{temp}'")));
+}
+
+/// A writer whose server refuses to change the permissions, or accepts a
+/// change of the owner without applying it.
+struct Faulty {
+    inner: Box<dyn ExclusiveFileWriter>,
+    refuses_permissions: bool,
+    ignores_owner: bool,
+}
+
+#[async_trait::async_trait]
+impl ExclusiveFileWriter for Faulty {
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
+        self.inner.write(offset, data).await
+    }
+    async fn attributes(&mut self) -> Result<OpenFileAttributes, SshError> {
+        self.inner.attributes().await
+    }
+    async fn set_owner(&mut self, uid: u32, gid: u32) -> Result<(), SshError> {
+        if self.ignores_owner {
+            return Ok(());
+        }
+        self.inner.set_owner(uid, gid).await
+    }
+    async fn set_permissions(&mut self, mode: u32) -> Result<(), SshError> {
+        if self.refuses_permissions {
+            return Err(SshError::SftpPermissionDenied("fchmod".to_string()));
+        }
+        self.inner.set_permissions(mode).await
+    }
+    async fn finish(self: Box<Self>) -> Result<(), SshError> {
+        self.inner.finish().await
+    }
+}
+
+async fn exchange(remote: &MockSftpSession) -> Exchange {
+    match begin(remote, "/t/a", &ConfirmedOverwrite::default()).await {
+        Ok(Replacement::Exchange(exchange)) => *exchange,
+        _ => panic!("expected an exchange"),
+    }
+}
+
+#[tokio::test]
+async fn test_2275_refused_permissions_leave_the_target() {
+    let remote = remote();
+    let mut exchange = exchange(&remote).await;
+    exchange.writer = Box::new(Faulty {
+        inner: exchange.writer,
+        refuses_permissions: true,
+        ignores_owner: false,
+    });
+    let result = finish_replacement(&mut remote.clone(), "/t/a", exchange).await;
+    assert!(
+        matches!(&result, Err(FinishFailure::Discard(e)) if e.code == Some(REPLACE_ATTRIBUTES_FAILED)),
+        "{result:?}"
+    );
+    assert_eq!(remote.file_content("/t/a").unwrap(), b"old");
+}
+
+#[tokio::test]
+async fn test_2275_an_owner_change_that_is_not_applied_counts_as_not_kept() {
+    let remote = remote().with_login(1000, 1000).with_owner("/t/a", 33, 34);
+    let old = remote.clone().lstat("/t/a").await.unwrap();
+    let writer = remote
+        .clone()
+        .create_private_file_writer("/t/new")
+        .await
+        .unwrap();
+    let mut writer = Faulty {
+        inner: writer,
+        refuses_permissions: false,
+        ignores_owner: true,
+    };
+    assert!(!owner_can_be_kept(&mut writer, &old).await.unwrap());
+}
+
+/// The removal of the target failed and it cannot be seen afterwards: the
+/// temporary file may be the only copy, so it stays and is named.
+#[tokio::test]
+async fn test_2275_an_unknown_target_after_a_failed_removal_keeps_the_temporary_file() {
+    // How many more `lstat` calls of the target answer.
+    let answers = Arc::new(AtomicUsize::new(usize::MAX));
+    let left = answers.clone();
+    let remote = remote()
+        .with_remove_failure_containing("/t/a")
+        .with_lstat_rule(move |path| {
+            (path == "/t/a"
+                && left
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .is_err())
+            .then(|| Err(SshError::ChannelError("gone".to_string())))
+        });
+    let exchange = exchange(&remote).await;
+    let temp = exchange.temp.clone();
+    // The look at the target before the exchange still answers.
+    answers.store(1, Ordering::SeqCst);
+
+    let result = finish_replacement(&mut remote.clone(), "/t/a", exchange).await;
+
+    let Err(FinishFailure::Keep(err)) = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(err.code, Some(REPLACE_RENAME_FAILED));
+    assert!(err.message.ends_with(&format!(": '{temp}'")));
+    assert!(remote.paths().contains(&temp));
+}
+
+/// An open of the temporary file that fails without a refusal may have
+/// created it.
+#[tokio::test]
+async fn test_2275_a_temporary_file_of_a_failed_open_is_removed_or_named() {
+    let failing = || remote().with_writer_open_error(|| SshError::ChannelError("lost".to_string()));
+    for (remote, stays) in [
+        (failing(), false),
+        (failing().with_remove_failure_containing(TEMP_PREFIX), true),
+    ] {
+        let failure = begin(&remote, "/t/a", &ConfirmedOverwrite::default())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(failure.leftover.is_some(), stays);
+        assert!(remote
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("remove /t/.smartssh-tmp-")));
+    }
 }
 
 #[test]

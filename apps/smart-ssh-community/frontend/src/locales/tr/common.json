@@ -756,7 +756,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Dosya artık yalnızca yerinde yazılabiliyor; onay bunu belirtmemişti. Hiçbir şey yüklenmedi; yüklemeyi yeniden başlatın.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Yükseltilmiş yetkilerle dosya yalnızca bütün olarak değiştirilir; bunun için yazılabilir bir klasör ve aynı sahip ile grup gerekir. Dosya değişmedi; yükseltilmiş yetkiler olmadan yükleyin veya başka bir klasör seçin.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "Yeni dosyaya eskisinin izinleri, sahibi ve grubu verilemedi. Eski dosya değişmedi.",
-    "SFTP_REPLACE_RENAME_FAILED": "Eski dosya silindi ancak yenisi yeniden adlandırılamadı. Yeni içerik geçici adın altında; sunucuda yeniden adlandırın",
+    "SFTP_REPLACE_RENAME_FAILED": "Yeni dosya yerine konamadı; eskisi silinmiş olabilir. Yeni içerik geçici adın altında; sunucuda yeniden adlandırın",
     "SFTP_REPLACE_TEMP_LEFT": "Geçici bir dosya silinemedi; sunucuda silin"
   },
   "mcpServer": {

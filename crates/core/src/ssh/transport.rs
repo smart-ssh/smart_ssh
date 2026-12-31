@@ -419,7 +419,8 @@ pub trait SftpSession: Send {
     /// first; without it the existing file is opened as is. Nothing keeps two
     /// calls on the same file: the upload does not use it but writes every
     /// part through one handle ([`Self::create_file_exclusive_writer`],
-    /// [`Self::create_file_writer`], issue #2270).
+    /// [`Self::create_private_file_writer`] or [`Self::create_file_writer`],
+    /// issues #2270 and #2275).
     async fn write_range(
         &mut self,
         path: &str,
@@ -561,7 +562,8 @@ pub struct OpenFileAttributes {
 }
 
 /// Handle of a file opened by [`SftpSession::create_file_exclusive_writer`]
-/// (issue #1785) or [`SftpSession::create_file_writer`] (issue #2270).
+/// (issue #1785), [`SftpSession::create_file_writer`] (issue #2270) or
+/// [`SftpSession::create_private_file_writer`] (issue #2275).
 #[async_trait]
 pub trait ExclusiveFileWriter: Send {
     /// Writes `data` at `offset` through the open handle.

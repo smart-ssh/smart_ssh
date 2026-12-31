@@ -50,7 +50,9 @@ Der Maintainer hat die vier Empfehlungen des Issues bestätigt:
 - **Vorschau und Upload getrennt:** Die Vorschau schreibt nichts und liefert
   die Liste der Überschreibungen. Der Upload plant neu und prüft jedes Ziel
   noch einmal; was zwischen Vorschau und Upload neu entstanden ist, wird
-  nicht überschrieben (nicht bestätigt).
+  nicht überschrieben (nicht bestätigt). Ergänzung (#2275): Ohne erhöhte
+  Rechte legt die Vorschau neben jedem vorhandenen Ziel eine leere Probedatei
+  an und entfernt sie wieder (ADR 0196).
 - **Bestehende Remote-Ordner** werden wiederverwendet (Zusammenführen); ein
   Zielpfad, an dem eine Datei statt eines Ordners liegt (oder umgekehrt),
   ist ein Fehler für diesen Eintrag. Scheitert der Zielordner selbst,

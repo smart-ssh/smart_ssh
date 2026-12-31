@@ -759,7 +759,7 @@
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Ahora el archivo solo se puede escribir directamente, algo que la confirmación no decía. No se ha subido nada; vuelve a iniciar la subida.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Con permisos elevados un archivo solo se reemplaza entero, para lo que hace falta una carpeta con permiso de escritura y el mismo propietario y grupo. El archivo no ha cambiado; sube sin permisos elevados o elige otra carpeta.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "No se pudieron dar al archivo nuevo los permisos, el propietario y el grupo del anterior. El archivo anterior no ha cambiado.",
-    "SFTP_REPLACE_RENAME_FAILED": "El archivo anterior se eliminó, pero no se pudo renombrar el nuevo. El contenido nuevo está bajo su nombre temporal; renómbralo en el servidor",
+    "SFTP_REPLACE_RENAME_FAILED": "No se pudo colocar el archivo nuevo en su sitio; puede que el anterior ya se haya eliminado. El contenido nuevo está bajo su nombre temporal; renómbralo en el servidor",
     "SFTP_REPLACE_TEMP_LEFT": "No se pudo eliminar un archivo temporal; bórralo en el servidor"
   },
   "mcpServer": {

@@ -342,6 +342,16 @@ async fn existing_kind(
     Ok(remote_kind(&mut sftp, remote).await?)
 }
 
+/// The summary entry of a file or folder that failed with `err`.
+fn failed_entry(channel: &BrowserChannel, path: &str, err: &CommandError) -> FailedEntry {
+    let (error, code) = channel.transfer_error(err);
+    FailedEntry {
+        path: path.to_string(),
+        error,
+        error_code: code.map(str::to_owned),
+    }
+}
+
 /// Lists an existing file the user did not confirm in `summary`: as failed if
 /// no confirmation could overwrite it (issue #2275), else as skipped. Looks
 /// only, creates nothing.
@@ -361,11 +371,7 @@ async fn leave_alone(
             .filter(is_refused_target)
     };
     match refusal.await {
-        Some(err) => summary.failed.push(FailedEntry {
-            path: relative.to_string(),
-            error: channel.transfer_error_message(&err),
-            error_code: err.code.map(str::to_owned),
-        }),
+        Some(err) => summary.failed.push(failed_entry(channel, relative, &err)),
         None => summary.skipped.push(SkippedEntry {
             path: relative.to_string(),
             reason: SkipReason::OverwriteNotConfirmed,
@@ -473,11 +479,7 @@ pub(super) async fn upload_folder_impl(
         match made.await {
             Ok(created) => summary.folders_created += u32::from(created),
             Err(err) => {
-                summary.failed.push(FailedEntry {
-                    path: dir.clone(),
-                    error: channel.transfer_error_message(&err),
-                    error_code: err.code.map(str::to_owned),
-                });
+                summary.failed.push(failed_entry(channel, dir, &err));
                 failed_dirs.push(dir.clone());
             }
         }
@@ -498,11 +500,9 @@ pub(super) async fn upload_folder_impl(
         let existing = existing_kind(session, channel, &tree, &file.relative, &remote).await;
         match existing {
             Err(err) => {
-                summary.failed.push(FailedEntry {
-                    path: file.relative.clone(),
-                    error: channel.transfer_error_message(&err),
-                    error_code: err.code.map(str::to_owned),
-                });
+                summary
+                    .failed
+                    .push(failed_entry(channel, &file.relative, &err));
                 continue;
             }
             Ok(Some(true)) => {
@@ -555,11 +555,9 @@ pub(super) async fn upload_folder_impl(
             // Gestoppt: der ganze Ordner-Upload endet, die Zeile trägt den
             // Zustand.
             Err(err) if err.code == Some(FILE_OPERATION_STOPPED) => return Err(err),
-            Err(err) => summary.failed.push(FailedEntry {
-                path: file.relative.clone(),
-                error: channel.transfer_error_message(&err),
-                error_code: err.code.map(str::to_owned),
-            }),
+            Err(err) => summary
+                .failed
+                .push(failed_entry(channel, &file.relative, &err)),
         }
     }
     Ok(summary)
