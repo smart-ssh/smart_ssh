@@ -129,6 +129,29 @@ async fn test_sudo_backup_limit_hit_with_failed_removal_names_the_leftover() {
     );
 }
 
+/// Issue #2029: a copy step that refuses a source with an access control list
+/// (status 97) ends the write with an error that says so, without link or
+/// write, and the copy and its directory are still removed.
+#[tokio::test]
+async fn test_sudo_backup_refused_acl_is_reported_and_cleaned_up() {
+    let (error, commands) = sudo_backup_error((StepExit(97), StepExit(0), StepExit(0))).await;
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("access control list"), "{error}");
+    assert!(leftover_paths(&error).is_empty(), "{error}");
+    assert!(
+        !commands
+            .iter()
+            .any(|c| c.contains("sudo -S install") || c.contains("sudo -S sh -c '\\''b=$3; ")),
+        "{commands:?}"
+    );
+    assert!(
+        commands
+            .iter()
+            .any(|c| c.contains("sudo -S sh -c '\\''[ -e ")),
+        "{commands:?}"
+    );
+}
+
 /// Issue #2365: a limit hit whose partial copy was removed gives the plain
 /// size-limit error, without leftover paths.
 #[tokio::test]

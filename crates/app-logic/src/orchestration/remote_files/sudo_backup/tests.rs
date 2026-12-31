@@ -203,11 +203,11 @@ fn test_privileged_copy_command_stops_an_endless_source() {
     }
 }
 
-/// Issue #2029: a `cat` that fails for another reason is not reported as
-/// the size limit, and nothing later runs.
+/// Issue #2029: a source that cannot be opened creates no copy and is not
+/// reported as the size limit.
 #[cfg(unix)]
 #[test]
-fn test_privileged_copy_command_reports_other_read_failures() {
+fn test_privileged_copy_command_reports_a_source_that_cannot_be_opened() {
     let scratch = Scratch::new();
     // `dash` reports a failed redirect with 2.
     assert!(matches!(
@@ -215,6 +215,20 @@ fn test_privileged_copy_command_reports_other_read_failures() {
         Some(1 | 2)
     ));
     assert!(!scratch.path("d/copy").exists());
+}
+
+/// Issue #2029: a `cat` that fails without writing past the size keeps its own
+/// status; it is not the size limit.
+#[cfg(unix)]
+#[test]
+fn test_privileged_copy_command_reports_other_read_failures() {
+    // `busybox sh` runs its own `cat` applet, so no stub can step in there.
+    for shell in shells().into_iter().filter(|s| *s != Some("busybox sh")) {
+        let scratch = scratch_for(shell);
+        std::fs::write(scratch.path("src"), b"data").unwrap();
+        scratch.stub("cat", "#!/bin/sh\nexit 5\n");
+        assert_eq!(scratch.copy(&scratch.str("src"), 4), Some(5), "{shell:?}");
+    }
 }
 
 /// Issue #2029: nothing may be written through an entry that already sits

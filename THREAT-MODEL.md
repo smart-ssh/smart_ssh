@@ -156,7 +156,7 @@ the proposed command or path text as is**, without redaction
   `sudo -S sh -c '<script>' sh <dir> <copy-name> <path>` under `/bin/sh`, with
   the three values passed as data (no part of a path reaches the login shell;
   password on stdin only). The script creates the private directory `<dir>` at a
-  random name with `mkdir -m 711`, which is exclusive: an entry or symlink
+  random name with `mkdir -m 700`, which is exclusive: an entry or symlink
   already at that name fails the backup with nothing written through it and
   nothing removed. Until the copy is complete the directory has mode 700, so no
   other account can reach the file while it is filled, also where a default ACL
