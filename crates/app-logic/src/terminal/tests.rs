@@ -451,6 +451,28 @@ async fn test_close_during_the_open_leaves_no_shell_running() {
     assert_eq!(rig.running_tasks(), 0);
 }
 
+/// A reconnect retires the connection while the shell is opening; the
+/// reservation itself is not closed here.
+#[tokio::test(start_paused = true)]
+async fn test_connection_retired_during_the_open_leaves_no_shell_running() {
+    let rig = rig().await;
+    let guard = rig.session.transport.lock().await;
+    let retire = async {
+        settle().await;
+        rig.session.transport.mark_closed();
+        drop(guard);
+    };
+    let (opened, ()) = tokio::join!(rig.open(Uuid::new_v4()), retire);
+
+    assert_eq!(
+        opened.unwrap_err().code,
+        Some("TERMINAL_CLOSED_DURING_OPEN")
+    );
+    assert!(rig.shells.lock().unwrap()[0].ended());
+    assert!(rig.session.conn.terminals.ids().is_empty());
+    assert_eq!(rig.running_tasks(), 0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn test_mcp_session_refuses_open_terminal() {
     let rig = rig().await;

@@ -169,6 +169,30 @@ describe("TerminalView terminal ids (issue #2241)", () => {
     view.unmount();
   });
 
+  it("closes a shell that opens only after the view is gone", async () => {
+    let release!: () => void;
+    openTerminal.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(null))),
+    );
+    const view = render(ui("live"));
+    await flush();
+    view.unmount();
+    closeTerminal.mockClear();
+    await act(async () => release());
+    await flush();
+    expect(closeTerminal).toHaveBeenCalledWith("s1", openedIds()[0]);
+  });
+
+  it("drops “Terminal closed” when the connection is lost, so R reconnects", async () => {
+    const view = render(ui("live"));
+    await flush();
+    await end(openedIds()[0]);
+    expect(view.getByText("Terminal geschlossen")).toBeTruthy();
+    view.rerender(ui("lost"));
+    expect(view.queryByText("Terminal geschlossen")).toBeNull();
+    view.unmount();
+  });
+
   it("keeps the lost-connection behaviour instead of “Terminal closed”", async () => {
     const view = render(ui("live"));
     await flush();

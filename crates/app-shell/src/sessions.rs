@@ -959,6 +959,8 @@ mod tests {
 
         assert!(rig.ctx().close(id).await.is_some());
         assert_eq!(rig.tasks.running_in(id), 0);
+        // Issue #2241: no terminal stays registered.
+        assert!(rig.f.session.conn.terminals.ids().is_empty());
 
         // The shell would deliver more; nobody reads it any more.
         let _ = chunk_tx.send(b"after".to_vec()).await;

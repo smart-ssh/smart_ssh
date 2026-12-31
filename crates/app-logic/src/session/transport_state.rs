@@ -18,8 +18,8 @@ pub struct TransportState {
     /// Spec 0017, Abschnitt 2: `list_sessions()`-Statusfeld. Startet bei
     /// `Connected` (`Session` wird erst nach erfolgreichem Verbindungsaufbau
     /// konstruiert, s. `app_shell::commands::connect`) und wird von
-    /// `spawn_terminal_actor` auf `Disconnected` gesetzt, sobald der
-    /// Terminal-Aktor unerwartet endet (Netzwerkfehler/Verbindungsabbruch) —
+    /// `spawn_terminal_actor` auf `Disconnected` gesetzt, wenn eine Shell
+    /// endet, weil die Verbindung verloren ist —
     /// ein expliziter `disconnect()`-Aufruf entfernt die Session ohnehin
     /// komplett aus `SessionManager`, dort ist kein Status-Update nötig.
     /// Eigener `StdMutex` statt z. B. eines `AtomicU8`: `ConnectionStatus`
