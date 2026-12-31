@@ -82,13 +82,16 @@ stage_rust() {
   cargo test -p app-logic --features ts-export --locked export_bindings
 }
 
-# Boundary checks, two of them:
+# Boundary checks:
 #  1. Spec 0084, A3/T4: `app-logic` must not contain tauri/tauri-*/wry/tao/rfd in
 #     its whole dependency tree (any kind, any feature). `-p app-logic`: the tree
 #     of `app-shell` itself contains `tauri` by design. `--prefix none` gives one
 #     `name vX.Y.Z` per line so `^` anchors on the package name.
 #  2. ADR 0176: `shell-syntax` has no normal and no build dependency at all
-#     (allow list: none; dev-dependencies such as criterion stay allowed).
+#     (allow list: none; dev-dependencies such as criterion stay allowed), no
+#     build script, and for every shipped target no banned I/O call, no unsafe
+#     code and no compile-time file or environment access
+#     (`scripts/check-shell-syntax-io.mjs`, needs `rust-std` of those targets).
 # The tree goes into a variable first so a failing `cargo tree` has its own
 # explicit error path (a pipeline into grep would let it pass silently). It is
 # printed with `printf`, never `echo`, which may interpret backslashes.
@@ -183,6 +186,44 @@ stage_boundary() {
   if [ "$rc" -eq 0 ]; then
     printf '%s\n' "$found"
     echo "::error::shell-syntax has a normal or build dependency (ADR 0176 allows none) - see line(s) above"
+    exit 1
+  fi
+
+  # ADR 0176: no build script either (it would run arbitrary code at build time).
+  # Decided from the manifest as Cargo reads it (`cargo metadata`), not from the
+  # manifest text, so every spelling of the `build` key is seen. A failing
+  # `cargo metadata` fails the step (fail closed); `build.rs` is checked as well.
+  step "shell-syntax has no build script (ADR 0176)"
+  local meta_output
+  if ! meta_output="$(cargo metadata --no-deps --format-version 1 --locked)"; then
+    echo "::error::cargo metadata failed - build-script check (ADR 0176) could not run"
+    exit 1
+  fi
+  if ! printf '%s' "$meta_output" | node -e '
+    let d = "";
+    process.stdin.on("data", (c) => (d += c)).on("end", () => {
+      const p = JSON.parse(d).packages.find((x) => x.name === "shell-syntax");
+      if (!p) process.exit(2);
+      process.exit(p.targets.some((t) => t.kind.includes("custom-build")) ? 1 : 0);
+    });'; then
+    echo "::error::shell-syntax has a build script, or the check could not run (ADR 0176 allows none)"
+    exit 1
+  fi
+  if [ -e crates/shell-syntax/build.rs ]; then
+    echo "::error::shell-syntax has a build.rs (ADR 0176 allows none)"
+    exit 1
+  fi
+
+  # ADR 0176: the I/O lints and the compile-time check for every shipped target.
+  # Compile-time access is decided from rustc's dep-info, so it does not depend on
+  # how the macro is spelled or nested. Needs `rust-std` of those targets
+  # (`rustup target add`).
+  step "shell-syntax does no I/O in any shipped build (ADR 0176)"
+  # The success line is required, so a check that did nothing cannot pass.
+  io_output="$(node scripts/check-shell-syntax-io.mjs)"
+  printf '%s\n' "$io_output"
+  if ! printf '%s\n' "$io_output" | grep -q '^shell-syntax: [0-9][0-9]* dep-info file(s) checked, no environment or file dependency\.$'; then
+    echo "::error::the shell-syntax I/O check printed no success line (ADR 0176)"
     exit 1
   fi
 }

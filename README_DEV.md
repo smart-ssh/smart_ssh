@@ -69,7 +69,9 @@ with no secrets (Spec 0090). Every step blocks:
   - Lints (`cargo clippy --workspace --all-targets -- -D warnings`)
   - Workspace unit & integration tests (`cargo test --workspace --no-fail-fast`)
   - Workspace build without test features (`cargo build --workspace`)
-  - Check that `app-logic` does not depend on Tauri
+  - Boundary checks: `app-logic` does not depend on Tauri, and `shell-syntax` does no I/O (ADR 0176).
+    Locally, `scripts/gate.sh boundary` needs the standard library of every shipped target:
+    `rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin aarch64-linux-android x86_64-linux-android`
   - Third-party license notices (`npm run generate-notices`, Spec 0099)
   - Frontend lint, tests and build (`npm run lint`, `npm test`, `npm run build`)
 - On Ubuntu only, a separate job: `cargo deny check licenses sources bans`,

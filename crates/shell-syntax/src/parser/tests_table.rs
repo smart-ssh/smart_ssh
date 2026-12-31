@@ -186,6 +186,10 @@ fn the_refusals_of_the_tokenizer_do_not_apply_to_the_parser() {
 /// Parses `input` on a thread with a 256 KB stack (the smallest stack the filter
 /// can run on) and returns the tree (it is inspected and dropped on the test's
 /// own stack).
+#[expect(
+    clippy::disallowed_types,
+    reason = "only a thread of its own can give the parser a small stack (ADR 0176 bans threads)"
+)]
 fn parse_on_small_stack(input: String) -> Program {
     std::thread::Builder::new()
         .stack_size(256 * 1024)
