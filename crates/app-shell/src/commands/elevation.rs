@@ -924,7 +924,7 @@ fn is_safe_local_segment(name: &str, windows: bool) -> bool {
 fn windows_cannot_store(name: &str) -> bool {
     name.ends_with(['.', ' '])
         || name.contains(['/', '\\'])
-        || persistence_sqlite::reserved_component(name)
+        || ssh_manager_core::windows_names::reserved_component(name)
 }
 
 #[cfg(test)]

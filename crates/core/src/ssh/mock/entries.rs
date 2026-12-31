@@ -2,8 +2,9 @@
 
 use crate::ssh::RemoteEntry;
 
-/// A mock entry for `lstat` with the given kind: a directory, a symlink or,
-/// with both `false`, a regular file whose type is reported.
+/// A mock entry with the given kind, as `lstat` and `list_dir` report it: a
+/// directory, a symlink or, with both `false`, a regular file whose type is
+/// reported.
 pub fn lstat_entry(path: &str, is_dir: bool, is_symlink: bool) -> RemoteEntry {
     RemoteEntry {
         name: path.rsplit('/').next().unwrap_or(path).to_string(),

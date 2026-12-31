@@ -608,9 +608,11 @@ Wie „Edit with…“ in Transfer-Clients:
    behandelt), „Lokal öffnen“ und „Datei kopieren“. Die Meldung sagt, dass
    Windows unter diesem Namen keine Datei speichern kann, und nennt den Namen.
    Unter macOS und Linux sind Namen mit `:` oder `\`, mit Punkt oder
-   Leerzeichen am Ende und Gerätenamen erlaubt.
+   Leerzeichen am Ende und Gerätenamen erlaubt. Wird dort ein Name abgelehnt,
+   der sich nicht als lokaler Dateiname verwenden lässt, sagt die übersetzte
+   Meldung genau das und nennt den Namen.
    Ausnahme: „Herunterladen nach…“ für eine einzelne Datei prüft den Namen
-   nicht. Der Name vom Server ist dort nur der Vorschlag im Speichern-Dialog;
+   nicht, auch nicht auf Steuerzeichen. Der Name vom Server ist dort nur der Vorschlag im Speichern-Dialog;
    Ziel und Name wählt der Nutzer.
 3. **Überwachen** der lokalen Datei, solange sie in Bearbeitung ist.
 4. **Änderung erkannt** (der Nutzer speichert im Programm): Die App meldet

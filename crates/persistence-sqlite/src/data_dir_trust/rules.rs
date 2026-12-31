@@ -128,40 +128,6 @@ pub(crate) fn allow_ace_refuses(
     }
 }
 
-const RESERVED_DEVICE_NAMES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
-
-/// Whether a path component names a DOS device or an NTFS stream, which
-/// Windows maps to something other than the file or folder the name suggests:
-/// `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`..`COM9`,
-/// `LPT1`..`LPT9` (also with the superscript digits and with an extension or
-/// trailing spaces, e.g. `nul.txt`), and any name with a `:` (stream syntax,
-/// including `::$INDEX_ALLOCATION` and `:$I30:$INDEX_ALLOCATION`).
-pub fn reserved_component(name: &str) -> bool {
-    if name.contains(':') {
-        return true;
-    }
-    let stem = name
-        .split('.')
-        .next()
-        .unwrap_or("")
-        .trim_end_matches(' ')
-        .to_uppercase();
-    if RESERVED_DEVICE_NAMES.contains(&stem.as_str()) || stem == "CONIN$" || stem == "CONOUT$" {
-        return true;
-    }
-    for prefix in ["COM", "LPT"] {
-        if let Some(rest) = stem.strip_prefix(prefix) {
-            let mut chars = rest.chars();
-            if let (Some(c), None) = (chars.next(), chars.next()) {
-                if matches!(c, '1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}') {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
 fn is_separator(c: char) -> bool {
     matches!(c, '\\' | '/')
 }

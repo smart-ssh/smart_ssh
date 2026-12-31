@@ -17,11 +17,8 @@ use std::path::Path;
 mod acl;
 #[cfg(unix)]
 mod create;
-// The pure name rule is public on every system (the file browser applies it to
-// server-supplied names); the rest only feeds the Windows check.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(windows, test))]
 mod rules;
-pub use rules::reserved_component;
 #[cfg(any(windows, test))]
 pub(crate) use rules::DaclRule;
 #[cfg(windows)]
@@ -396,7 +393,7 @@ fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLi
                         name.to_string_lossy()
                     )));
                 }
-                if rules::reserved_component(&name.to_string_lossy()) {
+                if ssh_manager_core::windows_names::reserved_component(&name.to_string_lossy()) {
                     return Err(std::io::Error::other(format!(
                         "the path component {} is a reserved device name or a stream",
                         name.to_string_lossy()

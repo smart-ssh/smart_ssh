@@ -113,8 +113,7 @@ mod dacl_rule {
 mod chain_rules {
     use crate::data_dir_trust::rules::{
         allow_ace_refuses, classify_ace, device_namespace_prefix, drive_relative_target,
-        drive_target_is_local_volume, prefix_dos_device_name, reserved_component, AceKind,
-        PrincipalClass,
+        drive_target_is_local_volume, prefix_dos_device_name, AceKind, PrincipalClass,
     };
     use crate::data_dir_trust::DaclRule;
 
@@ -203,37 +202,6 @@ mod chain_rules {
             0,
             FILE_WRITE_ATTRIBUTES
         ));
-    }
-
-    #[test]
-    fn test_reserved_component() {
-        for bad in [
-            "CON",
-            "con",
-            "NUL",
-            "nul.txt",
-            "Aux",
-            "PRN",
-            "COM1",
-            "com9",
-            "LPT1",
-            "lpt9.x",
-            "NUL ",
-            "CONIN$",
-            "CONOUT$",
-            "COM\u{b9}",
-            "LPT\u{b2}",
-            "a::$INDEX_ALLOCATION",
-            "x:$I30:$INDEX_ALLOCATION",
-            "dir:stream",
-        ] {
-            assert!(reserved_component(bad), "{bad}");
-        }
-        for ok in [
-            "data", "COM0", "COM10", "CONSOLE", "nulled", "LPT", "a.nul", "com",
-        ] {
-            assert!(!reserved_component(ok), "{ok}");
-        }
     }
 
     #[test]

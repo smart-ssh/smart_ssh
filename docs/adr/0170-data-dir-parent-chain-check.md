@@ -22,7 +22,7 @@ Whoever can rename a directory above the pointer file or the data directory can 
 
 ## Windows hardening (issue #2127)
 
-All refusals below are decided by pure functions (`data_dir_trust/rules.rs`) that run on every host; the Windows code only feeds them what it read.
+All refusals below are decided by pure functions (`data_dir_trust/rules.rs`; the reserved name rule is `crates/core/src/windows_names.rs`) that run on every host; the Windows code only feeds them what it read.
 
 - **Unknown ACE types.** An ACE type is `Allow` (0, 5, 9, 11: evaluated), non-granting (deny, audit, alarm, mandatory label, resource attribute, scoped policy, process trust label, access filter: skipped) or unknown (the reserved compound allow type 4 and anything above 21). An unknown one refuses, because it may grant anything.
 - **Named principals.** On a chain folder, an allow ACE that would refuse a broad principal also refuses when its SID is neither the current user, Administrators, SYSTEM nor TrustedInstaller. The decision is by rights only; group membership is not resolved (much more code for a defence-in-depth check). The stock `C:\`, `C:\Users`, profile and `C:\Program Files` DACLs only grant such rights to trusted principals or through inherit-only entries, which stay skipped. The leaf rule is unchanged for named principals.
