@@ -216,6 +216,7 @@ async fn test_applied_note_update_resets_the_gate_and_a_rejected_one_does_not() 
         &emitter,
         &store,
         false,
+        false,
     )
     .await;
     assert!(is_set(), "a failed update must not reset the gate");
@@ -227,6 +228,7 @@ async fn test_applied_note_update_resets_the_gate_and_a_rejected_one_does_not() 
         "x".to_string(),
         &emitter,
         &store,
+        false,
         false,
     )
     .await;

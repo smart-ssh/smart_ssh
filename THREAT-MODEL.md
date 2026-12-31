@@ -555,7 +555,13 @@ In short:
   settings open and no Ollama provider exists.
 - **The MCP server** is off by default; when enabled, it listens on
   `127.0.0.1` only and requires a bearer token
-  ([Spec 0028](docs/specs/0028-mcp-server-integration.md)). The token is held
+  ([Spec 0028](docs/specs/0028-mcp-server-integration.md)). It needs no active
+  AI provider: a session without AI runs actions through the same filter
+  engine, risk classification, confirmation, second opinion, injection
+  check, redaction and fencing. "Without AI" means without a chat provider:
+  the second opinion and the injection check, when switched on, still use
+  the provider configured for the second opinion and send it what they check.
+  The token is held
   as a secret type and compared in constant time; input types that carry
   secrets have a redacting `Debug`, so they cannot leak through a `?value`
   log field. An edition may register MCP extensions (extra tools, a handle for

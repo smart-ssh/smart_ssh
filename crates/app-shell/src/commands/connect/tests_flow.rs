@@ -1883,4 +1883,5 @@ async fn test_prompt_wait_is_not_counted_by_the_overall_connect_limit() {
 mod decorator_sites;
 mod tests_activity;
 mod tests_host_key_hop_name;
+mod tests_no_ai;
 mod tests_reconnect_refusal;

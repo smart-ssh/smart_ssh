@@ -317,6 +317,11 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   aktiven Tab. Solange der Hinweis beim ersten Start (Spec 0031) nicht
   bestätigt ist, scheitert der Verbindungsaufbau wie bei einem manuellen
   Verbindungsversuch.
+- **Kein KI-Anbieter nötig.** Ist in der App kein Anbieter aktiv, verbindet
+  die MCP-Sitzung trotzdem, und alle Tools arbeiten mit denselben Prüfungen
+  und Bestätigungen (Spec 0007, Abschnitt 8.4). Die Notiz-Historie nennt bei
+  einer bestätigten Notiz-Änderung dann als Urheber „KI" mit Anbieter
+  „MCP client" und Modell „unknown".
 - **OS-Benachrichtigung.** Wartet die Aktion auf die Bestätigung und ist
   das App-Fenster nicht im Vordergrund, meldet die App das nach Spec 0119
   (Benachrichtigung und Aufmerksamkeitsanforderung, abschaltbar); der Text

@@ -166,7 +166,9 @@ gilt (Tabelle 4.2):
 
 **A4 — Codes aus der App-Shell.**
 
-- Kein aktiver Provider beim Verbinden → `AI_NO_ACTIVE_PROVIDER`.
+- Kein aktiver Provider → `AI_NO_ACTIVE_PROVIDER`, wenn ein gespeicherter Chat
+  fortgesetzt oder etwas getan werden soll, das die KI braucht. Ein neuer
+  Verbindungsaufbau gelingt ohne Provider (Spec 0007, Abschnitt 8.4).
 - Host-Key abgelehnt → `SSH_HOST_KEY_NOT_TRUSTED`; Host-Key-Bestätigung
   abgelaufen → `SSH_HOST_KEY_CONFIRM_TIMEOUT`. Der Rohtext mit `host:port` bleibt
   als Fallback.
@@ -419,7 +421,8 @@ Jeder Regressionstest scheitert gegen den Stand vor der jeweiligen Änderung.
 7. Integration: geschlossener lokaler Port → `SSH_CONNECTION_REFUSED`;
    `name.invalid` → `SSH_HOST_NOT_FOUND`.
 8. Verbindungstest: „Netzwerkfehler" trägt den Code.
-9. Kein aktiver Provider → `AI_NO_ACTIVE_PROVIDER`.
+9. Kein aktiver Provider: Fortsetzen und Chat-Nachricht →
+   `AI_NO_ACTIVE_PROVIDER`; ein neuer Verbindungsaufbau gelingt.
 10. Die Codes aller drei Fehlerfamilien sind eindeutig.
 
 **Teil A3, adversarial (ERHÖHT)**

@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::session::Session;
+use crate::session::SessionProvider;
 
 use crate::orchestration::action_exec::ApprovalObserver;
 
@@ -79,21 +79,21 @@ impl RequestTrace {
         self.deadline += wait_started.elapsed();
     }
 
-    pub(super) fn log_first_content(&mut self, session: &Session) {
+    pub(super) fn log_first_content(&mut self, chat: &SessionProvider) {
         if self.first_content_logged {
             return;
         }
         self.first_content_logged = true;
         tracing::info!(
-            request_id = ?session.ai.provider.last_request_id(),
+            request_id = ?chat.provider.last_request_id(),
             time_to_first_content_ms = self.started.elapsed().as_millis() as u64,
             "AI request: first content received",
         );
     }
 
-    pub(super) fn log_finished(&self, session: &Session, outcome: &'static str) {
+    pub(super) fn log_finished(&self, chat: &SessionProvider, outcome: &'static str) {
         tracing::info!(
-            request_id = ?session.ai.provider.last_request_id(),
+            request_id = ?chat.provider.last_request_id(),
             duration_ms = self.started.elapsed().as_millis() as u64,
             outcome,
             "AI request finished",
