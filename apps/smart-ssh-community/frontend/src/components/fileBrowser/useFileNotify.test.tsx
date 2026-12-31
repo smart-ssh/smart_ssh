@@ -40,4 +40,15 @@ describe("useFileNotify", () => {
     expect(toast).toContain("a\\x07b");
     expect(toast).not.toContain("raw backend text");
   });
+
+  it("shows the translated text of a refused file name, with the name (issue #2256)", () => {
+    const { result } = renderHook(() => useFileNotify("s1", false, null, () => {}), { wrapper });
+    const raw = "Unsafe file name from the server refused: 'a/b'";
+
+    result.current.notifyFailed("fileToasts.downloadFailed", "x", { code: "SFTP_UNSAFE_FILE_NAME", message: raw });
+    const toast = vi.mocked(showToast).mock.calls[0][0].message;
+    expect(toast).toContain(testI18n.t("errors.SFTP_UNSAFE_FILE_NAME"));
+    expect(toast).toContain("(a/b)");
+    expect(toast).not.toContain("Unsafe file name from the server");
+  });
 });

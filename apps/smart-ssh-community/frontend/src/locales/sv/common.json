@@ -749,6 +749,8 @@
     "EDIT_COPY_PROGRAM_REFUSED": "Det här programmet kan inte användas för en filtyp: det är ett skal, en tolk, en terminal, en schemaläggare eller en startare, ett skript som körs av en tolk eller inte en programfil, ligger i appens egna mappar eller nedladdningsmappen eller hittades inte. Välj ett annat program under Inställningar → Filer.",
     "EDIT_COPY_PROGRAM_TYPE": "Den här filtypen kan köras som program och öppnas därför inte med standardprogrammet. Välj ett program för den här filtypen under Inställningar → Filer.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "Filnamnet innehåller ett styrtecken (till exempel ett radbrytningstecken), så filen öppnas, kopieras eller laddas inte ned. Byt namn på filen på servern och försök igen.",
+    "SFTP_UNSAFE_FILE_NAME": "Det här filnamnet från servern kan inte användas som lokalt filnamn, så filen öppnas, kopieras eller laddas inte ned. Byt namn på filen på servern och försök igen.",
+    "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows kan inte spara en fil med det här namnet, så filen öppnas, kopieras eller laddas inte ned. Byt namn på filen på servern och försök igen.",
     "EDIT_COPY_NO_PROGRAM": "Inget program på den här datorn öppnar den här filtypen. Välj ett program för den här filtypen under Inställningar → Filer."
   },
   "mcpServer": {
