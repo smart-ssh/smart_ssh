@@ -13,10 +13,17 @@ use crate::backup_store::{DatabaseSnapshot, ImportPlan};
 use crate::server_columns::SERVER_COLUMNS;
 use crate::SqliteProfileStore;
 
+/// An in-memory store with the settings move done, as after every start.
 async fn memory_store() -> SqliteProfileStore {
-    SqliteProfileStore::connect_with(SqliteConnectOptions::new().filename(":memory:"))
+    let store = SqliteProfileStore::connect_with(SqliteConnectOptions::new().filename(":memory:"))
         .await
-        .unwrap()
+        .unwrap();
+    store
+        .security_store(tokio::runtime::Handle::current())
+        .mark_settings_done()
+        .await
+        .unwrap();
+    store
 }
 
 fn cred(s: &str) -> CredentialRef {

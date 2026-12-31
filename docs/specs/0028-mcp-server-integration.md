@@ -111,6 +111,28 @@ keine Verbindung auf und brauchen keine Bestätigung.
   Auch der lokale Pseudo-Server „Localhost" lässt sich freigeben und wird
   dann wie jeder andere gelistet; die Liste weist darauf hin, dass dann
   Befehle auf diesem Computer laufen (Spec 0032, Abschnitt 5).
+  Wird ein Server gelöscht, verschwindet er auch aus der gespeicherten und
+  der laufenden Liste. Ebenso streicht ein Änderungssatz die Kennungen der
+  Server, die er löscht, und ein Backup-Import jede Kennung, zu der es im
+  importierten Bestand keinen Server gibt (der lokale Pseudo-Server bleibt),
+  in derselben Transaktion; die laufende Liste folgt jeder Änderung der
+  Server und wird geleert, wenn sie sich nicht lesen lässt. Bei jedem Start,
+  auch wenn der einmalige Umzug der Sicherheitseinstellungen eine alte Liste
+  übernimmt, und bevor ein Import ohne Abschnitt der Sicherheitseinstellungen
+  oder ein Änderungssatz, der Server hinzufügt, schreibt, fällt
+  außerdem jede Kennung ohne Server weg, etwa die eines Servers, den eine
+  ältere Version gelöscht hat. Ein später wiederhergestellter Server ist daher
+  nicht freigegeben, auch nicht unter derselben Kennung; er muss neu
+  ausgewählt werden (nur ein Import, dessen eigener Abschnitt der
+  Sicherheitseinstellungen ihn nennt, gibt ihn frei, nach Bestätigung der
+  Änderung, Spec 0109, I3a). Lässt sich die Liste nicht
+  aktualisieren, wird nichts gelöscht, importiert oder angewendet und der
+  Fehler angezeigt. Das gilt auch, solange der Umzug der
+  Sicherheitseinstellungen aussteht, für das Löschen, für einen Import, der
+  Server ersetzt oder hinzufügt, und für einen Änderungssatz,
+  der Server löscht oder hinzufügt; scheitert das
+  Aufräumen beim Umzug, bleiben die Sicherheitseinstellungen bis zu einem
+  späteren Start nicht verfügbar.
 - **Herkunft sichtbar.** Eine Aktionskarte aus MCP trägt ein
   Herkunfts-Abzeichen „Externes Tool (MCP)" mit dem Namen des Clients
   (§9a) statt des Namens des KI-Anbieters. Der Nutzer erkennt immer, ob

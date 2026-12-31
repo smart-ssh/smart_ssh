@@ -23,7 +23,9 @@ async fn proposed_decision(shell: CommandShell) -> (serde_json::Value, bool) {
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
     let store = InMemoryProfileStore::default();
-    let handled = handle_action_proposed(
+    // Boxed: held inline, the future counts twice in this helper's own
+    // future and exceeds `future-size-threshold` on macOS.
+    let handled = Box::pin(handle_action_proposed(
         &session,
         Uuid::new_v4(),
         AiAction::SuggestCommand {
@@ -35,7 +37,7 @@ async fn proposed_decision(shell: CommandShell) -> (serde_json::Value, bool) {
         &confirmations,
         ActionOrigin::Internal,
         test_fresh_rejection_flag(),
-    );
+    ));
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         tokio::select! {
             _ = handled => {}

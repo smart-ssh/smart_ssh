@@ -287,8 +287,21 @@ into the chat, minus what the redactor recognises (section 2). Examples:
 - a secret in a configuration file the AI reads, if its format is not one the
   redactor knows;
 - a password you paste into a chat message;
-- a secret you wrote into a server or group note (notes are sent as written,
-  fenced but not redacted, because you authored them).
+- a secret you wrote into a server or group note (notes in the system prompt are
+  sent as written, fenced but not redacted, because you authored them).
+
+A changed note reaches the model as a history entry (Spec 0064 Part 8, ADR 0185):
+the text of the note update you confirmed, or the current effective notes after
+a change made elsewhere. Unlike the notes in the system prompt, both are redacted
+before they are fenced; both set the untrusted-content flag. A note changed before
+the provider first answered in a session or chat goes into the system prompt
+instead, as written, and note entries already in the history are then sent without
+their note text. These entries are
+part of the chat, so the redacted, fenced note text is also stored in the
+encrypted chat history like other action results; only an entry inserted in front of the
+last user text (retry, or the follow-up for a message not yet sent) is kept in memory. When a chat is resumed, the note text of
+stored entries is left out of the requests to the provider, so that an older note cannot
+override the current one.
 
 ---
 
@@ -456,7 +469,7 @@ the start stops with the data directory error dialog. An instance with such an o
 | Secrets: SSH passwords, private keys, passphrases, certificates, sudo passwords, AI API keys, MCP token | Database `smart-ssh.db`, table `secrets` | Whole file encrypted with SQLCipher |
 | Database key (root key) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — **or**, if you set a master password, a key file `smart-ssh.db.master-key` next to the database | Keychain: protected by the OS. Key file: root key wrapped with ChaCha20-Poly1305 under a key derived from your master password with Argon2id |
 | Known host keys | Database `smart-ssh.db`, table `known_host_keys` | Whole file encrypted with SQLCipher (a former `host_keys.json` is moved in once and removed) |
-| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server, program per file type for "Open locally") | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token and without the program per file type, which is a path on this device: an import leaves it as it is and refuses a file that carries it) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (the host keys are replaced inside the same transaction; a store that cannot show its keys counts as changed, so the import is refused, and starting an import is refused while the host-key store needs a restart, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
+| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server, program per file type for "Open locally") | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token and without the program per file type, which is a path on this device: an import leaves it as it is and refuses a file that carries it) as an optional, strictly validated section; an import replaces them wholesale (entries of the shared-servers list without a server are dropped at every start, when the settings move adopts a list, after every import, and before an import without a settings section or a change set that adds servers; a change set also drops the ids it deletes; so a server restored under the same id is never shared without a new decision), so it first lists every changed setting (weakening ones marked; a local shared-servers entry without a server does not count as already shared) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (the host keys are replaced inside the same transaction; a store that cannot show its keys counts as changed, so the import is refused, and starting an import is refused while the host-key store needs a restart, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
 | Other app settings (language, layout, …) | `settings.json` | Plaintext, no secrets and nothing that changes a confirmation; the MCP token is not stored here, only a marker bound to it that cannot be made without a key from the encrypted store |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
@@ -1138,7 +1151,18 @@ Risks we know about and accept, with the reason.
   command and the checks, by the canonical path of `.` (plain SFTP
   `REALPATH` of `.` on a server without the link-resolving extension; the
   folders above are then verified by the `lstat` chain from `/`); without
-  any answer: tree-changed. A
+  any answer, or with one that is not absolute: tree-changed, with no server
+  command and no per-step fallback on the unresolved path (this covers the
+  default home view, whose entries have relative paths). With a link in the
+  home path the server's answer decides: if it names the link's target, the
+  action runs on the path below that target; if it still contains the link,
+  the check of the folders above the selection (in the app, or the
+  physical-path comparison of the server command) ends it as tree-changed.
+  The check in the app assumes that the server's canonical-path answer
+  resolves links or is missing: a server that reports the path with the link
+  as canonical passes it. The path bar keeps showing the open folder and the
+  operation row the selected entry, and the translated tree-changed message
+  names no resolved path; other errors of the checked steps may name the resolved path. A
   chmod or chown on a single entry stops when the entry is a link now (the
   change would land on its target); a delete of a single entry only unlinks
   and follows nothing. The normal channel keeps its checks (the root's own

@@ -285,11 +285,11 @@ async fn test_immich_case_large_note_and_long_history_stays_under_budget() {
     // zum Immich-Fall (Kontext-Hänger bei großer Notiz, Spec 0057, Zweck).
     let parts = crate::compaction::SystemContextParts {
         base: "Du bist ein Assistent.".to_string(),
-        note_sections: vec![
+        note_sections: crate::test_support::distinct_note_sections(vec![
             ("Gruppe \"Global\"".to_string(), "g".repeat(150_000)),
             ("Gruppe \"Media-Server\"".to_string(), "m".repeat(40_000)),
             ("Server \"immich\"".to_string(), "s".repeat(10_000)),
-        ],
+        ]),
         ..Default::default()
     };
 
@@ -935,10 +935,10 @@ async fn test_summarization_leaves_activity_events_and_stored_note_untouched() {
     session.set_model_context_window_tokens_for_tests(2_000);
     let parts = crate::compaction::SystemContextParts {
         base: "Basis".to_string(),
-        note_sections: vec![(
+        note_sections: crate::test_support::distinct_note_sections(vec![(
             "Server \"web-01\"".to_string(),
             "Wichtige Notiz".to_string(),
-        )],
+        )]),
         ..Default::default()
     };
     {
