@@ -37,7 +37,8 @@ impl Program {
     /// Every simple command, including those inside compound bodies,
     /// function bodies, substitutions, here-document bodies and the branches
     /// of alternatives (a command in several branches is listed once per
-    /// branch), each with its dialects and the kinds of the nodes around it. The order is that of the tree: the
+    /// branch), each with its dialects and the kinds of the nodes around it.
+    /// The order is that of the tree: the
     /// commands of a here-document body come right after their command
     /// (`cat <<E; x` with the body `$(b)` gives `cat`, `b`, `x`).
     pub fn simple_commands(&self) -> SimpleCommands<'_> {

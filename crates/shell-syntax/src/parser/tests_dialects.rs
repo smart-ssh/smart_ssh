@@ -319,6 +319,8 @@ fn every_point_of_the_table_is_reached_by_a_row_or_a_case_test() {
             "x $(case y in y) a ;; esac) z; c",
             // `the_name_space_keyword_of_ksh93_is_kept_unread`
             "namespace n { a; }; c",
+            // `the_korn_shells_refuse_an_arithmetic_expression_ksh93_can_run`
+            "a; b $((1 })); c",
         ])
         .collect();
     let mut tokens = vec![
@@ -344,10 +346,56 @@ fn every_point_of_the_table_is_reached_by_a_row_or_a_case_test() {
         "y) a",
         "time ",
         "namespace",
+        "1 }",
     ];
     assert_eq!(tokens.len(), crate::dialect::Divergence::ALL.len());
     tokens.retain(|token| !inputs.iter().any(|input| input.contains(token)));
     assert_eq!(tokens, Vec::<&str>::new());
+}
+
+#[test]
+fn the_korn_shells_refuse_an_arithmetic_expression_ksh93_can_run() {
+    // ksh93 runs `b` here: it reads `$((` as `$(` and a subshell.
+    for input in [
+        "a $((}\nb\n))",
+        "a $(( 1 }\nb\n))",
+        "a \"$((%};b\n))\"",
+        "x=$((1+1}|b\n))",
+        "a ${x:-$((}\nb\n))}",
+        "a $(($[1 }]\nb\n))",
+        "a $((\")\";b ))",
+        "a $((1\")\" |b ))",
+        "a $((\"-)\"?a|b ))",
+        "a $((${#x}\")\"|b ))",
+        "a $(($\"y)\"|b ))",
+    ] {
+        let program = parse_in(input, DialectSet::KSH93);
+        assert!(format!("{program:?}").contains("Opaque("), "{input:?}");
+        assert_eq!(
+            run_by(input, &program, DialectSet::KSH93),
+            Vec::<&str>::new(),
+            "{input:?}"
+        );
+    }
+    let input = "a; b $((1 })); c";
+    let program = parse_in(input, ALL);
+    let korn = DialectSet::KSH93.union(DialectSet::MKSH);
+    assert_eq!(run_by(input, &program, korn), ["a"]);
+    assert_eq!(
+        run_by(input, &program, DialectSet::BASH),
+        ["a", "b $((1 }))", "c"]
+    );
+    // A brace that closes an expansion or is quoted is not in the expression.
+    for input in [
+        "a $((x + y * (z - 1))); c",
+        "a $((${x} + ${#y})); c",
+        "a $((\"}\" + \\})); c",
+        "a $(($1 + ${#v})); c",
+    ] {
+        let program = parse_in(input, ALL);
+        assert!(!format!("{program:?}").contains("Alt("), "{input:?}");
+        assert!(!format!("{program:?}").contains("Opaque("), "{input:?}");
+    }
 }
 
 #[test]

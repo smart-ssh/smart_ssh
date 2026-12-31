@@ -52,6 +52,8 @@
 //! | `!(…)` where a command can start | negated subshell | bash (`extglob` off), dash, posh, ash, `sh` | POSIX XCU 2.9.2 "Pipelines" |
 //! | `$(…)`, `<(…)`: a `)` in a comment, here-document or `case` pattern | the substitution ends at the `)` that closes the list | all but bash 3.2 | POSIX XCU 2.6.3 "Command Substitution" |
 //! | the same | kept unread | bash 3.2 (it counts parentheses without reading the commands) | observed; bash NEWS 4.0 |
+//! | `$((…))` with an unquoted `}` or a double-quoted parenthesis | arithmetic | bash, dash, posh, ash, `sh` | POSIX XCU 2.6.4 "Arithmetic Expansion" |
+//! | the same | kept unread: it can run the text as a command substitution | ksh93, mksh | observed with ksh93u+m |
 //! | `time` | times the pipeline or compound command after it | bash, ksh93, mksh | bash manual 3.2.3 |
 //! | `time` | ordinary command name (the utility) | dash, posh, ash, `sh` | POSIX XCU `time` |
 //! | `namespace` | opens a name space; kept unread | ksh93 | ksh93(1) "Name Spaces" |
@@ -215,6 +217,8 @@ pub enum Divergence {
     TimeKeyword,
     /// The `namespace` keyword of ksh93.
     Namespace,
+    /// An unquoted `}` or a double-quoted parenthesis in a `$((…))`.
+    ArithmeticFallback,
 }
 
 /// How a divergence point is read.
@@ -275,7 +279,7 @@ const fn rest(of: DialectSet) -> DialectSet {
 }
 
 impl Divergence {
-    pub const ALL: [Divergence; 22] = [
+    pub const ALL: [Divergence; 23] = [
         Divergence::AmpGreat,
         Divergence::AmpDoubleGreat,
         Divergence::PipeAmp,
@@ -298,6 +302,7 @@ impl Divergence {
         Divergence::SubstitutionEnd,
         Divergence::TimeKeyword,
         Divergence::Namespace,
+        Divergence::ArithmeticFallback,
     ];
 
     /// The readings of this point; the sets partition
@@ -339,6 +344,7 @@ impl Divergence {
                 &[(NOT_BASH32, Extension), (DialectSet::BASH32, SyntaxError)]
             }
             Divergence::NegatedGroup => &[(KSH, Extension), (NOT_KSH, Plain)],
+            Divergence::ArithmeticFallback => &[(KSH, SyntaxError), (NOT_KSH, Plain)],
             Divergence::ProcessSubstitution => &[(PROCESS, Extension), (NOT_PROCESS, SyntaxError)],
             Divergence::FunctionSubstitution => &[(FUNSUB, Extension), (NOT_FUNSUB, SyntaxError)],
         }

@@ -5,12 +5,11 @@
 //! group on its own. The list can be one of the input, of a substitution or of
 //! the body of a compound command: the innermost one that meets the point, so
 //! the command around a body is read once. The groups go on list by list until
-//! they all stand at the
-//! same offset between two lists, with no here-document pending and the same
-//! token read ahead; what follows is read once. A group of a list that is not
-//! one of the input and that fails, splits further, ends the list elsewhere or
-//! leaves a here-document pending makes the element around the list be read per
-//! group. A group's sets only get smaller.
+//! they all stand at the same offset between two lists, with no here-document
+//! pending and the same token read ahead; what follows is read once. A group of
+//! a list that is not one of the input and that fails, splits further, ends the
+//! list elsewhere or leaves a here-document pending makes the element around
+//! the list be read per group. A group's sets only get smaller.
 
 use std::collections::VecDeque;
 

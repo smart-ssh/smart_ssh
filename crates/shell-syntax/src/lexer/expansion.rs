@@ -400,10 +400,27 @@ impl Lexer<'_> {
         match parts {
             // The value of an expansion in it is evaluated again.
             Ok(parts) if self.hides_code_here(&parts)? => Err(LexError::AmbiguousConstruct),
-            Ok(parts) => Ok(part(PartKind::Arithmetic(parts), start, self.pos)),
+            Ok(parts) => {
+                self.check_arithmetic_fallback(&parts)?;
+                Ok(part(PartKind::Arithmetic(parts), start, self.pos))
+            }
             Err(LexError::UnterminatedArithmetic) => Err(LexError::AmbiguousConstruct),
             Err(other) => Err(other),
         }
+    }
+
+    /// ksh93 can take a `$((` for `$(` and a subshell, and then runs the text
+    /// as commands, which the expression does not show. It does so for a `}`
+    /// in the unquoted text and for a parenthesis in double quotes, which it
+    /// counts: its reading refuses the rest. Nested substitutions are read as
+    /// commands, so what stands in them does not matter.
+    fn check_arithmetic_fallback(&mut self, parts: &[WordPart]) -> Res<()> {
+        if may_be_read_as_commands(parts, self.input, false)
+            && self.variant(Divergence::ArithmeticFallback)? == Reading::SyntaxError
+        {
+            return Err(LexError::AmbiguousConstruct);
+        }
+        Ok(())
     }
 
     /// The expression up to the `))` that ends it; the cursor stays on
@@ -860,6 +877,27 @@ fn holds_closing_brace(parts: &[WordPart], input: &str) -> bool {
             .span
             .slice(input)
             .is_some_and(|text| text.contains('}')),
+        _ => false,
+    })
+}
+
+/// Whether ksh93 can find another end for an expression made of `parts`, which
+/// stand in double quotes when `quoted`.
+fn may_be_read_as_commands(parts: &[WordPart], input: &str, quoted: bool) -> bool {
+    parts.iter().any(|part| match &part.kind {
+        PartKind::Literal => part.span.slice(input).is_none_or(|text| {
+            if quoted {
+                text.contains(['(', ')'])
+            } else {
+                text.contains('}')
+            }
+        }),
+        PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
+            may_be_read_as_commands(inner, input, true)
+        }
+        PartKind::Alternative(branches) => branches
+            .iter()
+            .any(|(_, parts)| may_be_read_as_commands(parts, input, quoted)),
         _ => false,
     })
 }
