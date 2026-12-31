@@ -426,6 +426,7 @@ export interface FolderSkippedEntryDto {
 export interface FolderFailedEntryDto {
   path: string;
   error: string;
+  errorCode?: string;
 }
 
 export interface FolderUploadPreviewDto {

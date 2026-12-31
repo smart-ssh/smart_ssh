@@ -1,6 +1,7 @@
 //! Issue #849: the pure SFTP logic of the file browser — recursive walk,
 //! delete, chmod/chown, mode-bit calculation, owner-name resolution and
-//! overwrite-rename. Everything here works on a `&mut dyn SftpSession` and
+//! overwrite-rename; also the folder checks of a folder upload and the
+//! removal of an upload's partial file (issue #2270). Everything here works on a `&mut dyn SftpSession` and
 //! a small progress/stop trait ([`OpProgress`]); the elevated channel and
 //! its types stay in `app-shell` and are never visible here (the compiler
 //! and a source-scan test in `app-shell` enforce that).
@@ -9,6 +10,9 @@ use async_trait::async_trait;
 use ssh_manager_core::ssh::{RemoteEntry, SftpSession, SshError};
 
 use crate::error::{CommandError, CommandResult};
+
+mod upload_tree;
+pub use upload_tree::{UploadTree, UPLOAD_FOLDER_NOT_PRIVATE};
 
 /// Error code: the typed owner is no number and not on the server.
 pub const CHOWN_UNKNOWN_USER: &str = "CHOWN_UNKNOWN_USER";
@@ -106,17 +110,33 @@ impl InsideRoot {
         folder: &str,
         path: &str,
     ) -> Result<(), SshError> {
-        let mut current = String::from("/");
-        let mut names = folder.split('/').filter(|n| !n.is_empty());
+        Self::walk_chain(sftp, "/", folder, path, |_, _| true).await
+    }
+
+    /// Checks the folder `start` and every folder below it along the names of
+    /// `below`: each must be a folder and no link, and `accept` gets the
+    /// number of names walked so far (0 for `start`) and the entry. A refusal
+    /// is the tree-changed error naming `path`.
+    async fn walk_chain(
+        sftp: &mut dyn SftpSession,
+        start: &str,
+        below: &str,
+        path: &str,
+        mut accept: impl FnMut(usize, &RemoteEntry) -> bool + Send,
+    ) -> Result<(), SshError> {
+        let mut current = start.to_string();
+        let mut names = below.split('/').filter(|n| !n.is_empty());
+        let mut depth = 0;
         loop {
             let entry = sftp.lstat(&current).await?;
-            if entry.is_symlink || !entry.is_dir {
+            if entry.is_symlink || !entry.is_dir || !accept(depth, &entry) {
                 return Err(Self::changed(path));
             }
             let Some(name) = names.next() else {
                 return Ok(());
             };
             current = Self::join(&current, name);
+            depth += 1;
         }
     }
 
@@ -216,6 +236,25 @@ pub async fn absolute_selected(sftp: &mut dyn SftpSession, path: &str) -> Result
     if !sftp.runs_elevated() {
         return Ok(path.to_string());
     }
+    absolute_path(sftp, path).await
+}
+
+/// [`absolute_selected`]'s rules on either channel.
+async fn absolute_path(sftp: &mut dyn SftpSession, path: &str) -> Result<String, SshError> {
+    // A selection made only of current-folder parts names the home folder
+    // itself, which no elevated delete, chmod or chown takes as its target.
+    if !path.is_empty()
+        && !path.starts_with('/')
+        && path.split('/').all(|part| part.is_empty() || part == ".")
+    {
+        return Err(InsideRoot::changed(path));
+    }
+    absolute_folder(sftp, path).await
+}
+
+/// [`absolute_path`] that also takes the home folder itself (`.`), as the
+/// destination of an upload may be.
+async fn absolute_folder(sftp: &mut dyn SftpSession, path: &str) -> Result<String, SshError> {
     // `..` (and an empty path) is refused
     // before any pin: a server without the canonical request would accept
     // the `lstat` chain of a path that walks out of the selection. A `.`
@@ -242,11 +281,6 @@ pub async fn absolute_selected(sftp: &mut dyn SftpSession, path: &str) -> Result
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
         .collect();
-    // A selection made only of current-folder parts names the home folder
-    // itself, which no elevated action takes as its target.
-    if rel.is_empty() {
-        return Err(InsideRoot::changed(path));
-    }
     Ok(InsideRoot::join(&base, &rel.join("/")))
 }
 
@@ -268,6 +302,70 @@ async fn pin_parent(sftp: &mut dyn SftpSession, path: &str) -> Result<(), SshErr
         Ok(_) => Err(InsideRoot::changed(path)),
         Err(_) => InsideRoot::lstat_chain(sftp, &parent, path).await,
     }
+}
+
+/// Issue #2270: removes the file an upload created and could not finish, on the
+/// normal channel only, and only while nobody else can have swapped what the
+/// name leads to between the checks and the `REMOVE` (a separate request).
+///
+/// `created_uid` is the owner of the file as read right after the upload
+/// created it, so whoever puts something else at the name later cannot choose
+/// whom the folders are compared with. The entry at the name must be a regular
+/// file of that owner, no link. Every folder from `/` down to the one that
+/// holds it must be a folder and no link, owned by root or `created_uid` and
+/// not writable by group or others (a sticky folder, where others cannot
+/// rename or remove what is not theirs, is fine). An owner or mode the server
+/// does not report counts as untrusted. Otherwise, and always on the elevated
+/// channel, nothing is removed and the error is
+/// [`SshError::SftpTreeChanged`], so the caller names the file as incomplete.
+/// A relative path is made absolute first. A server cannot be asked whether
+/// the name is the very file the upload created, so replacing the file itself
+/// by another regular file of the same owner is not seen.
+pub async fn remove_created_file(
+    sftp: &mut dyn SftpSession,
+    path: &str,
+    created_uid: u32,
+) -> Result<(), SshError> {
+    if sftp.runs_elevated() {
+        return Err(InsideRoot::changed(path));
+    }
+    let absolute = absolute_path(sftp, path).await?;
+    let parent = match normalized(&absolute).rsplit_once('/') {
+        Some(("", _)) | None => "/".to_string(),
+        Some((parent, _)) => parent.to_string(),
+    };
+    // Where the server does not answer, the walk below decides alone.
+    if let Ok(canonical) = sftp.real_path(&parent).await {
+        // A different canonical path means a link above (or a home folder
+        // reached over a link): not removed.
+        if normalized(&canonical) != parent {
+            return Err(InsideRoot::changed(path));
+        }
+    }
+    let entry = sftp.lstat(&absolute).await?;
+    if entry.is_symlink
+        || entry.is_dir
+        || entry.is_regular_file != Some(true)
+        || entry.uid != Some(created_uid)
+    {
+        return Err(InsideRoot::changed(path));
+    }
+    InsideRoot::walk_chain(sftp, "/", &parent, path, |_, folder| {
+        only_root_or_owner_can_change(folder, created_uid, true)
+    })
+    .await?;
+    sftp.remove(&absolute).await
+}
+
+/// Only root and `owner` can change what is in `folder`: it is owned by one of
+/// them and has no write bit for group or others. With `sticky_suffices`, the
+/// sticky bit counts too: others can then add entries but not touch these.
+fn only_root_or_owner_can_change(folder: &RemoteEntry, owner: u32, sticky_suffices: bool) -> bool {
+    const GROUP_OR_OTHER_WRITE: u32 = 0o022;
+    const STICKY: u32 = 0o1000;
+    folder.uid.is_some_and(|uid| uid == 0 || uid == owner)
+        && (folder.permissions & GROUP_OR_OTHER_WRITE == 0
+            || (sticky_suffices && folder.permissions & STICKY != 0))
 }
 
 /// `path` with repeated and trailing slashes dropped (the root `/` stays),

@@ -393,6 +393,13 @@ impl SftpSession for TreeSftp {
     {
         unreachable!()
     }
+    async fn create_file_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        unreachable!()
+    }
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
         let path = &self.resolve(path, false);
         self.log.lock().unwrap().push(format!("remove_dir {path}"));
@@ -1553,6 +1560,42 @@ async fn test_a_relative_selected_path_without_the_canonical_extension() {
     }
 }
 
+/// Issue #2013: a link in the home path (`/h` points to `/keep`). A lookup
+/// that resolves it places the selection in the target; an answer that still
+/// names the link ends as tree-changed before anything is changed.
+#[tokio::test]
+async fn test_a_link_in_the_home_path_follows_the_lookup_answer() {
+    let tree = |resolves: bool| {
+        let sftp = TreeSftp::default()
+            .dir("/")
+            .dir("/h")
+            .dir("/h/u")
+            .dir("/keep")
+            .dir("/keep/u")
+            .dir("/keep/u/d")
+            .file("/keep/u/d/f");
+        sftp.swap_for_link("/h", "/keep");
+        *sftp.home.lock().unwrap() = "/h/u".to_string();
+        sftp.real_path.store(resolves, Ordering::SeqCst);
+        sftp.elevated.store(true, Ordering::SeqCst);
+        sftp
+    };
+    let p = Progress::default();
+    for path in ["./d", "d"] {
+        let mut sftp = tree(true);
+        delete_recursive(&mut sftp, path, &p).await.unwrap();
+        // The log records where a change lands: below the link's target.
+        assert_eq!(
+            changes(&sftp),
+            ["remove /keep/u/d/f", "remove_dir /keep/u/d"]
+        );
+        let mut sftp = tree(false);
+        let err = delete_recursive(&mut sftp, path, &p).await.unwrap_err();
+        assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path}: {err}");
+        assert!(changes(&sftp).is_empty(), "{:?}", sftp.log());
+    }
+}
+
 /// Elevated, no canonical-path extension: a relative selection whose parent
 /// folder is replaced by a link right after the entry was looked at still
 /// ends as tree-changed, and nothing is removed or changed.
@@ -1698,4 +1741,20 @@ async fn test_without_a_canonical_root_every_check_walks_the_chain_from_the_top(
         .await
         .unwrap_err();
     assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
+}
+
+/// Issue #2270: the elevated channel never removes a partial upload, also not
+/// a file that would pass every other check.
+#[tokio::test]
+async fn test_2270_remove_created_file_refuses_the_elevated_channel() {
+    for elevated in [true, false] {
+        let mut sftp = TreeSftp::default()
+            .dir("/")
+            .dir("/t")
+            .add("/t/part", false, 0o644);
+        sftp.elevated.store(elevated, Ordering::SeqCst);
+        let removed = remove_created_file(&mut sftp, "/t/part", 1000).await;
+        assert_eq!(removed.is_err(), elevated, "{removed:?}");
+        assert_eq!(sftp.nodes.lock().unwrap().contains_key("/t/part"), elevated);
+    }
 }

@@ -123,6 +123,8 @@ mod tests_decision_steps;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_check_unavailable;
+#[cfg(test)]
+mod tests_edit_fail_closed;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 mod tests_chat_file_backups;
@@ -199,6 +201,10 @@ mod tests_server_tags;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_command_shell;
+
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_sudo_password_decision;
 
 #[cfg(test)]
 mod tests_path_normalisation;

@@ -106,6 +106,18 @@ jobs:
         timeout-minutes: 22
         uses: ./.github/actions/linux-deps
 
+      # The double-byte locale test of the sudo write fallback runs the
+      # decoder under zsh, ksh93 and bash (preinstalled); without them it would skip (issue #2476).
+      - name: Install shells for the locale test
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh ksh
+          command -v zsh
+          command -v ksh93
+          command -v bash
+
       # The gate itself lives in `scripts/gate.sh` (one definition for local
       # runs and CI; every Cargo call uses `--locked`). Linux and macOS call
       # it per stage. Windows keeps the Cargo steps inline in the default
@@ -116,13 +128,17 @@ jobs:
       # Issue #901: pinned cargo-nextest; issue #1256: prebuilt binary
       # (via the action, which falls back to cargo-binstall for this version) instead of compiling from source.
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest@0.9.151
 
       - name: Rust gate (fmt, clippy, test, build)
         if: runner.os != 'Windows'
         shell: bash
+        env:
+          # Linux has all shells of the locale test installed above; it fails
+          # there when one of them is not exercised.
+          SMART_SSH_REQUIRE_ALL_SHELLS: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
         run: scripts/gate.sh --ci rust
 
       - name: Disk usage after Rust gate
@@ -176,7 +192,7 @@ jobs:
         run: scripts/gate.sh --ci boundary
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           cache: 'npm'
@@ -195,7 +211,7 @@ jobs:
       # (`EXPECTED_CARGO_ABOUT_VERSION`, A1.6) — ein Auseinanderlaufen fällt
       # dort als Abbruch auf, nicht erst als stiller Unterschied.
       - name: Install cargo-about
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@0.9.2
 
@@ -278,7 +294,7 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Install cargo-deny and cargo-audit
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-deny,cargo-audit
 
@@ -408,7 +424,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           cache: 'npm'
@@ -572,7 +588,7 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           cache: 'npm'
@@ -653,7 +669,7 @@ jobs:
           java-version: 17
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           cache: 'npm'

@@ -109,6 +109,8 @@ function TransferRow({
       <Block
         tone="warning"
         titleClass="text-fg-muted"
+        // The path of a kept partial file comes last and must stay readable.
+        wrap={transfer.incompleteRemotePath !== undefined}
         title={
           <>
             {t(
@@ -146,6 +148,12 @@ function TransferRow({
             {transfer.fileName}: {translateErrorCode(t, transfer.errorCode, transfer.error)}
             {transfer.entriesDone !== undefined &&
               ` — ${t("fileBrowser.entriesChanged", { count: transfer.entriesDone })}`}
+            {transfer.incompleteRemotePath && (
+              <span className="text-warning-fg-soft">
+                {" "}
+                {t("fileBrowser.transferIncomplete", { path: transfer.incompleteRemotePath })}
+              </span>
+            )}
           </>
         }
         action={dismissButton}

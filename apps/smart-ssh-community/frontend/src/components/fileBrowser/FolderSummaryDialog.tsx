@@ -40,7 +40,10 @@ export function FolderSummaryDialog({ folderSummary, onClose }: FolderSummaryDia
         {folderSummary.failed.map((f) => (
           <li key={"f:" + f.path} className="break-all">
             <span className="text-danger-fg">{t("fileBrowser.folderUpload.failed")}:</span>{" "}
-            <span className="font-mono">{f.path}</span> — {f.error}
+            <span className="font-mono">{f.path}</span> —{" "}
+            {f.errorCode === "SFTP_UPLOAD_FOLDER_NOT_PRIVATE"
+              ? t("fileBrowser.folderUpload.notPrivateEntry")
+              : f.error}
           </li>
         ))}
         {folderSummary.skipped.map((e) => (

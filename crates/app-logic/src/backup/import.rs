@@ -254,6 +254,7 @@ async fn start_snapshot(
         &previewed_settings,
         snapshot.security_settings.as_deref(),
         &snapshot.ai_providers,
+        &current.servers.iter().map(|s| s.id).collect::<Vec<_>>(),
     );
     let preview = ImportPreview {
         local,

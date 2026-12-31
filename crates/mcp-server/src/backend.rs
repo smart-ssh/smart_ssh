@@ -184,6 +184,10 @@ pub trait McpBackend: Send + Sync + 'static {
     /// (Spec 0028, §7). Implementations that never reach an approval simply
     /// drop it.
     ///
+    /// Once the session is acquired, implementations report it through
+    /// `ApprovalSignal::session_acquired`, and they must report a session as
+    /// closed there before they send its close notification.
+    ///
     /// `client_name` ist der optionale `clientInfo.name` aus dem
     /// MCP-Handshake (Spec 0028, Abschnitt 9a) — für die
     /// Ursprungs-Kennzeichnung im Bestätigungsdialog.

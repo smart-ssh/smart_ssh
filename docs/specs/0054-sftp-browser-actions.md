@@ -185,8 +185,23 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   anhand des Pfads von `.` in einen absoluten umgesetzt, bevor der Befehl auf
   dem Server und die Prüfungen laufen (bei einem Server ohne die Erweiterung
   zum Auflösen von Links genügt die einfache SFTP-Abfrage von `.`; die Ordner
-  darüber prüft dann die `lstat`-Kette ab `/`); antwortet der Server darauf
-  gar nicht, endet die Aktion mit `SSH_SFTP_TREE_CHANGED`. Ebenso endet chmod und
+  darüber prüft dann die `lstat`-Kette ab `/`). Das gilt auch in der
+  Standardansicht (Home-Ordner), deren Einträge relative Pfade haben: rekursives
+  Löschen, chmod und chown können dort ebenso als Befehl auf dem Server laufen
+  (Bedingungen unten).
+  Die Pfadleiste zeigt weiter den geöffneten Ordner und die Vorgangszeile den
+  gewählten Eintrag, und die übersetzte Meldung zu `SSH_SFTP_TREE_CHANGED` nennt keinen aufgelösten
+  Pfad; andere Fehler der Einzelschritte (zum Beispiel „nicht gefunden“)
+  können den aufgelösten absoluten Pfad nennen. Antwortet der Server auf die
+  Abfrage von `.` gar nicht oder nicht mit einem absoluten Pfad, endet die Aktion mit
+  `SSH_SFTP_TREE_CHANGED`, ohne etwas zu ändern, auch nicht über die
+  Einzelschritte. Liegt im Pfad des Home-Ordners ein Link, gilt die Antwort
+  des Servers: Nennt sie das Ziel des Links, läuft die Aktion auf dem Pfad im
+  Ziel; enthält sie noch den Link, endet die Aktion mit
+  `SSH_SFTP_TREE_CHANGED`, ohne etwas zu ändern. Bei den Einzelschritten setzt
+  das voraus, dass der Server beim kanonischen Pfad Links auflöst oder nicht
+  antwortet; meldet er den Pfad mit dem Link als kanonisch, erkennen sie den
+  Link nicht. Ebenso endet chmod und
   chown auf einen einzelnen Eintrag, der inzwischen ein Link ist (die
   Änderung träfe das Ziel); Löschen eines einzelnen Eintrags entfernt nur
   diesen und folgt nichts. Im normalen Modus bleibt es bei den Prüfungen
@@ -376,6 +391,41 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   oder Drag-and-Drop. Überschreibt der Upload eine bestehende Datei, zeigt
   die App eine **Diff-Vorschau** (Spec 0020, Abschnitt 4.2); ist eine Seite
   zu groß oder keine Textdatei, zeigt sie stattdessen einen Größenvergleich.
+  - **Neue Dateien entstehen exklusiv:** Der Upload legt das Ziel nur an, wenn
+    der Name frei ist. Hat jemand den Namen seit der Prüfung belegt, wird
+    nichts überschrieben; die App zeigt dann die Überschreib-Vorschau. Nur
+    nach „Überschreiben“ ersetzt der Upload die Datei. Als belegt gilt jeder
+    Eintrag unter dem Namen, auch ein Link (er wird nicht verfolgt); frei ist
+    der Name nur, wenn der Server „nicht vorhanden“ meldet. Jeder andere
+    Fehler der Prüfung wird gemeldet, nicht als „frei“ gewertet.
+  - Eine Datei wird über **einen** Dateizugriff geschrieben, auch wenn sie in
+    mehreren Teilen übertragen wird. Im erhöhten Modus wird vor jedem Teil
+    und vor dem Schließen erneut geprüft, ob die erhöhten Rechte noch gelten.
+  - Bricht der Nutzer ab oder scheitert der Upload, wird die unvollständige
+    Datei **im erhöhten Modus nie** entfernt: Sie bleibt, und die Zeile nennt
+    ihren Pfad.
+  - Ohne erhöhte Rechte wird sie entfernt, aber nur, wenn dieser Upload sie
+    angelegt hat **und** der Pfad noch zu einer normalen Datei desselben
+    Besitzers führt, den sie direkt nach dem Anlegen hatte. Ist ein Ordner
+    darüber durch einen Link ersetzt worden oder der Name selbst ein Link oder
+    Ordner geworden, wird nichts entfernt. Jeder Ordner von `/` an muss root
+    oder diesem Besitzer gehören und darf für Gruppe und Andere nicht
+    beschreibbar sein (ein Ordner mit Sticky-Bit ausgenommen); meldet der
+    Server Besitzer oder Rechte nicht, gilt das als nicht erfüllt. Eine
+    bestätigt überschriebene Datei bleibt. In jedem Fall, in dem die
+    unvollständige Datei bleibt (auch bei einem Fehler, nicht nur beim
+    Abbruch), nennt die Zeile ihren Pfad.
+  - Antwortet der Server auf das Öffnen der Datei nicht (Zeitüberschreitung,
+    Verbindung weg), kann sie angelegt oder geleert worden sein: Sie gilt als
+    unvollständig, und die Zeile nennt ihren Pfad. Lehnt der Server das Öffnen
+    ab oder verlässt die Anfrage die App gar nicht (der erhöhte Modus endet
+    unmittelbar davor, die Verbindung ist schon geschlossen oder ein Limit
+    des Servers ist erreicht), wird keine Datei genannt.
+  - Im erhöhten Modus wird jeder Upload protokolliert, dessen Anfrage zum
+    Öffnen der Datei abgeschickt wurde, auch wenn sie scheitert, unter dem
+    Nutzer, mit dem sie abgeschickt wurde.
+  - Wird das Anlegen abgelehnt, weil der Name inzwischen vergeben ist, entsteht
+    keine Übertragungszeile; die App zeigt nur die Überschreib-Vorschau.
 - **Ordner hochladen:** ein lokaler Ordner samt Unterordnern in den aktuellen
   Remote-Ordner, über den Eintrag „Ordner hochladen“ neben „Hochladen“ oder
   per Drag-and-Drop. Der Inhalt landet in
@@ -395,6 +445,38 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     werden wiederverwendet. Liegt an einem Zielpfad eine Datei statt eines
     Ordners (oder umgekehrt), schlägt dieser Eintrag fehl. Dateien, die es auf
     dem Server noch nicht gibt, brauchen keine Bestätigung.
+    Ein Link an einem Ordnerpfad (auch am Zielordner) wird nicht verfolgt,
+    sondern gilt als Konflikt mit einer Datei; darunter wird nichts
+    geschrieben. Wird ein Ordner während des Uploads durch einen Link ersetzt, wird
+    nichts mehr darin angelegt: Die Datei bzw. der Unterordner gilt als
+    fehlgeschlagen. Ohne erhöhte Rechte ist diese Prüfung eine eigene Anfrage
+    vor dem Anlegen; ein Ersetzen genau dazwischen erkennt sie nicht. Jede Datei wird wie beim Einzel-Upload exklusiv angelegt; überschrieben
+    werden nur Dateien aus der bestätigten Liste. Hat jemand eine Datei nach
+    der Bestätigung angelegt, wird sie nicht überschrieben, sondern als
+    übersprungen bzw. fehlgeschlagen gemeldet. Scheitert die Prüfung auf
+    Vorhandensein, wird diese Datei nicht hochgeladen und der Fehler genannt.
+  - **Im erhöhten Modus nur in geschützte Ordner:** Ein Ordner wird mit
+    erhöhten Rechten nur hochgeladen, wenn kein anderer Nutzer als root und der
+    Zielnutzer dort schreiben kann. Der Zielordner, der hochgeladene Ordner und
+    jeder schon vorhandene Unterordner, den der Upload nutzt, müssen root oder
+    dem Zielnutzer gehören und dürfen für Gruppe und Andere nicht beschreibbar
+    sein, auch nicht mit Sticky-Bit (z. B. `/tmp`). Jeder Ordner darüber bis
+    `/` muss ebenfalls root oder dem Zielnutzer gehören; dort darf er für
+    Gruppe und Andere beschreibbar sein, wenn er das Sticky-Bit trägt, weil
+    andere dann nichts umbenennen können, was ihnen nicht gehört. Auf dem
+    Weg bis zum Zielordner darf kein Link liegen (ein Link an einem
+    Ordnerpfad darin gilt als Konflikt, s. o.). Meldet der Server Besitzer oder Rechte
+    nicht, oder steht der Zielnutzer (außer root) nicht in `/etc/passwd` des
+    Servers, gilt die Bedingung als nicht erfüllt. Die App lehnt dann schon vor
+    der Überschreib-Bestätigung ab, lädt keine Datei hoch und nennt Grund und
+    nächsten Schritt (anderes Ziel oder ohne erhöhte Rechte; Fehlercode
+    `SFTP_UPLOAD_FOLDER_NOT_PRIVATE`). Vor jedem Anlegen wird der betroffene
+    Ordner erneut geprüft, auch ein vom Upload selbst angelegter; erfüllt er
+    die Bedingung nicht mehr, wird nichts darin angelegt. Zugriffslisten (ACLs),
+    die sich nicht in den Rechtebits zeigen, sieht die App nicht. Für den
+    Upload einzelner Dateien gilt diese Einschränkung nicht. Auch der
+    Home-Ordner, den der Browser ohne Startordner zeigt, ist ein zulässiges
+    Ziel; für ihn gilt dieselbe Bedingung.
   - **Symbolische Links** unterhalb des Ordners werden nie verfolgt: Sie
     werden übersprungen und in der Zusammenfassung genannt. Dasselbe gilt für
     Einträge, die keine normale Datei und kein Ordner sind, für Einträge
@@ -447,7 +529,28 @@ Wie „Edit with…“ in Transfer-Clients:
    über die Windows-Shell, daher gelten dort die Linux- und die
    Windows-Liste. Unter Windows und WSL zählt auch eine Klassenkennung als
    Endung (`name.{…}`), weil die Windows-Shell dafür jedes registrierte
-   Programm wählt. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
+   Programm wählt. Ein Dateiname mit einem Steuerzeichen (Zeilenumbruch,
+   Escape, NUL, DEL oder ein Zeichen des C1-Blocks) wird auf jedem System
+   abgelehnt, für „Lokal öffnen“ wie für Downloads, mit einer eigenen
+   Meldung. Sie nennt den Grund, sagt, dass die Datei auf dem Server
+   umbenannt werden muss, und nennt bei einem Ordner-Download die betroffene
+   Datei (Steuerzeichen ausgeschrieben). Unter Linux und WSL liest die App bei einem
+   Namen, der kein Programmtyp ist, zusätzlich die ersten Bytes der
+   Kopie, unabhängig von der Endung: Der Desktop kann auch bei Namen wie
+   `.txt` oder `.csv` in den Inhalt sehen. Ist der Inhalt ein Programm (ELF, AppImage, Windows-,
+   Mach-O-, Java-Klassen-, a.out- oder COFF-Datei, verschlüsseltes Windows-Skript), ein Paket (Debian, RPM, Flatpak), eine Verknüpfung
+   oder ein Eintrag, den der Desktop folgt oder startet (Desktop-Eintrag,
+   Internet-Verknüpfung, Java-Web-Start-Datei, Registry-Datei, Flatpak-
+   Verweis), gilt die Datei als Programmtyp, mit derselben Meldung und
+   derselben Regel für ein festgelegtes Programm; die Erkennung folgt den
+   Signaturen der gemeinsamen MIME-Datenbank. Auch eine gewöhnliche Datei, die
+   zufällig so beginnt, wird abgelehnt; ein für ihre Endung festgelegtes
+   Programm öffnet sie. Eine Datei ganz ohne Endung
+   und ohne führenden Punkt kann kein festgelegtes Programm bekommen und
+   öffnet daher bei solchem Inhalt nie; bei einem Namen wie `.bashrc` gilt der
+   ganze Name als Endung, dafür lässt sich ein Programm festlegen. Lässt sich der Inhalt nicht zuordnen (auch eine leere Datei,
+   `README`, `Makefile`), öffnet die Datei wie bisher; ein Lesefehler lehnt
+   das Öffnen ab. Unter Windows und macOS entscheidet nur der Name. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
    Kopie aus dem Bearbeitungsordner dieser Sitzung, leitet den Typ aus dem
    Namen auf der Platte erneut ab, liest das für die Endung festgelegte
    Programm selbst aus den Einstellungen und gibt einen Programmtyp nie an
@@ -486,7 +589,8 @@ Wie „Edit with…“ in Transfer-Clients:
    einer Endung mit Zeichen außerhalb von ASCII lässt sich kein Programm
    festlegen; dort nennt die Meldung nur den Grund, ohne diesen Hinweis.
    Die Gründe der Ablehnung erscheinen in der Sprache der App. Gewöhnliche Text- und Konfigurationsdateien
-   öffnen unverändert.
+   öffnen unverändert, außer ihr Anfang gleicht unter Linux oder WSL einer der
+   oben genannten Signaturen.
    Die Kopie trägt die Download-Markierung des Systems (Windows
    `Zone.Identifier` mit Internetzone, macOS `com.apple.quarantine`), damit
    das System sie wie einen Download behandelt. Lässt sich die Markierung

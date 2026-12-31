@@ -10,12 +10,18 @@
 //! friends exist for the synchronous `HostKeyStore` trait and go through
 //! [`crate::runtime_bridge::block_on_io`], like the credential store.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
 use tokio::runtime::Handle;
+use uuid::Uuid;
 
 use crate::error::{PersistenceError, PersistenceResult};
+
+/// Key of the MCP allow list (a JSON array of server ids).
+pub const MCP_ALLOWED_SERVERS_KEY: &str = "mcpServerAllowedServerIds";
 
 /// One trusted host key: `(host, port, algorithm, raw key)`.
 pub type HostKeyRecord = (String, u16, String, Vec<u8>);
@@ -58,6 +64,70 @@ pub(crate) async fn checkpoint_truncate(pool: &SqlitePool) -> PersistenceResult<
     Ok(())
 }
 
+/// Whether the one-time move of the settings into the table is done.
+pub(crate) async fn settings_moved(conn: &mut sqlx::SqliteConnection) -> Result<bool, sqlx::Error> {
+    let done: i64 =
+        sqlx::query_scalar("SELECT settings_done FROM security_data_migration WHERE id = 1")
+            .fetch_one(&mut *conn)
+            .await?;
+    Ok(done != 0)
+}
+
+/// Fails while the move of the settings into the table is pending: the list
+/// cannot be edited then, and "nothing to do" would be wrong.
+pub(crate) async fn ensure_settings_moved(
+    conn: &mut sqlx::SqliteConnection,
+) -> Result<(), sqlx::Error> {
+    if !settings_moved(conn).await? {
+        return Err(sqlx::Error::Protocol(
+            "the security settings are not moved into the database yet".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Removes the entries of the MCP allow list for which `drop` is true (inside
+/// the caller's transaction). Entries are matched on the parsed id, so every
+/// UUID spelling goes; entries that are not ids stay as stored. Only narrows.
+/// A stored list that is not valid JSON is an error.
+async fn narrow_allow_list(
+    conn: &mut sqlx::SqliteConnection,
+    drop: impl Fn(&Uuid) -> bool,
+) -> Result<(), sqlx::Error> {
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT value FROM security_settings WHERE key = ?")
+            .bind(MCP_ALLOWED_SERVERS_KEY)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some(stored) = stored else {
+        return Ok(());
+    };
+    let Value::Array(entries) =
+        serde_json::from_str(&stored).map_err(|e| sqlx::Error::Decode(Box::new(e)))?
+    else {
+        return Ok(());
+    };
+    let kept: Vec<Value> = entries
+        .iter()
+        .filter(|entry| {
+            entry
+                .as_str()
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .is_none_or(|id| !drop(&id))
+        })
+        .cloned()
+        .collect();
+    if kept.len() == entries.len() {
+        return Ok(());
+    }
+    sqlx::query("UPDATE security_settings SET value = ? WHERE key = ?")
+        .bind(Value::Array(kept).to_string())
+        .bind(MCP_ALLOWED_SERVERS_KEY)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 /// The security setting that holds the program per file type for "Open
 /// locally" (Spec 0054, part 5).
 pub const FILE_TYPE_PROGRAMS_KEY: &str = "fileTypeDefaultApps";
@@ -77,9 +147,56 @@ pub(crate) async fn mark_programs_settled(
     Ok(())
 }
 
+/// Removes the ids of deleted servers from the MCP allow list, so a server
+/// restored later under the same id is not exposed to MCP clients without a
+/// new decision. Inside the caller's transaction; an empty `removed` does
+/// nothing, otherwise a pending settings move is an error.
+pub(crate) async fn forget_servers(
+    conn: &mut sqlx::SqliteConnection,
+    removed: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    if removed.is_empty() {
+        return Ok(());
+    }
+    ensure_settings_moved(&mut *conn).await?;
+    narrow_allow_list(&mut *conn, |id| removed.contains(id)).await
+}
+
+/// Removes every id without a row in `servers` from the MCP allow list (the
+/// local pseudo-server's nil id stays). Inside the caller's transaction.
+pub(crate) async fn forget_missing_servers(
+    conn: &mut sqlx::SqliteConnection,
+) -> Result<(), sqlx::Error> {
+    let present: HashSet<Uuid> = sqlx::query_scalar::<_, String>("SELECT id FROM servers")
+        .fetch_all(&mut *conn)
+        .await?
+        .iter()
+        .filter_map(|id| Uuid::parse_str(id).ok())
+        .collect();
+    narrow_allow_list(&mut *conn, |id| !id.is_nil() && !present.contains(id)).await
+}
+
 impl SqliteSecurityStore {
     pub fn new(pool: SqlitePool, handle: Handle) -> Self {
         Self { pool, handle }
+    }
+
+    /// [`forget_servers`] in its own transaction: all or none.
+    pub async fn forget_servers(&self, removed: &[Uuid]) -> PersistenceResult<()> {
+        let mut tx = self.pool.begin().await?;
+        forget_servers(&mut tx, removed).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// [`forget_missing_servers`] in its own transaction. Also allowed while
+    /// the settings move is pending: the move sweeps what it adopted before
+    /// it is marked done.
+    pub async fn forget_missing_servers(&self) -> PersistenceResult<()> {
+        let mut tx = self.pool.begin().await?;
+        forget_missing_servers(&mut tx).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Closes the pool shared with the other stores and waits for the
@@ -264,7 +381,22 @@ impl SqliteSecurityStore {
         Ok(())
     }
 
-    /// Makes every later insert into `table` fail, after reads still work. For
+    /// Makes every later insert of the programs per file type fail, while
+    /// other settings can still be written.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn fail_file_type_program_inserts(&self) -> PersistenceResult<()> {
+        sqlx::query(
+            "CREATE TRIGGER injected_program_failure BEFORE INSERT ON security_settings \
+             WHEN NEW.key = 'fileTypeDefaultApps' \
+             BEGIN SELECT RAISE(ABORT, 'injected write failure'); END",
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Makes every later insert into `table` (for `security_settings` also every
+    /// update) fail, after reads still work. For
     /// tests of a move that fails at the write (a closed pool would already
     /// fail the first read).
     #[cfg(any(test, feature = "test-support"))]
@@ -280,6 +412,16 @@ impl SqliteSecurityStore {
         )))
         .execute(&self.pool)
         .await?;
+        // The settings are also edited in place (the allow list on a delete).
+        if table == "security_settings" {
+            sqlx::query(
+                "CREATE TRIGGER injected_update_failure_security_settings \
+                 BEFORE UPDATE ON security_settings \
+                 BEGIN SELECT RAISE(ABORT, 'injected write failure'); END",
+            )
+            .execute(&self.pool)
+            .await?;
+        }
         Ok(())
     }
 

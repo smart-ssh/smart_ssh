@@ -34,7 +34,8 @@ pub(super) struct LineRange {
 /// not at `|`/`|&`. `None` if the engine cannot split it safely, if it
 /// contains encodings the engine flags as opaque (invisible Unicode, Unicode
 /// whitespace, bidi controls, ANSI-C escapes), if the lexer rewrote anything
-/// (escapes, continuations, comments, bad substitutions), if it holds a
+/// (escapes, continuations, comments, bad substitutions), if shells read a
+/// part of it differently (words behind `&>target`), if it holds a
 /// writing `&>`/`>&` redirection or an input `<&` duplication (not a
 /// background `&`), or if the result is a single line.
 pub fn display_layout(cmd: &str) -> Option<Vec<DisplayLine>> {
@@ -68,6 +69,7 @@ pub(super) fn layout_ranges(cmd: &str) -> Option<Vec<LineRange>> {
         || lexed.escape_in_backticks
         || lexed.bad_substitution
         || lexed.canonical != trimmed
+        || shell_lexer::shell_dependent_reason(trimmed).is_some()
     {
         return None;
     }

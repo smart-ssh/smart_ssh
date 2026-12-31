@@ -25,6 +25,18 @@ pub fn is_content_secret_ref(owner_ref: &str) -> bool {
     owner_ref.starts_with("server:") || owner_ref.starts_with("ai-provider:")
 }
 
+/// The owner a `secrets` reference names: the kind before the first colon and
+/// the UUID in the segment after it, parsed with `Uuid::parse_str`.
+/// The deletion of an AI provider uses this rule to find its keys. It is
+/// deliberately wider than what backup validation keeps for an AI provider
+/// (Spec 0109 C5: exactly `ai-provider:<id>`), so a delete removes at least
+/// everything validation treats as owned, plus any other spelling of the id.
+pub(crate) fn secret_owner(owner_ref: &str) -> Option<(&str, Uuid)> {
+    let (kind, rest) = owner_ref.split_once(':')?;
+    let owner = Uuid::parse_str(rest.split(':').next().unwrap_or("")).ok()?;
+    Some((kind, owner))
+}
+
 /// The reserved `secrets` entry that holds the backup key (K4).
 pub const BACKUP_KEY_REF: &str = "app:backup_key";
 
@@ -140,7 +152,8 @@ pub struct DatabaseSnapshot {
     pub secrets: Vec<SecretRow>,
     /// The security settings (`security_settings` table, JSON text values).
     /// `None` when the source has no such section (an older backup): an
-    /// import then leaves the local settings as they are.
+    /// import then leaves the local settings as they are, except that MCP
+    /// allow-list entries without a server are dropped.
     pub security_settings: Option<Vec<SecuritySettingRow>>,
 }
 
@@ -431,6 +444,7 @@ impl SqliteBackupStore {
     /// [`BackupStoreError::Changed`] and nothing was written. It binds the
     /// import to the state the user confirmed (what is replaced, which security
     /// settings change), which a check made before the transaction cannot.
+    /// Allow-list ids without a server are dropped; see `check_before_import`.
     pub async fn apply_import_with(
         &self,
         plan: &ImportPlan,
@@ -447,6 +461,9 @@ impl SqliteBackupStore {
         let current = read_in(&mut *conn, &mut |_| async {}).await?;
         if !precondition(&current) {
             return Err(BackupStoreError::Changed);
+        }
+        if !(current.servers.is_empty() && plan.data.servers.is_empty()) {
+            security_settings::check_before_import(conn, &plan.data).await?;
         }
         let mut outcome = ArchiveOutcome::default();
         let mut moved = DatabaseSnapshot::default();
@@ -500,6 +517,7 @@ impl SqliteBackupStore {
         if let Some(settings) = &plan.data.security_settings {
             security_settings::replace(&mut *conn, settings).await?;
         }
+        security_settings::forget_missing_servers(&mut *conn).await?;
 
         // The trusted host keys go in the same transaction: all or nothing.
         security_store::replace_host_keys_in(&mut *conn, &plan.host_keys)
@@ -535,6 +553,8 @@ impl SqliteBackupStore {
     /// and the device state are never touched. Any failure, including
     /// `build`'s, rolls everything back.
     ///
+    /// Adding or deleting servers narrows the MCP allow list and needs a finished settings move.
+    ///
     /// `abort_after` is asked after "upsert" and "delete" and aborts the
     /// transaction when it returns `true` (tests inject a failure there).
     pub async fn apply_changes_with<E>(
@@ -560,11 +580,21 @@ impl SqliteBackupStore {
             .await
             .map_err(|_| BackupStoreError::Database("host keys"))?;
         let (target, host_keys) = build(&current, &stored_keys)?;
+        let adds_servers =
+            (target.servers.iter()).any(|t| !current.servers.iter().any(|s| s.id == t.id));
+        if adds_servers {
+            security_settings::sweep_before_writing_servers(&mut *conn).await?;
+        }
         write_difference(&mut *conn, &current, &target, now).await?;
         if abort_after("upsert") {
             return Err(BackupStoreError::Database("aborted").into());
         }
         delete_difference(&mut *conn, &current, &target).await?;
+        let removed: Vec<Uuid> = (current.servers.iter())
+            .map(|s| s.id)
+            .filter(|id| !target.servers.iter().any(|t| t.id == *id))
+            .collect();
+        security_settings::forget_servers(&mut *conn, &removed).await?;
         if let Some(records) = &host_keys {
             security_store::replace_host_keys_in(&mut *conn, records)
                 .await

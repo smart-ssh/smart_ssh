@@ -694,6 +694,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risikoen er vurdert som rød, eller kunne ikke vurderes pålitelig (f.eks. for lang) – krever alltid bekreftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notatoppdateringer krever alltid bekreftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskriving krever alltid bekreftelse",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Filstien er ikke en vanlig absolutt sti og krever alltid bekreftelse",
+    "FILTER_FILE_PATH_NUL": "Filbanen inneholder et NUL-tegn, så handlingen avvises",
     "GROUP_SELF_PARENT": "En gruppe kan ikke være sin egen overordnede gruppe",
     "GROUP_CYCLE_DETECTED": "Syklus: den valgte overordnede gruppen er en undergruppe av denne gruppen",
     "SERVER_PASSWORD_REQUIRED": "Passord er påkrevd",
@@ -734,15 +736,19 @@
     "SESSION_NOT_FOUND": "Denne økten er ikke lenger åpen. Åpne den på nytt fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navnet finnes allerede",
     "SSH_SFTP_TREE_CHANGED": "Mappen endret seg mens handlingen pågikk (en mappe i den ble erstattet); den stoppet der. Sjekk mappen, og kjør deretter handlingen på nytt",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Med utvidede rettigheter lastes en mappe bare opp dit ingen annen bruker kan skrive. En annen bruker kan skrive i målet, i en mappe i det eller over det, stien går via en lenke, eller målbrukeren kunne ikke fastslås. Ingen fil ble lastet opp. Velg et annet mål eller last opp uten utvidede rettigheter",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større enn den rapporterte størrelsen (f.eks. en spesialfil under /proc); sikkerhetskopien ble avbrutt, og filen er ikke endret",
     "LEFTOVER_ON_SERVER_one": "{{error}}. En midlertidig kopi kunne ikke fjernes og ligger kanskje fortsatt på serveren: {{paths}}. Kontroller den, og slett den selv.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Midlertidige kopier kunne ikke fjernes og ligger kanskje fortsatt på serveren: {{paths}}. Kontroller dem, og slett dem selv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen ble endret under sikkerhetskopieringen, så kopieringen ble avbrutt og filen ble ikke skrevet",
     "OUTGOING_PREVIEW_CHANGED": "Teksten som ville blitt sendt, endret seg etter at forhåndsvisningen ble vist, så ingenting ble kjørt. Sjekk den nye forhåndsvisningen og kjør kommandoen på nytt.",
+    "EDIT_RULES_UNAVAILABLE": "Filterreglene kunne ikke leses for den redigerte kommandoen, så ingenting ble kjørt. Kommandoen kan foreslås på nytt.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Serverens gjeldende data kunne ikke leses eller endret seg mens den redigerte kommandoen ble kontrollert, så ingenting ble kjørt. Kommandoen kan foreslås på nytt.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dette programmet kan ikke brukes for en filtype: det er et skall, en tolk, en terminal, en planlegger eller en starter, et skript kjørt av en tolk eller ikke en programfil, ligger i appens egne mapper eller nedlastingsmappen eller ble ikke funnet. Velg et annet program under Innstillinger → Filer.",
     "EDIT_COPY_PROGRAM_TYPE": "Denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet. Velg et program for denne filtypen under Innstillinger → Filer.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Filnavnet inneholder et kontrolltegn (for eksempel et linjeskift), så filen åpnes, kopieres eller lastes ikke ned. Gi filen nytt navn på serveren og prøv igjen.",
     "EDIT_COPY_NO_PROGRAM": "Ingen programmer på denne datamaskinen åpner denne filtypen. Velg et program for denne filtypen under Innstillinger → Filer."
   },
   "mcpServer": {
@@ -1237,6 +1243,7 @@
       "folderBody": "finnes allerede som mappe og kan ikke erstattes."
     },
     "folderUpload": {
+      "notPrivateEntry": "ikke lastet opp: en annen bruker kan skrive til mappen eller en overordnet mappe, eller stien går via en lenke",
       "conflictTitle": "Overskrive filer i mappen?",
       "conflictBody": "Opplasting av “{{name}}” ville overskrive disse {{count}} filene på serveren. Ingenting overskrives med mindre du bekrefter.",
       "summaryTitle": "Mappeopplasting: “{{name}}”",

@@ -128,6 +128,8 @@ impl ApprovedCommand {
             command,
             EvaluatedOutgoing {
                 shell: Some(ssh_manager_core::ssh::CommandShell::Posix),
+                // A test that stores a password means to use it.
+                sudo_password_decided: true,
                 ..EvaluatedOutgoing::default()
             },
         )

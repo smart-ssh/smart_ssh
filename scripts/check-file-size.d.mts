@@ -3,7 +3,6 @@
 export const PRODUCTION_LIMIT: number;
 export const TEST_LIMIT: number;
 export function isCounted(rel: string): boolean;
-export function isTestFile(rel: string): boolean;
 export function limitFor(rel: string): number;
 export function countLines(text: string): number;
 export function collectSizes(root: string): Map<string, number>;

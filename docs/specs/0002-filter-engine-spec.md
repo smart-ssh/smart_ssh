@@ -109,6 +109,18 @@ Regeln nicht geladen werden konnten. Deny-Regeln, die sich laden ließen, und
 die Hard-Blacklist gelten unverändert und gewinnen; der Ausfall senkt nie
 eine Entscheidung.
 
+Ein vom Nutzer bearbeitetes Kommando wird mit denselben Lesezugriffen
+ausgewertet wie ein neuer Vorschlag (Abschnitt 5). Sind die Regeln nicht
+ladbar, lässt sich der Server nicht lesen oder nicht mehr finden, oder ändern
+sich seine Tags während der Auswertung, läuft das bearbeitete Kommando nicht:
+Der Klick auf „Ausführen“ ersetzt diese Prüfung nicht. Nutzer und KI erhalten
+einen Hinweis mit dem Grund (`EDIT_RULES_UNAVAILABLE` bzw.
+`EDIT_SERVER_DATA_UNAVAILABLE`, jeweils mit eigenem Text auf der Karte), dass das Kommando erneut vorgeschlagen
+werden kann; er wird wie eine blockierte Bearbeitung festgehalten. Das gilt
+auch für die Vorschau des Textes nach einer Umwandlung. Ein `Deny` blockiert
+weiter, jedes andere `Confirm` gilt durch den Klick als bestätigt. Der lokale
+Pseudo-Server hat keine gespeicherte Zeile und läuft weiter.
+
 ## 4. Zerlegung und Schutz vor Verkettung
 
 Dies ist der sicherheitskritischste Teil. Ein Vorschlag wie
@@ -139,6 +151,18 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `>/dev/zero`, `>"/dev/null"`, `>$OUT`, `>>/dev/null`, `>|/dev/null`,
    `<>/dev/null`, `>&3`, `3>&1`, `>&file`, `>&-` sowie ein Kommando, das
    neben einer erlaubten Form eine weitere Umleitung enthält.
+
+   `&>` ist nur für einen Teil der erlaubten Shells ein einziger Operator.
+   Andere (z. B. `dash`, `posh`) lesen ein `&`, das das Kommando in den
+   Hintergrund schickt, und danach ein neues Kommando mit einer Umleitung.
+   Folgen auf `&>ziel` (auch `&>>ziel`) weitere Wörter, gelten deshalb beide
+   Lesarten: Das Kommando ist mindestens `Confirm`, und die Wörter hinter dem
+   Ziel werden zusätzlich als eigenes Teilkommando geprüft und angezeigt;
+   Deny-Regeln, Hard-Blacklist und Risikoeinstufung gelten auch dafür, das
+   strengere Ergebnis gewinnt (`ls &>/dev/null rm x` trifft eine Deny-Regel
+   für `rm *`). Folgt nur ein Trenner, das Ende oder eine weitere Umleitung
+   (`ls &>/dev/null; pwd`, `ls &>/dev/null 2>&1`), führt keine der Lesarten
+   mehr aus, und es bleibt beim Ergebnis nach den Regeln oben.
 
    Eingabe-Umleitung (`<`) wird bewusst nicht gesondert behandelt. Ein
    Lesezugriff wie `cat < /etc/shadow` bekommt dieselbe Entscheidung wie
@@ -336,6 +360,56 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Aufrufs, solange keine Deny- oder Confirm-Regel, die Hard-Blacklist oder
    eine andere Prüfung darin anschlägt (`Allow "watch *"` lässt
    `watch df -h` laufen, `watch "rm -rf /srv"` aber nicht).
+
+   Für `git` gilt das nicht: Ein Programm, das `git` wegen einer Option
+   (`--upload-pack`, `--receive-pack`, `rebase --exec`, `grep -O…`, …),
+   einer Einstellung (`-c core.sshCommand=…`, `-c alias.x=…`,
+   `clone -c …`, `config core.pager …`), einer Umgebungsvariablen
+   (`GIT_SSH_COMMAND=…`) oder eines Remote-Helfers (`ext::…`) startet,
+   braucht eine eigene Allow-Regel. Eine Regel wie `git pull *` nennt nur
+   `git`; passt keine Regel auf das gestartete Programm, bleibt es bei
+   mindestens `Confirm`. Das gilt auch für `git submodule foreach …` und
+   `git bisect run …`, und auch, wenn ein anderes Programm dieses `git`
+   ausführt (`ssh host git …`). Mit `Allow "git rebase *"` und
+   `Allow "make *"` läuft `git rebase -x 'make test' main` automatisch.
+   Ein Alias ohne `!` zählt als `git`-Kommando mit diesen Argumenten.
+   Kann eine Expansion den Namen einer solchen Option oder Einstellung noch
+   ändern (`git pull --up$X=…`), oder nimmt `git` seine eigenen Programme
+   aus einem angegebenen Verzeichnis (`--exec-path=…`), ist der Aufruf
+   ebenfalls mindestens `Confirm`.
+
+   Dasselbe gilt für drei weitere Fälle, in denen die Regel des Aufrufs das
+   gestartete Programm nicht nennt:
+
+   - Das Kommando von `find … -exec`, `-execdir`, `-ok` und `-okdir`: Mit
+     `Allow "find /srv *"` allein fragt `find /srv -exec ls {} +` nach, mit
+     `Allow "ls *"` dazu läuft es automatisch. `find -delete` startet kein
+     Programm und bleibt wie oben beschrieben.
+   - Ein Programm, das `ssh` wegen einer Option auf dem Rechner startet, auf
+     dem es selbst läuft: `ProxyCommand`, `LocalCommand`,
+     `KnownHostsCommand` und `XAuthLocation` hinter `-o`, in jeder
+     Schreibweise, die `ssh` annimmt. `LocalCommand` zählt auch ohne
+     `PermitLocalCommand`, weil das in der Konfigurationsdatei stehen kann;
+     der Wert `none` startet nichts. Für das entfernte Kommando
+     (`ssh host kommando`, `RemoteCommand`) entscheidet weiter die Regel des
+     `ssh`-Aufrufs.
+   - Ein Programm hinter `--ssh` oder `--client` von `mosh`, auch wenn die
+     Option hinter dem Host steht. Mit `--local` gilt es auch für `--server`
+     und das Kommando, weil dann alles auf demselben Rechner läuft; sonst
+     entscheidet für beide die Regel des `mosh`-Aufrufs.
+
+   Bei `ssh` ist außerdem mindestens `Confirm` nötig, wenn Einstellungen oder
+   Code aus einer Datei kommen, die der Filter nicht kennt: eine andere
+   Konfigurationsdatei (`-F datei`, außer `none`, `/dev/null` und
+   `/etc/ssh/ssh_config`), eine Bibliothek (`-I`, `PKCS11Provider`,
+   `SecurityKeyProvider`), `Match` und `Include` als Option, ebenso bei
+   Shell-Sonderzeichen in `ProxyJump`/`-J` oder, neben einem lokalen Programm,
+   in Host und Benutzer. Kann bei `find`, `git` oder `ssh` erst die Shell aus
+   einer Expansion eine solche Option machen (`find . -ex$X …`,
+   `find . {-exec,…}`, `ssh -o "$X" …`) oder ein Wort in mehrere zerlegen
+   (`$IFS`, `$_`), ist der Aufruf ebenfalls mindestens `Confirm`. Eine
+   Variable als Startpfad oder Wert (`find $DIR -name "$X"`) ändert nichts.
+
    Mindestens `Confirm` gilt, wo das ausgeführte Kommando nicht sicher
    bestimmbar ist: unbekannte Optionen oder Expansionen in Optionswörtern,
    Kommandos von der Standardeingabe oder aus einer Datei (`… | ssh host`,
@@ -419,7 +493,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      komplexes `bash -c`, Steuerzeichen, unausgeglichene Quotes/Klammern),
      wenn der Befehl unsichtbare Unicode-Zeichen (auch U+2800, U+FFFC, U+1BCA0–U+1BCA3, U+16FE4 und U+1D159), Unicode-Leerraum, Bidi-Steuerzeichen oder ANSI-C-Quoting mit Escapes enthält, wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
      ungültige `${…}`-Substitution meldet, wenn der kanonische Text vom
-     Original abweicht, wenn ein leeres Teilkommando entstünde (`;;`) oder
+     Original abweicht, wenn die erlaubten Shells
+     ein Teilkommando verschieden lesen (Wörter hinter `&>ziel`, Punkt 1; eine
+     ungequotete Klammer in einem Argument), wenn ein leeres Teilkommando entstünde (`;;`) oder
      wenn nur eine Zeile herauskäme. Die Zeilen decken sich mit der Zerlegung
      der Engine: wird jede Zeile weiter zerlegt, entstehen genau deren
      Teilkommandos. Das Layout ist reine Anzeige: es fließt in keine
@@ -480,6 +556,10 @@ unter der darüber entschieden wurde: Ändert sich die Art bis zum Start (etwa
 nach einer Wiederverbindung), oder ist keine bekannt, läuft das Kommando nicht,
 und das Ergebnis nennt den Grund und bittet darum, es erneut anzufordern. Das
 gilt für automatische Läufe, bestätigte und bearbeitete Kommandos (Spec 0018).
+
+Auch ein bearbeitetes Kommando wird mit den aktuellen Tags des Servers
+ausgewertet, die vor und nach der Auswertung gelesen werden; Abschnitt 3.4
+beschreibt, wann es deshalb nicht läuft.
 
 Die Regeln kommen aus einer austauschbaren Quelle. Tests und die laufende
 App nutzen dieselbe Auswertung, nur mit anderer Quelle; die Logik hängt

@@ -2,9 +2,14 @@
 //! default application may open, and the download mark on the copy. A file
 //! from a server is content to edit, never a program to start: types the
 //! desktop would run, install or follow (scripts, executables, shortcuts)
-//! only open with an application the user set for that type.
+//! only open with an application the user set for that type. A name that is
+//! no program type is also judged by the first bytes of the copy on Linux and
+//! WSL.
 
 use std::path::Path;
+
+mod content;
+pub use content::{program_type_of_copy, program_type_of_copy_on};
 
 /// Desktop system whose default-application rules apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +107,9 @@ const LINUX_PROGRAM_TYPES: &[&str] = &[
     "kdelnk", "udeb", "ddeb", "dll", "cpl", "drv", "ocx", "sys", "efi", "lib",
     // The Flatpak alias type.
     "xdgapp",
+    // Subtypes of the types above in the database: without a handler of their
+    // own the desktop gives them to the parent type's program.
+    "apk", "spm", "theme",
 ];
 
 fn program_types(os: DesktopOs) -> &'static [&'static [&'static str]] {

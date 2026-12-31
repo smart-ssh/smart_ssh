@@ -375,11 +375,45 @@ pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
     format!("sftp-write {path}")
 }
 
+/// Whether a file action's (already normalised) path is one the filter's word
+/// view reads exactly as SFTP opens it: absolute, and made only of ASCII letters, digits
+/// and `/ . _ - + , : @`. The filter reads the pseudo command as words (it
+/// collapses whitespace runs, normalises every word on its own and splits at
+/// shell operator characters) while SFTP opens the path as one string and
+/// resolves a relative one against the login directory, so for any other path
+/// the `Allow` match and the opened file may differ (Spec 0020, Abschnitt 4).
+/// `Deny` and `Confirm` rules also see the unsplit text
+/// (`evaluate_file_action_explained`).
+pub(super) fn is_plain_absolute_path(path: &str) -> bool {
+    path.starts_with('/')
+        && path.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@')
+        })
+}
+
+/// Raises an `AutoExec` verdict for a file action with a path that is not a
+/// plain absolute one (see [`is_plain_absolute_path`]) to `Confirm`; every
+/// other verdict, in particular `Deny`, stays as the rules decided it.
+pub(super) fn require_confirm_for_unplain_path(
+    trace: &mut ssh_manager_core::filter::EvaluationTrace,
+    path: &str,
+) {
+    if matches!(trace.decision, Decision::AutoExec) && !is_plain_absolute_path(path) {
+        trace.decision = Decision::Confirm {
+            reason: "The file path is not a plain absolute path (relative, or with \
+                     other characters than ASCII letters, digits and / . _ - + , : @); \
+                     an allow rule cannot be matched against it reliably (Spec 0020, Abschnitt 4)"
+                .to_string(),
+            code: "FILTER_FILE_PATH_REQUIRES_CONFIRM".to_string(),
+        };
+    }
+}
+
 /// Spec 0026, Abschnitt 2, Punkt 5: synchron beim Erzeugen des
 /// `chat-action-proposed`-Events berechnet, für exakt dieselben drei
 /// Aktionstypen, die die Filter-Engine kennt (`evaluate_action`) —
 /// `ReadRemoteFile`/`WriteRemoteFile` nutzen dieselbe Pseudokommando-
-/// Abbildung wie dort (Spec 0020, Abschnitt 4.1), keine zweite
+/// Abbildung wie dort (Spec 0020, Abschnitt 4), keine zweite
 /// Mapping-Logik. `None` für `ProposeNoteUpdate`/`GenerateDocument`, die
 /// Spec 0026 nicht abdeckt (kein ausführbares Kommando/kein Dateipfad), und
 /// für `AskUser` (wird nie als Aktion bestätigt oder ausgeführt).
@@ -401,23 +435,31 @@ pub(super) fn pseudo_command_for_risk_classification(action: &AiAction) -> Optio
 /// reporting the row as unavailable, or the second read returning other tags
 /// than the first (issue #2104), makes the result `unavailable`. Also
 /// returns the context the evaluation used.
-async fn evaluate_for_server(
+pub(super) async fn evaluate_for_server(
     session: &Session,
     profile_store: &dyn ProfileStore,
-    command: &str,
+    command: EvaluatedText<'_>,
 ) -> (EvaluationTrace, bool, EvalContext) {
     let (tags, before_unavailable) = server_tags_lookup(session, profile_store).await;
     let ctx = EvalContext {
         server_id: session.server_id,
         tags,
     };
-    let trace = session
-        .safety
-        .filter_engine
-        .evaluate_explained(command, &ctx)
-        .await;
+    let engine = &session.safety.filter_engine;
+    let trace = match command {
+        EvaluatedText::Command(text) => engine.evaluate_explained(text, &ctx).await,
+        EvaluatedText::FileAction(text) => engine.evaluate_file_action_explained(text, &ctx).await,
+    };
     let still_holds = server_scope_still_holds(session, profile_store, Some(&ctx.tags)).await;
     (trace, before_unavailable || !still_holds, ctx)
+}
+
+/// What [`evaluate_for_server`] hands to the filter engine.
+pub(super) enum EvaluatedText<'a> {
+    /// A shell command.
+    Command(&'a str),
+    /// The pseudo command of a file action; its path is one string.
+    FileAction(&'a str),
 }
 
 /// Re-reads the server after the rules were read (issues #1952, #2104):
@@ -443,6 +485,11 @@ pub(crate) async fn server_scope_still_holds(
 /// Abschnitt 4.1/4.2, Punkt 1) — `WriteRemoteFile` bekommt dabei aber nie
 /// `AutoExec` (Abschnitt 4.2, Punkt 2: "Auch bei einer Allow-Regel wird nie
 /// ohne Anzeige geschrieben").
+///
+/// Both file actions are evaluated with their path also as one string for
+/// `Deny` and `Confirm` rules, and neither runs automatically unless the path
+/// is a plain absolute one ([`is_plain_absolute_path`]); the filter denies a
+/// path with a NUL character.
 pub(super) async fn evaluate_action(
     session: &Session,
     action: &AiAction,
@@ -451,7 +498,7 @@ pub(super) async fn evaluate_action(
     match action {
         AiAction::SuggestCommand { command } => {
             let (trace, tags_unavailable, ctx) =
-                evaluate_for_server(session, profile_store, command).await;
+                evaluate_for_server(session, profile_store, EvaluatedText::Command(command)).await;
             (trace, tags_unavailable, Some(ctx))
         }
         AiAction::ProposeNoteUpdate { .. } => (
@@ -482,13 +529,19 @@ pub(super) async fn evaluate_action(
              and never reaches evaluate_action"
         ),
         AiAction::ReadRemoteFile { path } => {
-            let (trace, tags_unavailable, ctx) =
-                evaluate_for_server(session, profile_store, &sftp_read_pseudo_command(path)).await;
+            let pseudo = sftp_read_pseudo_command(path);
+            let (mut trace, tags_unavailable, ctx) =
+                evaluate_for_server(session, profile_store, EvaluatedText::FileAction(&pseudo))
+                    .await;
+            require_confirm_for_unplain_path(&mut trace, path);
             (trace, tags_unavailable, Some(ctx))
         }
         AiAction::WriteRemoteFile { path, .. } => {
+            let pseudo = sftp_write_pseudo_command(path);
             let (mut trace, tags_unavailable, ctx) =
-                evaluate_for_server(session, profile_store, &sftp_write_pseudo_command(path)).await;
+                evaluate_for_server(session, profile_store, EvaluatedText::FileAction(&pseudo))
+                    .await;
+            require_confirm_for_unplain_path(&mut trace, path);
             if matches!(trace.decision, Decision::AutoExec) {
                 trace.decision = Decision::Confirm {
                     reason: "Dateischreibvorgänge werden immer zur Bestätigung angezeigt \
