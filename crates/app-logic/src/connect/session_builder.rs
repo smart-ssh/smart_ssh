@@ -43,14 +43,16 @@ use crate::system_prompt::PromptLanguage;
 pub type ResolvedSideProvider =
     Option<(Box<dyn AiProvider>, Arc<ProviderBudgetGuard>, AiUsageSource)>;
 
-/// Everything [`build_session`] needs that is not in [`AppState`] and not
-/// Tauri-free to obtain.
+/// The active AI provider of a connect, built, with its configuration and
+/// rate-limit budget.
 pub struct BuiltProvider {
     pub config: AiProviderConfig,
     pub provider: Box<dyn AiProvider>,
     pub budget: Arc<ProviderBudgetGuard>,
 }
 
+/// Everything [`build_session`] needs that is not in [`AppState`] and not
+/// Tauri-free to obtain.
 pub struct SessionBuildInput {
     pub server_id: ServerId,
     pub session_id: SessionId,
