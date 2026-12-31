@@ -89,6 +89,7 @@ pub(super) async fn execute_action(
                 emitter,
                 profile_store,
                 persist,
+                from_mcp,
             )
             .await,
         ),

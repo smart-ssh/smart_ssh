@@ -36,7 +36,7 @@ impl Session {
     }
 
     pub fn set_ai_provider_for_tests(&mut self, value: Box<dyn AiProvider>) {
-        self.parts.ai.provider = value;
+        self.chat_provider_mut_for_tests().provider = value;
     }
 
     pub fn set_post_ingest_policy_for_tests(
@@ -65,6 +65,21 @@ impl Session {
         value: Option<Arc<ai_providers::ProviderBudgetGuard>>,
     ) {
         self.parts.safety.injection_check_budget = value;
+    }
+
+    /// Turns the session into one connected without an AI provider.
+    pub fn remove_chat_provider_for_tests(&mut self) {
+        self.parts.ai.chat = None;
+        self.parts.ai.model_context_window_tokens = 0;
+    }
+
+    fn chat_provider_mut_for_tests(&mut self) -> &mut super::SessionProvider {
+        #[expect(clippy::expect_used, reason = "test code")]
+        self.parts
+            .ai
+            .chat
+            .as_mut()
+            .expect("test session without a chat provider")
     }
 
     pub fn set_server_id_for_tests(&mut self, value: ServerId) {
@@ -121,7 +136,7 @@ impl Session {
         &mut self,
         value: Arc<ai_providers::ProviderBudgetGuard>,
     ) {
-        self.parts.ai.provider_budget = value;
+        self.chat_provider_mut_for_tests().budget = value;
     }
 
     /// Spec 0085, A3.3: Setzt einen Test-Kanal ein. Hinter dem Feature

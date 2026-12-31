@@ -310,7 +310,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     list_ai_providers: () => model.aiProviders,
     get_session_ai_provider: () => {
       const active = model.aiProviders.find((p) => p.isActive);
-      if (!active) throw commandError("no active provider");
+      if (!active) return null;
       return { displayName: active.displayName, model: active.model };
     },
     discover_models: () => [],

@@ -48,11 +48,11 @@ fn reporting(observers: Vec<Arc<dyn AiUsageObserver>>) -> AiUsageReporting {
     AiUsageReporting {
         observers: Arc::new(observers),
         runtime_session_id: "tab-1".to_string(),
-        main: AiUsageSource {
+        main: Some(AiUsageSource {
             provider_config_id: "main-config".to_string(),
             provider_type: ProviderType::Anthropic,
             configured_model: "main-model".to_string(),
-        },
+        }),
         side_call: Some(AiUsageSource {
             provider_config_id: "side-config".to_string(),
             provider_type: ProviderType::OpenAi,
