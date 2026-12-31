@@ -40,6 +40,10 @@ async fn sudo_write_with_ln(
             output(""),
         )
         .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''[ -e ",
+            output(""),
+        )
+        .with_prefix_response(
             "/bin/sh -c 'smart_ssh_run() { sudo -S rm -f -- ",
             output(""),
         )
@@ -48,8 +52,10 @@ async fn sudo_write_with_ln(
             output(""),
         );
     if let Some(ln_output) = ln_output {
-        transport = transport
-            .with_prefix_response("/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ", ln_output);
+        transport = transport.with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''b=$3; ",
+            ln_output,
+        );
     }
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
@@ -110,14 +116,14 @@ async fn sudo_write_with_backup_kind(backup_kind: (bool, bool)) -> Vec<String> {
     .commands
 }
 
-/// Backup name (absent before `ln`, then `backup`) and sibling (`sibling`)
+/// Backup name (absent before `ln`, then `backup`) and copy (`copy`)
 /// as `lstat` reports them; `None` for the backup stands for an `lstat` error
 /// after `ln`.
-fn lstat_backup_and_sibling(
+fn lstat_backup_and_copy(
     sftp: MockSftpSession,
     path: &str,
     backup: Option<fn(RemoteEntry) -> RemoteEntry>,
-    sibling: fn(RemoteEntry) -> RemoteEntry,
+    copy: fn(RemoteEntry) -> RemoteEntry,
 ) -> MockSftpSession {
     let prefix = format!("{path}.smartssh-backup-");
     let backup_seen = std::sync::atomic::AtomicBool::new(false);
@@ -125,7 +131,7 @@ fn lstat_backup_and_sibling(
         let name = p.strip_prefix(prefix.as_str())?;
         let base = lstat_entry(p, false, false);
         if name.contains('.') {
-            return Some(Ok(sibling(base)));
+            return Some(Ok(copy(base)));
         }
         if !backup_seen.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Some(Err(SshError::ChannelError("no such file".into())));
@@ -152,16 +158,16 @@ fn assert_backup_refused(run: &SudoWriteRun, message_part: &str) {
         .iter()
         .filter(|c| c.starts_with("sudo -S rm -f -- "))
         .collect();
-    assert_eq!(rms.len(), 2, "sibling and stray link removed: {rms:?}");
+    assert_eq!(rms.len(), 1, "stray link removed: {rms:?}");
 }
 
 /// Issue #1787: if `lstat` of the backup name fails after `ln`, a directory
-/// cannot be ruled out; no `install`, the sibling and a possible stray link
+/// cannot be ruled out; no `install`, the copy and a possible stray link
 /// are removed, and the error names the cause.
 #[tokio::test]
 async fn test_sudo_fallback_backup_lstat_error_fails_closed() {
     let run =
-        sudo_write_with_lstat(|sftp, path| lstat_backup_and_sibling(sftp, path, None, |e| e)).await;
+        sudo_write_with_lstat(|sftp, path| lstat_backup_and_copy(sftp, path, None, |e| e)).await;
     assert_backup_refused(&run, "could not verify");
     assert!(run.errors[0].contains("lstat refused"), "{:?}", run.errors);
 }
@@ -171,7 +177,7 @@ async fn test_sudo_fallback_backup_lstat_error_fails_closed() {
 #[tokio::test]
 async fn test_sudo_fallback_backup_without_a_reported_type_fails_closed() {
     let run = sudo_write_with_lstat(|sftp, path| {
-        lstat_backup_and_sibling(
+        lstat_backup_and_copy(
             sftp,
             path,
             Some(|mut e| {
@@ -186,11 +192,11 @@ async fn test_sudo_fallback_backup_without_a_reported_type_fails_closed() {
 }
 
 /// Issue #1787: a regular file at the backup name that is not the link just
-/// made (here: another size than the sibling) fails the write.
+/// made (here: another size than the copy) fails the write.
 #[tokio::test]
 async fn test_sudo_fallback_backup_that_is_not_the_new_link_fails_closed() {
     let run = sudo_write_with_lstat(|sftp, path| {
-        lstat_backup_and_sibling(
+        lstat_backup_and_copy(
             sftp,
             path,
             Some(|mut e| {
@@ -209,7 +215,7 @@ async fn test_sudo_fallback_backup_that_is_not_the_new_link_fails_closed() {
 #[tokio::test]
 async fn test_sudo_fallback_backup_with_no_size_on_either_side_fails_closed() {
     let run = sudo_write_with_lstat(|sftp, path| {
-        lstat_backup_and_sibling(
+        lstat_backup_and_copy(
             sftp,
             path,
             Some(|mut e| {
@@ -232,7 +238,7 @@ async fn test_sudo_fallback_backup_with_no_size_on_either_side_fails_closed() {
 #[tokio::test]
 async fn test_sudo_fallback_backup_with_no_size_on_one_side_fails_closed() {
     let run = sudo_write_with_lstat(|sftp, path| {
-        lstat_backup_and_sibling(
+        lstat_backup_and_copy(
             sftp,
             path,
             Some(|mut e| {
@@ -250,7 +256,7 @@ async fn test_sudo_fallback_backup_with_no_size_on_one_side_fails_closed() {
 #[tokio::test]
 async fn test_sudo_fallback_backup_with_no_size_on_the_copy_fails_closed() {
     let run = sudo_write_with_lstat(|sftp, path| {
-        lstat_backup_and_sibling(sftp, path, Some(|e| e), |mut e| {
+        lstat_backup_and_copy(sftp, path, Some(|e| e), |mut e| {
             e.size_reported = false;
             e
         })
@@ -283,8 +289,9 @@ async fn test_sudo_fallback_ln_with_unknown_result_removes_the_possible_stray_li
             .filter(|c| c.starts_with("sudo -S rm -f -- "))
             .count();
         assert_eq!(
-            rms, 2,
-            "sibling and possible stray removed: {:?}",
+            (rms, cleanups(&run.commands)),
+            (1, 1),
+            "copy and possible stray removed: {:?}",
             run.commands
         );
         assert!(
@@ -298,9 +305,9 @@ async fn test_sudo_fallback_ln_with_unknown_result_removes_the_possible_stray_li
 }
 
 /// Issue #2032: an `ln` that definitely failed (non-zero exit) placed
-/// nothing, so only the sibling is removed.
+/// nothing, so only the copy and its directory are removed.
 #[tokio::test]
-async fn test_sudo_fallback_ln_with_non_zero_exit_removes_only_the_sibling() {
+async fn test_sudo_fallback_ln_with_non_zero_exit_removes_only_the_copy() {
     let mut failed = output("");
     failed.exit_code = Some(1);
     let run = sudo_write_with_ln(Some(failed), backup_name_absent).await;
@@ -309,7 +316,12 @@ async fn test_sudo_fallback_ln_with_non_zero_exit_removes_only_the_sibling() {
         .iter()
         .filter(|c| c.starts_with("sudo -S rm -f -- "))
         .count();
-    assert_eq!(rms, 1, "{:?}", run.commands);
+    assert_eq!((rms, cleanups(&run.commands)), (0, 1), "{:?}", run.commands);
+}
+
+/// How often the copy and its private directory were removed.
+fn cleanups(commands: &[String]) -> usize {
+    commands.iter().filter(|c| c.contains("rmdir -- ")).count()
 }
 
 /// Issue #1787: a name that already exists before `ln` fails the write
@@ -325,7 +337,7 @@ async fn test_sudo_fallback_backup_name_present_before_ln_fails_without_ln() {
     })
     .await;
     assert!(
-        !run.commands.iter().any(|c| c.starts_with("sudo -S ln ")),
+        !run.commands.iter().any(|c| c.contains(" ln -n -- ")),
         "{:?}",
         run.commands
     );
@@ -344,14 +356,13 @@ async fn test_sudo_fallback_backup_name_present_before_ln_fails_without_ln() {
 /// regular file at the backup name lets the write go on.
 #[tokio::test]
 async fn test_sudo_fallback_backup_without_ln_t_succeeds_for_a_regular_file() {
-    let calls = sudo_write_with_lstat(|sftp, path| {
-        lstat_backup_and_sibling(sftp, path, Some(|e| e), |e| e)
-    })
-    .await
-    .commands;
-    let ln = calls.iter().find(|c| c.starts_with("sudo -S ln ")).unwrap();
+    let calls =
+        sudo_write_with_lstat(|sftp, path| lstat_backup_and_copy(sftp, path, Some(|e| e), |e| e))
+            .await
+            .commands;
+    let ln = calls.iter().find(|c| c.contains(" ln -n -- ")).unwrap();
     assert!(
-        ln.starts_with("sudo -S ln -n -- '") && !ln.contains("-nT"),
+        ln.starts_with("sudo -S sh -c 'b=$3; ") && !ln.contains("-nT"),
         "{ln}"
     );
     assert!(
@@ -362,13 +373,17 @@ async fn test_sudo_fallback_backup_without_ln_t_succeeds_for_a_regular_file() {
         .iter()
         .filter(|c| c.starts_with("sudo -S rm -f -- "))
         .count();
-    assert_eq!(rms, 1, "only the sibling is removed: {calls:?}");
+    assert_eq!(rms, 0, "no stray link to remove: {calls:?}");
+    assert!(
+        calls.iter().any(|c| c.contains("rmdir --")),
+        "copy and directory removed: {calls:?}"
+    );
 }
 
 /// Issue #1787: `ln` runs without `-T`, so a directory at the backup name that
 /// appears after the free-name check, or that the check cannot see, receives
 /// the link; the write fails before `install` and the link inside the
-/// directory is removed along with the sibling.
+/// directory is removed along with the copy.
 #[tokio::test]
 async fn test_sudo_fallback_backup_into_a_directory_fails_and_removes_the_stray_link() {
     let calls = sudo_write_with_backup_kind((true, false)).await;
@@ -376,15 +391,15 @@ async fn test_sudo_fallback_backup_into_a_directory_fails_and_removes_the_stray_
         .iter()
         .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap();
-    let tmp = cp.rsplit(' ').next().unwrap().trim_matches('\'');
-    let name = tmp.rsplit('/').next().unwrap();
+    let mut args = cp.rsplit(' ').map(|a| a.trim_matches('\''));
+    let (_, name, dir) = (args.next(), args.next().unwrap(), args.next().unwrap());
+    let backup = dir.rsplit_once('.').unwrap().0;
     assert!(
-        calls.iter().any(|c| c.starts_with("sudo -S rm -f -- ")
-            && c.contains(tmp)
-            && !c.contains(&format!("/{name}/"))),
-        "sibling removed: {calls:?}"
+        calls
+            .iter()
+            .any(|c| c.contains("rm -f -- \"$2\"") && c.contains(name) && c.contains(dir)),
+        "copy and directory removed: {calls:?}"
     );
-    let backup = tmp.rsplit_once('.').unwrap().0;
     assert!(
         calls
             .iter()
@@ -397,7 +412,7 @@ async fn test_sudo_fallback_backup_into_a_directory_fails_and_removes_the_stray_
     );
 }
 
-/// Issue #1787: with a regular sibling, a directory or symlink at the backup
+/// Issue #1787: with a regular copy, a directory or symlink at the backup
 /// name is refused by the type check itself.
 #[tokio::test]
 async fn test_sudo_fallback_backup_name_not_a_regular_file_fails_closed() {
@@ -421,17 +436,16 @@ async fn test_sudo_fallback_backup_name_not_a_regular_file_fails_closed() {
     }
 }
 
-/// Issue #1787: a backup name that differs from the sibling in one attribute,
-/// or whose sibling is not a regular file or lacks an attribute, fails closed:
+/// Issue #1787: a backup name that differs from the copy in one attribute,
+/// or whose copy is not a regular file or lacks an attribute, fails closed:
 /// no `install`, cleanup, and the error names the cause.
 async fn assert_pair_refused(
     backup: fn(RemoteEntry) -> RemoteEntry,
-    sibling: fn(RemoteEntry) -> RemoteEntry,
+    copy: fn(RemoteEntry) -> RemoteEntry,
 ) {
-    let run = sudo_write_with_lstat(|sftp, path| {
-        lstat_backup_and_sibling(sftp, path, Some(backup), sibling)
-    })
-    .await;
+    let run =
+        sudo_write_with_lstat(|sftp, path| lstat_backup_and_copy(sftp, path, Some(backup), copy))
+            .await;
     assert_backup_refused(&run, "not the backup copy that was just made");
 }
 
@@ -484,7 +498,7 @@ async fn test_sudo_fallback_backup_mtime_mismatch_fails_closed() {
 }
 
 #[tokio::test]
-async fn test_sudo_fallback_backup_non_regular_sibling_fails_closed() {
+async fn test_sudo_fallback_backup_non_regular_copy_fails_closed() {
     assert_pair_refused(
         |e| e,
         |mut e| {

@@ -101,7 +101,7 @@ the proposed command or path text as is**, without redaction
   the forms described below; the recursive delete, chmod and chown of the
   file browser (Spec 0054, part 3) use the single-prompt form. The
   file-write sudo fallback (Spec 0020) is different: it runs
-  `sudo -S cp` / `sudo -S install` and writes the password to its stdin
+  `sudo -S sh -c` (backup) / `sudo -S install` and writes the password to its stdin
   before the command starts, with no prompt marker, and only after the
   user confirmed it in the dialog (Spec 0020 §4.3). It is not covered by
   the prompt-only guarantees below and has no root exception.
@@ -153,18 +153,63 @@ the proposed command or path text as is**, without redaction
   rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
   masked. The privileged backup copy of the sudo write fallback runs as
-  `sudo -S sh -c 'ulimit -f <blocks> && cp -p "$1" "$2"; exit $?' sh '<path>' '<copy>'`
-  with the limit derived from the file's reported size (paths single-quoted,
-  password on stdin only), so a file that grows or is endless cannot fill the
-  server disk; a hit limit aborts the write and removes the partial copy
-  (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
+  `sudo -S sh -c '<script>' sh <dir> <copy-name> <path>` under `/bin/sh`, with
+  the three values passed as data (no part of a path reaches the login shell;
+  password on stdin only). The script creates the private directory `<dir>` at a
+  random name with `mkdir -m 700`, which is exclusive: an entry or symlink
+  already at that name fails the backup with nothing written through it and
+  nothing removed. Until the copy is complete the directory has mode 700, so no
+  other account can reach the file while it is filled, also where a default ACL
+  of the parent overrides the umask; then it is opened to 711. The script enters
+  the directory with `cd -P` and goes on only if the directory entered is owned
+  by root, has no read or write for group and other, and is empty. It opens the
+  source once and takes content, owner, group, mode and modification time from
+  that descriptor, so a source replaced during the copy cannot mix two files.
+  There it creates the copy exclusively (`set -C` with a redirect, `umask 077`)
+  and, because a shell may still open a device or FIFO that way, checks that the
+  open descriptor is a regular file before anything is written. An existing
+  entry or symlink at the copy name is therefore never written through. The
+  content is copied with `cat` under `ulimit -f`, with the limit derived from
+  the file's reported size, so a file that grows or is endless cannot fill the
+  server disk. Attributes are applied to the open copy where `/proc` offers the
+  descriptors (only after the `/proc` path proved to be the file at the copy
+  name), else to the name with `-h` (no symlink following). A source ACL is
+  carried over by GNU `cp`, run while the copy is still empty; where `ls` shows
+  a list and that step is not GNU `cp` or fails, and without `/proc` (BSD,
+  macOS) for any listed ACL, the backup fails. The check without `/proc` looks
+  the source up by name and compares it with the open file afterwards, so a name
+  swapped away and back in between is not noticed. Not covered: a Linux
+  userland whose `ls` shows no ACL (BusyBox) drops it, as its `cp -p` does, and
+  the group bits of the copy are then the ACL mask, which can be wider than the
+  source's group entry. A default ACL of the parent directory is inherited by
+  the copy and stays where the source has no ACL, so the accounts it names can
+  get up to the source's group rights on the backup (`cp -p` does the same).
+  Extended attributes are not copied.
+  Every later step (link, cleanup) enters and checks the directory like the copy
+  step (without the emptiness check) and requires the copy to be a regular file
+  and no symlink (the cleanup also accepts that there is none).
+  Precondition of the directory checks: the mode bits are the whole access
+  control. Where a file system grants access beyond them (for example extended
+  ACLs), another account may be able to add or replace entries in the directory.
+  The copy is still created exclusively there, but the link step is not
+  protected against a replaced copy, and on systems without `/proc` neither is
+  applying the attributes. What else is not covered: another
+  root-owned, empty directory of that mode (or a symlink to one) put in place of
+  the private directory is not detected. The copy is then made there; the backup
+  may fail or succeed, and a directory or an extra copy can remain without being
+  reported. The final `rmdir` and the `ln` target resolve a path again:
+  `rmdir` removes only an empty directory, and the `ln` target is the backup
+  name the user asked for. The SFTP check after the link reads the copy through
+  its path and compares attributes, not content. A failing `find` fails the
+  checks. A hit limit aborts the write and removes the partial copy. A complete
+  copy is linked to the backup name with `ln -n` inside `sudo -S sh -c`, without `-f`
   and without `-T`; an SFTP `lstat` must show the name free before and, after,
   a regular file matching the copy in size, mode, owner, group and mtime; a
   missing size, type, owner, group or mtime fails the check, and then the write
   aborts and the copy and any link left inside a directory are removed on a
   best-effort basis; since `ln` runs without `-T`, it can create the link as an
   entry inside a directory at the backup name if that directory appears after
-  the free-name check, or if the check cannot see it)
+  the free-name check, or if the check cannot see it
   ([`crates/app-logic/src/orchestration/remote_files.rs`](crates/app-logic/src/orchestration/remote_files.rs),
   [`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).

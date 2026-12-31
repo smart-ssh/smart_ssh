@@ -612,7 +612,7 @@ async fn write_via_sudo_fallback(
 
     // "Before" hash: only when the old content is readable over SFTP (e.g. a
     // 0644 root file); `None` when the read is denied or fails. A file larger
-    // than its `stat` size aborts before `cp`; the copy itself is bounded by
+    // than its `stat` size aborts before the privileged copy; the copy itself is bounded by
     // `old_size` as well, for files that are unreadable here or grow later.
     let mut sha256_before = None;
     if existed {

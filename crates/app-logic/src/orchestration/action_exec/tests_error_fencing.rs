@@ -184,7 +184,11 @@ async fn test_sudo_write_fallback_error_is_fenced() {
             output(""),
         )
         .with_prefix_response(
-            "/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ",
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''b=$3; ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''[ -e ",
             output(""),
         )
         .with_prefix_response(

@@ -122,7 +122,11 @@ async fn test_sudo_fallback_records_an_entry_marked_as_sudo() {
             output(""),
         )
         .with_prefix_response(
-            "/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ",
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''b=$3; ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''[ -e ",
             output(""),
         )
         .with_prefix_response(

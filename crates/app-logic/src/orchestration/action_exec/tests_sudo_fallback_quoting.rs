@@ -1,5 +1,5 @@
-//! Spec 0020, section 4.3: the privileged write fallback runs `cp`, `ln`,
-//! `rm` and `install` under `/bin/sh -c`, so the login shell of the server account only reads
+//! Spec 0020, section 4.3: the privileged write fallback runs its copy,
+//! link and cleanup scripts, `rm` and `install` under `/bin/sh -c`, so the login shell of the server account only reads
 //! one quoted word. The commands built here are run through every login
 //! shell installed on the test machine with a stand-in `sudo` that prints
 //! its arguments: each path must arrive as exactly one argument.
@@ -28,7 +28,11 @@ async fn sudo_fallback_for(path: &str) -> (Vec<String>, Vec<serde_json::Value>) 
             output(""),
         )
         .with_prefix_response(
-            "/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ",
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''b=$3; ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''[ -e ",
             output(""),
         )
         .with_prefix_response(
@@ -121,7 +125,7 @@ fn arguments_seen_by_sudo(shell: &str, line: &str, bin: &std::path::Path) -> Vec
 
 #[cfg(unix)]
 #[tokio::test]
-async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_login_shell() {
+async fn test_sudo_fallback_paths_reach_copy_ln_rm_and_install_unchanged_in_every_login_shell() {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = tempfile::tempdir().unwrap();
@@ -148,27 +152,28 @@ async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_
         "-rf".to_string(),
     ] {
         let (commands, _) = sudo_fallback_for(&path).await;
-        // Backup copy (bounded `cp -p` in `sh -c` with the paths as
-        // positional arguments), link, removal of the copy, install.
+        // Backup copy (bounded `cat` in `sh -c` with the paths as
+        // positional arguments, after an exclusive `mkdir`), link, removal of
+        // the copy and its directory, install.
         assert_eq!(commands.len(), 4, "{path}: {commands:?}");
         for shell in &shells {
             let cp = arguments_seen_by_sudo(shell, &commands[0], &bin);
-            assert_eq!(cp.len(), 7, "{shell} {path}: {cp:?}");
+            assert_eq!(cp.len(), 8, "{shell} {path}: {cp:?}");
             assert_eq!(cp[..3], ["-S", "sh", "-c"], "{shell} {path}");
-            assert!(cp[3].contains("cp -p -- \"$1\" \"$2\""), "{shell}: {cp:?}");
-            assert_eq!(cp[5], path, "{shell}");
-            assert!(cp[6].starts_with(&path), "{shell}: {cp:?}");
+            assert!(cp[3].contains("cat <&4 >&3"), "{shell}: {cp:?}");
+            assert_eq!(cp[7], path, "{shell}");
+            assert!(cp[5].starts_with(&path), "{shell}: {cp:?}");
+            assert!(cp[6].starts_with("copy."), "{shell}: {cp:?}");
             let ln = arguments_seen_by_sudo(shell, &commands[1], &bin);
-            assert_eq!(ln.len(), 6, "{shell} {path}: {ln:?}");
-            assert_eq!(ln[..4], ["-S", "ln", "-n", "--"], "{shell} {path}");
-            assert_eq!(ln[4], cp[6], "{shell}");
-            assert!(ln[5].starts_with(&path), "{shell}: {ln:?}");
+            assert_eq!(ln.len(), 8, "{shell} {path}: {ln:?}");
+            assert_eq!(ln[..3], ["-S", "sh", "-c"], "{shell} {path}");
+            assert!(ln[3].contains("ln -n -- \"$2\" \"$b\""), "{shell}: {ln:?}");
+            assert_eq!(ln[5..7], cp[5..7], "{shell}");
+            assert!(ln[7].starts_with(&path), "{shell}: {ln:?}");
             let rm = arguments_seen_by_sudo(shell, &commands[2], &bin);
-            assert_eq!(
-                rm,
-                ["-S", "rm", "-f", "--", cp[6].as_str()],
-                "{shell} {path}"
-            );
+            assert_eq!(rm.len(), 7, "{shell} {path}: {rm:?}");
+            assert!(rm[3].contains("rm -f -- \"$2\""), "{shell}: {rm:?}");
+            assert_eq!(rm[5..], cp[5..7], "{shell} {path}");
             let install = arguments_seen_by_sudo(shell, &commands[3], &bin);
             assert_eq!(install.len(), 7, "{shell} {path}: {install:?}");
             assert_eq!(
@@ -243,12 +248,14 @@ async fn test_sudo_fallback_wire_text_holds_no_path_text() {
     }
 }
 
-/// The real `cp`, `ln`, `rm` and `install` get the paths unchanged, also for
-/// names with quotes, `!`, `$`, a backtick, spaces, a newline, and a relative
-/// name that starts with `-`. A stand-in `sudo` drops `-S` and runs the rest.
+/// The real `rm` and `install` get the paths unchanged, also for names with
+/// quotes, `!`, `$`, a backtick, spaces, a newline, and a relative name that
+/// starts with `-`. A stand-in `sudo` drops `-S` and runs the rest. The copy,
+/// link and cleanup command lines run on such names in the tests of
+/// `remote_files::sudo_backup`.
 #[cfg(unix)]
 #[test]
-fn test_sudo_fallback_commands_work_on_hostile_names() {
+fn test_sudo_fallback_install_and_remove_work_on_hostile_names() {
     use ssh_manager_core::ssh::elevated::sh_command_with_data_args;
     use std::os::unix::fs::PermissionsExt;
 
@@ -278,23 +285,15 @@ fn test_sudo_fallback_commands_work_on_hostile_names() {
         "tail\n\n",
         "caf\u{e9} \"x\" ;touch pwned",
     ] {
-        let copy = format!("{name}.copy");
-        let link = format!("{name}.link");
         let installed = format!("{name}.inst");
         std::fs::write(work.join(name), "x").unwrap();
-        run("sudo -S cp -p -- \"$1\" \"$2\"", &[name, &copy]);
-        assert!(work.join(&copy).exists(), "cp {name:?}");
-        run("sudo -S ln -n -- \"$1\" \"$2\"", &[&copy, &link]);
-        assert!(work.join(&link).exists(), "ln {name:?}");
         run(
             "sudo -S install -m 644 -- \"$1\" \"$2\"",
             &[name, &installed],
         );
         assert!(work.join(&installed).exists(), "install {name:?}");
-        for f in [&copy, &link, &installed] {
-            run("sudo -S rm -f -- \"$1\"", &[f]);
-            assert!(!work.join(f).exists(), "rm {f:?}");
-        }
+        run("sudo -S rm -f -- \"$1\"", &[&installed]);
+        assert!(!work.join(&installed).exists(), "rm {installed:?}");
         assert!(work.join(name).exists(), "the source of {name:?} is gone");
     }
     assert!(!work.join("pwned").exists());
