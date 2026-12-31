@@ -1366,7 +1366,6 @@ async fn test_rebuild_with_incomplete_extension_raises_then_clears_flag_and_keep
 mod shell_ends_at_once {
     use super::*;
     use std::time::Duration;
-    use tokio::sync::mpsc;
 
     /// The second field is dropped with the shell, i.e. when the actor ends.
     struct ChannelShell(
@@ -1389,7 +1388,6 @@ mod shell_ends_at_once {
     struct Rig {
         session: Arc<Session>,
         out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
-        input: mpsc::Sender<TerminalCommand>,
         emitter: Arc<crate::events::TestEmitter>,
         /// Resolves once the actor has ended and dropped its shell.
         ended: tokio::sync::oneshot::Receiver<()>,
@@ -1399,7 +1397,7 @@ mod shell_ends_at_once {
         let session = Arc::new(dummy_session(ServerId::new()));
         session.set_loss_watch_for_tests(loss);
         let (out, rx) = tokio::sync::mpsc::unbounded_channel();
-        let (_, input, seat) = Terminals::seat_for_tests(&session);
+        let (_, _, seat) = Terminals::seat_for_tests(&session);
         let emitter = Arc::new(crate::events::TestEmitter::default());
         let (ended_tx, ended) = tokio::sync::oneshot::channel();
         spawn_terminal_actor(
@@ -1414,7 +1412,6 @@ mod shell_ends_at_once {
         Rig {
             session,
             out,
-            input,
             emitter,
             ended,
         }

@@ -8,6 +8,7 @@ use std::time::Duration;
 use ssh_manager_core::sync::lock_tolerating_poison;
 use tokio::sync::mpsc;
 use tokio_util::sync::{CancellationToken, DropGuard};
+#[cfg(any(test, feature = "test-support"))]
 use uuid::Uuid;
 
 use super::{TerminalCommand, TERMINAL_COMMAND_CAPACITY};
