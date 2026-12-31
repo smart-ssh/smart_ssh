@@ -260,7 +260,7 @@ pub struct Lexer<'a> {
     pub(crate) body_memo: HashMap<usize, Vec<BodyMemo>>,
     /// Trees restricted to fewer dialects, each made once.
     pub(crate) restricted: Restricted,
-    /// Where a construct ends for the shells that do not read it (see
+    /// Where a construct ends when the commands in it are not read (see
     /// `unread_end`), by the offset of its `(` or `{`.
     unread_ends: HashMap<usize, Option<usize>>,
 }

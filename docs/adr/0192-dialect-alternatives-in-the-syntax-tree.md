@@ -49,12 +49,15 @@ dialect would duplicate every command and multiply with nesting.
   of the input; `namespace` of ksh93), the opaque node covers all of it.
 - bash 3.2 (for `$(…)`, `<(…)`) and the shells without function substitution
   (for `${ …;}`) look for the end of the construct without reading its
-  commands. A second scan finds that end; where it differs, that branch
-  refuses the rest. The result of a scan is cached per offset and the scan of
-  the outermost construct serves those inside of the same kind (`(` or `${`),
-  so the scans add at most one pass per kind.
-  Every shell's reading of a `${ …;}` is refused where its end is uncertain
-  (comments, here-documents, quoting inside double quotes).
+  commands. A second scan finds that end. Where it differs for `$(…)` or
+  `<(…)`, the branch of bash 3.2 refuses the rest. The result of a scan is
+  cached per offset and the scan of the outermost construct serves those inside
+  of the same kind (`(` or `${`), so the scans add at most one pass per kind.
+- For `${ …;}` every shell's reading is refused where the scan finds another
+  end, or where comments or here-documents make the end uncertain. Quoting or
+  braces in the body of a quoted one refuse the shells without the form.
+- A `}` in a subscript (`${x[…}…]}`) is refused for every dialect: bash, dash
+  and BusyBox ash can end the expansion there.
 - A check on a word can answer differently for the two readings of a quoted
   part (a `>&` target that is expanded again, text hidden in arithmetic). The
   element is then read per group, so that only the branch whose reading fails
@@ -75,7 +78,8 @@ dialect would duplicate every command and multiply with nesting.
 - Each point has at most three readings. One element that mixes points can be
   read in up to one group per dialect (nine), a constant. A byte is part of at
   most three distinct commands (the same command listed for several groups
-  counts once): points that move the start of a command and points that move
+  counts once), per substitution level: a byte inside `$(…)` is also part of the
+  commands around it. Points that move the start of a command and points that move
   its end can combine to more, and a list of the input where that happens is
   kept unread as a whole.
 - Where the groups differ in exactly one command of one list, only that command

@@ -22,7 +22,7 @@ type Restriction = (Arc<Program>, Arc<Program>);
 #[derive(Debug, Default)]
 pub(crate) struct Restricted {
     trees: HashMap<(*const Program, DialectSet), Restriction>,
-    /// Commands copied since the last [`Restricted::take_copied`].
+    /// Trees and lists copied since the last [`Restricted::take_copied`].
     copied: usize,
 }
 

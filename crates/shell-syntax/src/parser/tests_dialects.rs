@@ -7,8 +7,10 @@
 
 use super::tests::at;
 use super::*;
+use crate::ast::walk::{restrict_word, Restricted};
 use crate::ast::{Command, Program, RedirectTarget};
-use crate::token::PartKind;
+use crate::span::Span;
+use crate::token::{PartKind, Word, WordPart};
 use crate::DialectSet;
 
 const ALL: DialectSet = DialectSet::ALL_POSIX_LIKE;
@@ -751,8 +753,8 @@ fn failures_that_pass_outward_through_substitutions_are_linear() {
     }
 }
 
-/// Compound bodies are not kept, so a failure that passes outward through them
-/// costs more per level; the depth limit bounds it.
+/// Compound bodies are kept per place and dialect set; a failure that passes
+/// outward through nested bodies still stays within the bound.
 #[test]
 fn failures_that_pass_outward_through_bodies_stay_within_the_bound() {
     for (open, close) in [
@@ -1145,4 +1147,64 @@ fn a_restricted_tree_partitions_the_dialects_kept() {
         let narrowed = crate::ast::walk::restrict(&program, keep);
         super::tests_properties::check_tree(input, &narrowed);
     }
+}
+
+/// The tree of a substitution read ahead is copied for each group at a split,
+/// and the copy is part of the work: the 100 commands in it count.
+#[test]
+fn copies_of_a_tree_count_as_work() {
+    let commands = 100;
+    let input = format!("fi $( {} ) &>f", "a;".repeat(commands));
+    let (_, work) = parse_counting(&input, &ParseOptions::default());
+    assert!(
+        work > 2 * input.len() + commands,
+        "{work} for {}",
+        input.len()
+    );
+}
+
+#[test]
+fn a_tree_is_restricted_to_a_set_once() {
+    let program = parse_in("x $(a; b)", ALL);
+    let word = program
+        .simple_commands()
+        .find_map(|c| c.command.words.get(1).cloned())
+        .expect("the word with the substitution");
+    let tree = |word: &Word| match &word.parts[0].kind {
+        PartKind::CommandSubstitutionTree(tree) => std::sync::Arc::clone(tree),
+        other => panic!("{other:?}"),
+    };
+    let mut made = Restricted::default();
+    let (mut first, mut second) = (word.clone(), word);
+    restrict_word(&mut first, DialectSet::BASH5, &mut made);
+    assert!(made.take_copied() > 0);
+    restrict_word(&mut second, DialectSet::BASH5, &mut made);
+    assert_eq!(made.take_copied(), 0);
+    assert!(std::sync::Arc::ptr_eq(&tree(&first), &tree(&second)));
+}
+
+/// An alternative inside the branch that survives is narrowed as well.
+#[test]
+fn an_alternative_nested_in_a_word_is_narrowed() {
+    let literal = |end| WordPart {
+        kind: PartKind::Literal,
+        span: Span::new(0, end),
+    };
+    let alternative = |branches| WordPart {
+        kind: PartKind::Alternative(branches),
+        span: Span::new(0, 1),
+    };
+    let inner = alternative(vec![
+        (DialectSet::BASH5, vec![literal(1)]),
+        (DialectSet::POSIX, vec![literal(1), literal(1)]),
+    ]);
+    let mut word = Word {
+        span: Span::new(0, 1),
+        parts: vec![alternative(vec![
+            (DialectSet::BASH5, vec![inner]),
+            (DialectSet::POSIX, vec![literal(1)]),
+        ])],
+    };
+    restrict_word(&mut word, DialectSet::BASH5, &mut Restricted::default());
+    assert_eq!(word.parts, vec![literal(1)]);
 }

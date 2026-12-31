@@ -75,7 +75,7 @@ impl Parser<'_, '_> {
         Ok(body)
     }
 
-    /// A body that may be empty (a `case` clause).
+    /// The program that holds `lists`.
     pub(super) fn program_of(&self, lists: Vec<List>) -> Program {
         let span = match (lists.first(), lists.last()) {
             (Some(first), Some(last)) => Span::new(

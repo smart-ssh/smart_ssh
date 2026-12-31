@@ -1,7 +1,8 @@
-//! Where the shells end a construct that they do not read as commands before
-//! they look for its end: bash 3.2 a `$(…)` (it counts parentheses and skips
+//! Where a shell ends a construct when it looks for the end without reading
+//! the commands in it: bash 3.2 a `$(…)` (it counts parentheses and skips
 //! quotes, and knows neither comments, here-documents nor `case` patterns),
-//! the shells without function substitutions a `${ …;}`.
+//! the shells without function substitutions a `${ …;}`. A `${` end that
+//! differs from the parser's refuses the text for every shell.
 
 use super::{Lexer, Res};
 use crate::dialect::{ends_substitutions_unread, Divergence, Reading};
