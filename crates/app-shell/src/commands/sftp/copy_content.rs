@@ -289,7 +289,7 @@ pub(super) async fn copy_content_read(
 /// clipboard as a file reference. Nothing is opened or executed. A cancelled
 /// or failed copy leaves no staged file and does not touch the clipboard; the
 /// previous staged file is removed only after the new one is on the clipboard.
-/// Returns the file name. No filter-engine/AI gate (Spec 0054 security model).
+/// No filter-engine/AI gate (Spec 0054 security model).
 #[tauri::command]
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn sftp_copy_file(

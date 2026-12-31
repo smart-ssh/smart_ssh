@@ -275,7 +275,7 @@ where
 }
 
 /// [`run_browser_command`] on a bare [`SessionManager`], for callers that have
-/// no `AppState` at hand (the extension API, tests).
+/// no `AppState` at hand (the extension API, `copy_file_impl`, tests).
 pub(super) async fn run_browser_command_in<T, F, Fut>(
     sessions: &SessionManager,
     registry: &ElevatedSftpRegistry,

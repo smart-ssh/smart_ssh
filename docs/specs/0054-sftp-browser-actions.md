@@ -515,17 +515,7 @@ Wie „Edit with…“ in Transfer-Clients:
    Auf jedem System gilt eine Endung mit Zeichen außerhalb von ASCII als
    Programmtyp: Die Systeme falten Groß-/Kleinschreibung über ASCII hinaus
    (Windows `ſ` zu `S`, macOS das Kelvin-Zeichen zu `k`), was keine Liste
-   abbilden kann. Unter Windows entsteht eine Datei vom Server lokal nur unter
-   einem Namen, den Windows genau so behält. Abgelehnt werden ein Name mit `:`
-   (dort bezeichnet er einen Datenstrom), ein Name, der auf Punkt oder
-   Leerzeichen endet (Windows entfernt beides), und die Gerätenamen `CON`,
-   `PRN`, `AUX`, `NUL`, `COM1`–`COM9` und `LPT1`–`LPT9`, ohne Rücksicht auf
-   Groß-/Kleinschreibung, mit und ohne Endung, auch mit Leerzeichen vor der
-   Endung und mit ¹, ² oder ³ statt 1, 2 oder 3. Das gilt für Download,
-   Ordner-Download (ein solcher Eintrag wird wie jeder andere abgelehnte Name
-   behandelt), „Lokal öffnen“ und „Datei kopieren“. Die Meldung sagt, dass
-   Windows unter diesem Namen keine Datei speichern kann, und nennt den Namen.
-   Unter macOS und Linux sind solche Namen erlaubt. Die Listen
+   abbilden kann. Die Listen
    folgen den Download-Dateitypen gängiger Browser; unter macOS zählen auch
    Profile, Zertifikate, Schlüsselbunde, Web-Archive und Erweiterungen.
    Unter Linux zählen auch Windows-Programmtypen, die Wine öffnet (z. B.
@@ -605,6 +595,18 @@ Wie „Edit with…“ in Transfer-Clients:
    das System sie wie einen Download behandelt. Lässt sich die Markierung
    nicht setzen (z. B. Dateisystem ohne diese Möglichkeit), öffnet die Kopie
    trotzdem; das Protokoll nennt den Fehler.
+
+   Unter Windows entsteht eine Datei vom Server lokal nur unter einem Namen,
+   den Windows genau so behält. Abgelehnt werden ein Name mit `:` (dort
+   bezeichnet er einen Datenstrom), ein Name, der auf Punkt oder Leerzeichen
+   endet (Windows entfernt beides), und die Gerätenamen `CON`, `PRN`, `AUX`,
+   `NUL`, `COM1`–`COM9` und `LPT1`–`LPT9`, ohne Rücksicht auf
+   Groß-/Kleinschreibung, mit und ohne Endung, auch mit Leerzeichen vor der
+   Endung und mit ¹, ² oder ³ statt 1, 2 oder 3. Das gilt für Download,
+   Ordner-Download (ein solcher Eintrag wird wie jeder andere abgelehnte Name
+   behandelt), „Lokal öffnen“ und „Datei kopieren“. Die Meldung sagt, dass
+   Windows unter diesem Namen keine Datei speichern kann, und nennt den Namen.
+   Unter macOS und Linux sind solche Namen erlaubt.
 3. **Überwachen** der lokalen Datei, solange sie in Bearbeitung ist.
 4. **Änderung erkannt** (der Nutzer speichert im Programm): Die App meldet
    „Datei X wurde lokal geändert. Auf den Server hochladen?“.
