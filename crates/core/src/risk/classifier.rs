@@ -16,6 +16,10 @@ use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_che
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::{RiskAssessment, RiskLevel};
 use super::unquoted_forms::{cd_into_dev, dd_writes_relative_device, unquoted_server_risk};
+use super::working_directory::{
+    below_unknown_directory, cd_prefixes, relative_secret_below_unknown,
+    secret_below_unknown_directory, unknown_directory_secret, writes_to_output,
+};
 
 /// Regelbasierter Klassifikator (Spec 0026, Abschnitt 2) —
 /// zustandslos, hält keine eigenen Daten (die Musterlisten sind
@@ -477,7 +481,10 @@ fn first_version_secret_read_reason(command: &str) -> Option<CommandCheckFinding
 ///   Secret-Pfad vorkommt;
 /// - ein Secret-Pfad (auch per Platzhalter) per `<` umgeleitet oder nach
 ///   `/dev/stdout`, `/dev/fd/…`, `/dev/pts/…`, `/proc/…/fd/…`, `/dev/tty`
-///   geschrieben wird — bei jedem Befehl (`cp ~/.ssh/id_rsa /dev/stdout`);
+///   geschrieben wird — bei jedem Befehl (`cp ~/.ssh/id_rsa /dev/stdout`),
+///   in jeder Schreibweise, die [`normalize_path`] auf dasselbe Ziel bringt;
+/// - ein Pfad unterhalb eines nicht bestimmbaren Verzeichnisses (`~-`,
+///   `/proc/self/cwd`, nach `cd -`) eine Secret-Datei benennen kann;
 /// - massenhaft gelesen wird (rekursives `grep` auch mit abgekürzten
 ///   Langoptionen, `rg`/`ag`/`ack`/`rgrep`, `-exec`/`xargs`, `xargs -a`);
 /// - ein Wort eine nicht in einfachen Quotes stehende Variable oder
@@ -553,6 +560,32 @@ pub(super) const RESHELL_COMMANDS: &[&str] = &[
     "mosh",
     "at",
     "batch",
+    "sg",
+    "docker-compose",
+    "podman-compose",
+    "cmd",
+    "powershell",
+    "pwsh",
+];
+
+/// The filter's command runners that do not have every later argument read by
+/// another shell: only the command lines the filter extracts from them are
+/// shell code (`sudo sed 's/a.*/b/'` keeps its quoted pattern). Together with
+/// [`RESHELL_COMMANDS`] this covers the filter's list; a test compares them.
+#[cfg(test)]
+pub(super) const DIRECT_RUNNERS: &[&str] = &[
+    "sudo",
+    "doas",
+    "find",
+    "git",
+    "awk",
+    "gawk",
+    "mawk",
+    "nawk",
+    "lua",
+    "luajit",
+    "rscript",
+    "osascript",
 ];
 
 /// Archivierer/Kopierer, die ein ganzes Verzeichnis einpacken bzw.
@@ -594,9 +627,10 @@ fn extended_secret_read_reason_in(
     for segment in &segments {
         let lower = segment.to_lowercase();
         let stripped = strip_quotes(&lower);
-        let concrete =
-            secret_path_match(&normalize_path(&stripped)).or_else(|| secret_path_match(&stripped));
         let mut words = shell_words(&lower);
+        let concrete = secret_path_match(&normalize_path(&stripped))
+            .or_else(|| secret_path_match(&stripped))
+            .or_else(|| secret_below_unknown_directory(&lower));
         // In einer weiteren Shell expandieren auch gequotete Platzhalter —
         // aber nur für die Wörter NACH dem weitergebenden Programm in
         // derselben Pipeline-Stufe (`docker logs web |
@@ -624,17 +658,12 @@ fn extended_secret_read_reason_in(
                 .iter()
                 .filter(|word| word.text.contains(char::is_whitespace))
             {
-                if !budget.seen.borrow_mut().insert(word.text.clone()) {
-                    continue;
-                }
-                if let Some(reason) = extended_secret_read_reason_in(
+                if let Some(reason) = nested_secret_read_reason(
                     &word.text,
                     cd_prefixes.as_deref().unwrap_or(&[]),
-                    depth + 1,
+                    depth,
                     budget,
-                )
-                .or_else(|| first_version_secret_read_reason(&word.text))
-                {
+                ) {
                     return Some(reason);
                 }
             }
@@ -648,11 +677,9 @@ fn extended_secret_read_reason_in(
                 .then(|| glob_may_hit_secret(word_value(&word.text), prefixes_for_globs))
                 .flatten()
         });
-        let outputs = lower.contains('<')
-            || STDOUT_TARGETS
-                .iter()
-                .any(|target| stripped.contains(target));
-        if let Some(reason) = concrete.or(globbed) {
+        let outputs = writes_to_output(&stripped, &words, prefixes_for_globs);
+        let below_unknown = || relative_secret_below_unknown(&words, prefixes_for_globs);
+        if let Some(reason) = concrete.or(globbed).or_else(below_unknown) {
             if outputs {
                 return Some(CommandCheckFinding::Match(reason));
             }
@@ -719,36 +746,47 @@ fn extended_secret_read_reason_in(
             }
             if !arg.starts_with(['/', '~']) {
                 for prefix in cd_prefixes {
-                    let joined = normalize_path(&format!("{prefix}{arg}"));
-                    if let Some(reason) = secret_path_match(&joined) {
+                    let joined = format!("{prefix}{arg}");
+                    if let Some(reason) = secret_path_match(&normalize_path(&joined))
+                        .or_else(|| unknown_directory_secret(&joined))
+                    {
                         return Some(CommandCheckFinding::Match(reason));
                     }
                 }
             }
         }
     }
-    None
+    // Command lines the filter reads from a runner (`git -c alias.x='!…'`,
+    // `awk 'BEGIN{system("…")}'`) are shell code here as well.
+    runner_commands(&segments).codes.iter().find_map(|code| {
+        nested_secret_read_reason(code, cd_prefixes.as_deref().unwrap_or(&[]), depth, budget)
+    })
 }
 
-/// Ausgabe-Ziele, über die auch ein reines Kopieren den Inhalt ausgibt.
-const STDOUT_TARGETS: &[&str] = &[
-    "/dev/stdout",
-    "/dev/stderr",
-    "/dev/fd/",
-    "/dev/pts/",
-    "/dev/tty",
-    "/proc/",
-];
+/// Checks a code string that another shell runs, once per distinct string.
+fn nested_secret_read_reason(
+    code: &str,
+    prefixes: &[String],
+    depth: usize,
+    budget: &NestedBudget,
+) -> Option<CommandCheckFinding> {
+    let code = code.to_lowercase();
+    if !budget.seen.borrow_mut().insert(code.clone()) {
+        return None;
+    }
+    extended_secret_read_reason_in(&code, prefixes, depth + 1, budget)
+        .or_else(|| first_version_secret_read_reason(&code))
+}
 
 /// Ein Shell-Wort nach Quote-Auflösung (kleingeschrieben).
 #[derive(Default)]
 pub(super) struct ShellWord {
     pub(super) text: String,
     /// Ein Platzhalter außerhalb von Quotes — nur dann expandiert die Shell.
-    unquoted_glob: bool,
+    pub(super) unquoted_glob: bool,
     /// `$` außerhalb einfacher Quotes — Variable/Substitution (ein Backtick wird
     /// getrennt über den Wortinhalt geprüft).
-    expands: bool,
+    pub(super) expands: bool,
     /// Erstes Wort nach `|`, `;`, `&`, `(`, `)` bzw. am Anfang.
     pub(super) stage_start: bool,
     /// Teil einer Umleitung: das Ziel hinter `<`/`>` oder die unmittelbar
@@ -1037,7 +1075,8 @@ fn glob_may_hit_secret(arg: &str, cd_prefixes: &[String]) -> Option<&'static str
     if !arg.contains(GLOB) {
         return None;
     }
-    let arg_owned = normalize_path(arg);
+    // The rest below an undeterminable directory is checked like a relative path.
+    let arg_owned = normalize_path(below_unknown_directory(arg).unwrap_or(arg));
     let arg = arg_owned.as_str();
     let (dir, last) = match arg.rsplit_once('/') {
         Some((dir, last)) => (Some(dir), last),
@@ -1118,50 +1157,4 @@ fn glob_reads_private_key(segment: &str) -> bool {
             })
         })
     })
-}
-
-/// Ziele von `cd`/`pushd` als Präfixe (`"/etc/"`), je Teilkommando; ohne
-/// Ziel bzw. `~` das Home-Verzeichnis. `None`, wenn ein Ziel nicht prüfbar
-/// ist (Variable, Platzhalter, Kommando-Substitution).
-pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
-    let mut prefixes = Vec::new();
-    for segment in segment_command(command) {
-        // Through the wrapper/assignment resolver, so `builtin cd x` and
-        // `FOO=1 cd x` count like `cd x`.
-        let words = shell_words(&resolve_effective_command(&segment.to_lowercase()));
-        let Some(first) = words.first() else { continue };
-        if !matches!(first.text.as_str(), "cd" | "pushd") {
-            continue;
-        }
-        let target = words[1..]
-            .iter()
-            .find(|word| !word.text.starts_with('-') || word.text == "-");
-        match target {
-            None => prefixes.push("~/".to_string()),
-            Some(word) if word.expands || word.unquoted_glob || word.text.contains('`') => {
-                return None;
-            }
-            Some(word) if word.text == "~" => prefixes.push("~/".to_string()),
-            Some(word) if word.text == "-" => {}
-            Some(word) => {
-                let target = normalize_path(word.text.trim_end_matches('/'));
-                // Mehrstufig: `cd /etc/ssl && cd private` → auch
-                // `/etc/ssl/private/`.
-                if !target.starts_with(['/', '~']) {
-                    let chained: Vec<String> = prefixes
-                        .iter()
-                        .map(|prefix| format!("{prefix}{target}/"))
-                        .collect();
-                    prefixes.extend(chained);
-                }
-                prefixes.push(format!("{target}/"));
-            }
-        }
-        prefixes.sort();
-        prefixes.dedup();
-        if prefixes.len() > 64 {
-            return None;
-        }
-    }
-    Some(prefixes)
 }

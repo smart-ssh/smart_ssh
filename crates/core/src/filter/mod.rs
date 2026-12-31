@@ -68,6 +68,8 @@ pub(crate) use command_runners::runs_given_commands;
 // The command lines that `watch`, `su -c`, `ssh host …` and the like run,
 // for `crate::risk`: rated like the code of `sh -c`.
 pub(crate) use command_runners::runner_commands;
+#[cfg(test)]
+pub(crate) use command_runners::COMMAND_RUNNERS;
 pub(crate) use naive_split::overlong_parts;
 // Spec 0026, Abschnitt 2: `segment_command` wird von `crate::risk`
 // wiederverwendet, s. `parser::segment_command`-Doc-Kommentar. `pub(crate)`

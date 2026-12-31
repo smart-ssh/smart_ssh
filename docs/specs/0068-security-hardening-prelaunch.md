@@ -99,6 +99,17 @@ dass es **immer** eine Bestätigung verlangt.
   mit Lesebefehl und Variablen im Pfad eskalieren. Verkettungen (`echo x; cat
   ~/.ssh/id_rsa`), verschachtelte Shells und `cd`-Präfixe werden über die
   Teilkommandos ausgewertet.
+- **Schreibweisen.** Ein Ausgabeziel zählt in jeder Schreibweise, die dasselbe
+  Ziel benennt (`//dev/stdout`, `/dev/./stdout`, `cd /dev` und dann `stdout`).
+- **Nicht bestimmbares Verzeichnis.** Beginnt ein Pfad im aktuellen oder
+  vorherigen Verzeichnis (`~+`, `~-`, `~1`, `$PWD`, `$OLDPWD`) oder im
+  Arbeitsverzeichnis eines Prozesses (`/proc/self/cwd`), oder ging ihm `cd -`,
+  `popd` oder ein Sprung im Verzeichnisstapel voraus, wird eskaliert, wenn der
+  übrige Pfad eine Secret-Datei benennen kann (`cat ~-/config`). Gewöhnliche
+  Namen (`cat ~-/notes.txt`) bleiben unberührt.
+- **Programme, die Befehle ausführen.** Was die Filter-Engine als
+  weitergereichten Befehl liest (etwa `sg`, `docker-compose`, `git`-Aliase,
+  `awk` mit `system()`), prüft auch die Secret-Pfad-Prüfung.
 - **Nicht prüfbare Kommandos.** Ist ein Kommando zu lang für die Prüfung oder
   enthält es tiefer verschachtelte Shell-Code-Strings, als die Prüfung zerlegt
   (dasselbe gilt für die Prüfung auf `sftp-server`-Aufrufe), wird es ebenso
@@ -188,6 +199,9 @@ einem hängenden Dialog.
 
 - Die Secret-Pfad-Prüfung ist lexikalisch; Variablen, Symlinks und Pfade, die
   erst zur Laufzeit entstehen, erkennt sie nicht.
+- Unterhalb eines nicht bestimmbaren Verzeichnisses erkennt sie nur Namen, die
+  für sich oder in einem üblichen Verzeichnis als Secret gelten; beliebig
+  benannte Dateien in `~/.ssh/`, `~/.azure/` oder `/etc/ssl/private/` nicht.
 - Die Redaction ist musterbasiert; ein unbekanntes Schlüsselformat wird nicht
   erkannt.
 - Ein Befehl wie `cp ~/.ssh/id_rsa /tmp/x` löst keine Bestätigung aus Teil 2
