@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::*;
 
 /// Wall-clock budget for the "`execute()` does not hang" tests
@@ -796,65 +798,4 @@ async fn test_windows_execute_reports_exit_code_with_quotes() {
     let output = transport.execute("echo \"a & b\"& exit 3").await.unwrap();
     assert_eq!(String::from_utf8_lossy(&output.stdout), "\"a & b\"\r\n");
     assert_eq!(output.exit_code, Some(3));
-}
-
-/// Issue #2241: dropping a shell ends its process although a read is still
-/// pending.
-#[cfg(unix)]
-#[tokio::test]
-async fn dropping_a_shell_with_a_pending_read_ends_its_process() {
-    use std::time::Duration;
-
-    let signal = |signal: &str, pid: &str| {
-        std::process::Command::new("kill")
-            .args([signal, pid])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap()
-            .success()
-    };
-    // A plain `sh`, not `$SHELL`: no user configuration that could ask
-    // questions at start-up.
-    let pair = native_pty_system()
-        .openpty(PortablePtySize {
-            rows: 24,
-            cols: 80,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .unwrap();
-    let child = pair
-        .slave
-        .spawn_command(CommandBuilder::new("/bin/sh"))
-        .unwrap();
-    drop(pair.slave);
-    let pid = child.process_id().expect("pid of the shell").to_string();
-    let mut shell = LocalShell {
-        writer: Arc::new(StdMutex::new(pair.master.take_writer().unwrap())),
-        reader: Arc::new(StdMutex::new(pair.master.try_clone_reader().unwrap())),
-        master: pair.master,
-        child: Some(child),
-    };
-    assert!(signal("-0", &pid), "the shell runs");
-
-    // Read until one stays pending, as the terminal actor leaves it.
-    while tokio::time::timeout(Duration::from_millis(500), shell.read())
-        .await
-        .is_ok()
-    {}
-    drop(shell);
-
-    let mut alive = true;
-    for _ in 0..200 {
-        alive = signal("-0", &pid);
-        if !alive {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    if alive {
-        // Releases the pending read, so a failure does not hang the runtime.
-        signal("-9", &pid);
-    }
-    assert!(!alive, "the shell process {pid} survived the drop");
 }

@@ -44,7 +44,8 @@ const ALLOWLIST: &[(&str, usize, &str)] = &[
     ("speech/src/audio.rs", 1, "audio capture thread owned by the recorder; speech cannot depend on app-logic"),
     ("speech/src/lib.rs", 1, "model download task with its own cancel channel; speech cannot depend on app-logic (#879 open question, option b)"),
     ("speech/src/recorder.rs", 4, "recorder timer/live tasks and awaited blocking work, owned by the recorder; speech cannot depend on app-logic"),
-    ("ssh-transport/src/local.rs", 3, "two awaited; one detached thread kills and reaps the child of a dropped local shell, bounded by the kill"),
+    ("ssh-transport/src/local/pty_io_blocking.rs", 2, "both awaited"),
+    ("ssh-transport/src/local/shell.rs", 1, "a detached thread kills and reaps the child of a dropped local shell; bounded if the kill is refused"),
     ("ssh-transport/src/sftp_tap.rs", 1, "fallback when no spawner was injected (transport used standalone); the app injects the session scope"),
 ];
 

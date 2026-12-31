@@ -788,8 +788,8 @@ impl Session {
 
     /// Issue #355: retires the dead connection before a reconnect: no new
     /// command starts, a running AI command is told to stop (by the
-    /// caller, via `running_action`), the old transport is closed on a
-    /// best-effort basis.
+    /// caller, via `running_action`), all terminals are closed and the old
+    /// transport is closed on a best-effort basis.
     pub async fn retire_connection(&self) {
         self.transport.mark_closed();
         let _ = tokio::time::timeout(
@@ -1059,7 +1059,7 @@ pub(crate) use terminal_actor::close_shell;
 pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle, OpenedOn};
 
 /// Issue #353: the one status transition for every way a connection can end
-/// unexpectedly (terminal EOF, keepalive timeout, any other loss the
+/// unexpectedly (a shell ending with its connection, keepalive timeout, any other loss the
 /// transport reports). Sets `Disconnected` and emits
 /// `connection-status-changed` — exactly once per session: later reports
 /// find the status already `Disconnected` and do nothing. Returns whether

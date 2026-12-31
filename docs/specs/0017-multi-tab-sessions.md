@@ -202,7 +202,7 @@ Schließen-Schaltfläche und `Cmd`/`Ctrl+W` trennen die Sitzung. Dabei:
   `connection-status-changed` nennt als Grund, dass der Server nicht mehr
   antwortet. Das Ereignis kommt genau einmal je Sitzung, egal ob Keepalive,
   das Ende einer Shell oder ein gescheitertes Kommando den Abriss zuerst bemerkt. Die
-  Sitzung wird dabei in beiden Fällen gleich behandelt. Die
+  Sitzung wird dabei in jedem dieser Fälle gleich behandelt. Die
   Keepalive-Werte sind nicht einstellbar; `ServerAliveInterval` aus der
   ssh_config wird weiter nicht importiert.
 - **Kein Zuordnungs-Hinweis nach Reload.** Nach einem Neuladen kennt die

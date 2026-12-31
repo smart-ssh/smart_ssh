@@ -134,6 +134,9 @@ pub fn spawn_terminal_actor_with_idle(
         // Output read before the end is still shown.
         terminal_output::flush_terminal_output(emitter.as_ref(), session_id, terminal_id, &mut pending, &mut flush_at);
 
+        // Issue #784: closing may wait for the connection; no wake lock then.
+        drop(idle);
+
         let failure = match stop {
             ShellStop::Closed => {
                 close_shell(shell.as_mut()).await;
@@ -146,8 +149,9 @@ pub fn spawn_terminal_actor_with_idle(
         // Issue #2241: only a lost connection concerns the session; a shell
         // that ends on a live one ends its own terminal. A replaced or
         // deliberately closed connection is reported by whoever did that.
+        // Reported before the shell is closed: a reconnect starting while
+        // the close waits must not be set back to disconnected.
         let state = opened_on.connection_state(&session).await;
-        close_shell(shell.as_mut()).await;
         session.conn.terminals.release(terminal_id, ticket);
         match state {
             ConnectionState::Replaced => {}
@@ -159,7 +163,7 @@ pub fn spawn_terminal_actor_with_idle(
             ConnectionState::Alive => {
                 if let Some(reason) = failure {
                     tracing::warn!(session_id = %session_id, %reason, "terminal shell failed");
-                } else if opened_on.first
+                } else if session.conn.terminals.shells_opened_on(opened_on.epoch) <= 1
                     && !input_seen
                     && opened_at.elapsed() < SHELL_ENDS_AT_ONCE
                 {
@@ -171,6 +175,7 @@ pub fn spawn_terminal_actor_with_idle(
                 crate::events::emit_terminal_ended(emitter.as_ref(), session_id, terminal_id);
             }
         }
+        close_shell(shell.as_mut()).await;
     });
 }
 
@@ -182,19 +187,28 @@ enum ShellStop {
     Failed(String),
 }
 
-/// Closes the shell's channel; best effort and bounded.
+/// Closes the shell's channel. A slow close is waited for, not abandoned: the
+/// shell would run on until the disconnect. A connection that ends fails it.
 pub(crate) async fn close_shell(shell: &mut dyn ssh_manager_core::ssh::InteractiveShell) {
-    match tokio::time::timeout(SHELL_CLOSE_TIMEOUT, shell.close()).await {
-        Ok(Ok(())) => {}
-        Ok(Err(err)) => tracing::debug!(error = %err, "closing a terminal shell failed"),
-        Err(_) => tracing::debug!("closing a terminal shell timed out"),
+    let close = shell.close();
+    tokio::pin!(close);
+    let result = match tokio::time::timeout(SHELL_CLOSE_SLOW, &mut close).await {
+        Ok(result) => result,
+        Err(_) => {
+            tracing::warn!("closing a terminal shell is still waiting for the connection");
+            close.await
+        }
+    };
+    if let Err(err) = result {
+        tracing::debug!(error = %err, "closing a terminal shell failed");
     }
 }
 
-const SHELL_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+const SHELL_CLOSE_SLOW: Duration = Duration::from_secs(2);
 
-/// A shell that ends within this time of its opening, with no input sent to
-/// it, is taken as "the server offers no shell" (issue #1666).
+/// The only shell opened on its connection, ending within this time of its
+/// opening with no input sent to it, is taken as "the server offers no shell"
+/// (issue #1666).
 const SHELL_ENDS_AT_ONCE: Duration = Duration::from_secs(5);
 
 /// How long a connection loss signal may trail the end of the shell.
@@ -208,9 +222,6 @@ pub struct OpenedOn {
     /// that cannot tell.
     loss_watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
     pub(super) epoch: u64,
-    /// Issue #2241: the first shell of its connection; only such a shell
-    /// ending at once says that the server offers none.
-    pub(super) first: bool,
 }
 
 impl SessionTransport {
@@ -227,7 +238,6 @@ impl OpenedOn {
         Self {
             loss_watch: session.transport.loss_watch(),
             epoch: session.transport.epoch(),
-            first: true,
         }
     }
 

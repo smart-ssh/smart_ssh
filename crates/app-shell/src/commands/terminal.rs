@@ -70,9 +70,7 @@ pub async fn close_terminal(
     session_id: SessionId,
     terminal_id: TerminalId,
 ) -> CommandResult<()> {
-    let session = app_logic::session::require_session(&state.sessions, session_id)?;
-    session.conn.terminals.close(terminal_id).await;
-    Ok(())
+    app_logic::terminal::close_terminal(&state.sessions, session_id, terminal_id).await
 }
 
 /// Ends every shell of the session: a freshly loaded frontend knows none of
@@ -82,7 +80,5 @@ pub async fn close_all_terminals(
     state: State<'_, AppState>,
     session_id: SessionId,
 ) -> CommandResult<()> {
-    let session = app_logic::session::require_session(&state.sessions, session_id)?;
-    session.conn.terminals.close_all().await;
-    Ok(())
+    app_logic::terminal::close_all_terminals(&state.sessions, session_id).await
 }

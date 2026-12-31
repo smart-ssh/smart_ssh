@@ -19,6 +19,7 @@ vi.mock("@xterm/xterm", () => ({
     rows = 24;
     modes = { applicationCursorKeysMode: false };
     loadAddon() {}
+    attachCustomKeyEventHandler() {}
     open() {}
     focus() {}
     onData(cb: (d: string) => void) {

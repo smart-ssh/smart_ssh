@@ -352,6 +352,12 @@ pub const EARLY_SHELL_COLS: u32 = 19;
 pub const CAP_SHELL_COLS: u32 = 23;
 /// Output size that fits the client's early-output cap once, but not twice.
 pub const CAP_HALF_BYTES: usize = 600 * 1024;
+/// PTY width that makes the test server send [`FLOOD_MESSAGES`] data messages
+/// after accepting the shell, more than the client buffers for one channel
+/// (issue #2241); the client's close of that channel is reported through
+/// [`RunningTestServer::flooded_channel`].
+pub const FLOOD_SHELL_COLS: u32 = 31;
+pub const FLOOD_MESSAGES: usize = 300;
 
 pub struct RunningTestServer {
     pub addr: SocketAddr,
@@ -374,6 +380,9 @@ pub struct RunningTestServer {
     /// ([`REFUSE_PTY_COLS`]); same watch type, separate from `exec_channel`.
     #[allow(dead_code)]
     pub refused_pty_channel: Arc<ExecChannelWatch>,
+    /// Observes the client's close of a flooded shell ([`FLOOD_SHELL_COLS`]).
+    #[allow(dead_code, reason = "read by tests/sftp_open_channel.rs only")]
+    pub flooded_channel: Arc<ExecChannelWatch>,
     /// Issue #1191: every byte a simulated `sudo -S` received on stdin.
     #[allow(dead_code, reason = "read by tests/sudo_password.rs only")]
     pub sudo_stdin: Arc<std::sync::Mutex<Vec<u8>>>,
@@ -475,6 +484,8 @@ impl RunningTestServer {
         let exec_channel_for_loop = exec_channel.clone();
         let refused_pty_channel = Arc::new(ExecChannelWatch::default());
         let refused_pty_for_loop = refused_pty_channel.clone();
+        let flooded_channel = Arc::new(ExecChannelWatch::default());
+        let flooded_for_loop = flooded_channel.clone();
         let sudo_stdin = Arc::new(std::sync::Mutex::new(Vec::new()));
         let sudo_stdin_for_loop = sudo_stdin.clone();
         let setstat_mode = Arc::new(SetstatModeWatch::default());
@@ -501,6 +512,7 @@ impl RunningTestServer {
                         let sftp_root = sftp_root_path.clone();
                         let exec_channel = exec_channel_for_loop.clone();
                         let refused_pty_channel = refused_pty_for_loop.clone();
+                        let flooded_channel = flooded_for_loop.clone();
                         let sudo_stdin = sudo_stdin_for_loop.clone();
                         let setstat_mode = setstat_mode_for_loop.clone();
                         let first_line_sent = first_line_sent_for_loop.clone();
@@ -522,6 +534,8 @@ impl RunningTestServer {
                                 sftp_root,
                                 exec_channel,
                                 refused_pty_channel,
+                                flooded_channel,
+                                flood_shell: HashSet::new(),
                                 sudo_stdin,
                                 setstat_mode,
                                 first_line_sent,
@@ -544,6 +558,7 @@ impl RunningTestServer {
             sftp_root,
             exec_channel,
             refused_pty_channel,
+            flooded_channel,
             sudo_stdin,
             setstat_mode,
             first_line_sent,
@@ -591,6 +606,9 @@ struct TestHandler {
     /// Issue #1843: channels that send output before each reply (PTY width
     /// [`CAP_SHELL_COLS`]).
     cap_shell: HashSet<ChannelId>,
+    /// Issue #2241: flooded shell channels (PTY width [`FLOOD_SHELL_COLS`]).
+    flood_shell: HashSet<ChannelId>,
+    flooded_channel: Arc<ExecChannelWatch>,
     /// Issue #1767: set by the `silent-sftp` exec; the connection's later
     /// subsystem requests are never answered.
     silent_subsystem: bool,
@@ -1177,6 +1195,9 @@ impl Handler for TestHandler {
         if col_width == EARLY_SHELL_COLS {
             self.early_shell.insert(channel);
         }
+        if col_width == FLOOD_SHELL_COLS {
+            self.flood_shell.insert(channel);
+        }
         if col_width == CAP_SHELL_COLS {
             self.cap_shell.insert(channel);
             session.data(channel, vec![b'x'; CAP_HALF_BYTES])?;
@@ -1206,6 +1227,11 @@ impl Handler for TestHandler {
             session.data(channel, vec![b'y'; CAP_HALF_BYTES])?;
         }
         session.channel_success(channel)?;
+        if self.flood_shell.contains(&channel) {
+            for _ in 0..FLOOD_MESSAGES {
+                session.data(channel, b"y".to_vec())?;
+            }
+        }
         Ok(())
     }
 
@@ -1293,6 +1319,9 @@ impl Handler for TestHandler {
     ) -> Result<(), Self::Error> {
         if self.refused_pty.contains(&channel_id) {
             self.refused_pty_channel.mark_closed();
+        }
+        if self.flood_shell.contains(&channel_id) {
+            self.flooded_channel.mark_closed();
         }
         if self.watched_channels.contains(&channel_id) {
             self.sftp_open_signals.channel_closed.raise();

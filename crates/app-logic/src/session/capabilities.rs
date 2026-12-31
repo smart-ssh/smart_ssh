@@ -340,11 +340,10 @@ impl super::Session {
         }
         let (opened, had_shell) = {
             let mut transport = self.transport.lock().await;
-            let mut on = super::OpenedOn::capture(self);
-            let had_shell = self.conn.terminals.has_opened_shell(on.epoch);
+            let on = super::OpenedOn::capture(self);
+            let had_shell = self.conn.terminals.shells_opened_on(on.epoch) > 0;
             let opened = transport.open_shell(size).await.map(|shell| {
-                // Under the transport lock, so two opens cannot both be first.
-                on.first = self.conn.terminals.note_shell_opened(on.epoch);
+                self.conn.terminals.note_shell_opened(on.epoch);
                 (shell, on)
             });
             (opened, had_shell)

@@ -6,6 +6,8 @@ import { openSession } from "../support/session";
 // Issue #2241: a shell that ends closes only its terminal.
 test.describe("terminal closed", () => {
   test("offers a new terminal and opens it with a new id", async ({ app }) => {
+    // Three resize-and-screenshot rounds: too long for the default under load.
+    test.setTimeout(90_000);
     await app.launch(populated());
     const sessionId = await openSession(app, "web-1");
     const page = app.page;
@@ -35,7 +37,11 @@ test.describe("terminal closed", () => {
     await captureScreen(page, "session-terminal-closed", showTerminal);
 
     await showTerminal();
-    await newTerminal.click();
+    // Keyboard only: xterm must not swallow Tab once the shell has ended.
+    await page.locator(".xterm-helper-textarea").locator("visible=true").focus();
+    await page.keyboard.press("Tab");
+    await expect(newTerminal).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect.poll(async () => (await opened()).length).toBe(2);
     expect((await opened())[1]).not.toBe(terminalId);
     await expect(closed).toBeHidden();

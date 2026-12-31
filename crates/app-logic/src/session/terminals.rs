@@ -29,8 +29,9 @@ struct Inner {
     open: HashMap<TerminalId, Slot>,
     /// Tells apart two uses of the same id.
     next_ticket: u64,
-    /// Connection (transport epoch) on which a shell has been opened.
-    shell_epoch: Option<u64>,
+    /// Connection (transport epoch) of the latest opened shell, and how many
+    /// shells have been opened on it.
+    shells_opened: (u64, u64),
 }
 
 struct Slot {
@@ -55,7 +56,7 @@ impl Drop for ActorHandle {
 /// An id claimed for a shell that is being opened. Dropping it without
 /// [`Self::activate`] frees the id.
 pub struct TerminalReservation {
-    session_terminals: Arc<super::Session>,
+    session: Arc<super::Session>,
     id: TerminalId,
     ticket: u64,
     activated: bool,
@@ -79,7 +80,7 @@ impl TerminalReservation {
         let (commands, receiver) = mpsc::channel(TERMINAL_COMMAND_CAPACITY);
         let close = CancellationToken::new();
         let done = CancellationToken::new();
-        let mut inner = lock_tolerating_poison(&self.session_terminals.conn.terminals.inner);
+        let mut inner = lock_tolerating_poison(&self.session.conn.terminals.inner);
         let slot = inner.open.get_mut(&self.id)?;
         if slot.ticket != self.ticket {
             return None;
@@ -103,10 +104,7 @@ impl TerminalReservation {
 impl Drop for TerminalReservation {
     fn drop(&mut self) {
         if !self.activated {
-            self.session_terminals
-                .conn
-                .terminals
-                .release(self.id, self.ticket);
+            self.session.conn.terminals.release(self.id, self.ticket);
         }
     }
 }
@@ -134,7 +132,7 @@ impl Terminals {
             },
         );
         Ok(TerminalReservation {
-            session_terminals: Arc::clone(session),
+            session: Arc::clone(session),
             id,
             ticket,
             activated: false,
@@ -149,10 +147,7 @@ impl Terminals {
             .and_then(|slot| slot.actor.as_ref())
             .map(|actor| actor.commands.clone())
             .ok_or_else(|| {
-                CommandError::with_code(
-                    "Terminal wurde noch nicht geöffnet (open_terminal aufrufen)",
-                    "TERMINAL_NOT_OPEN",
-                )
+                CommandError::with_code("Dieses Terminal ist nicht geöffnet", "TERMINAL_NOT_OPEN")
             })
     }
 
@@ -165,7 +160,7 @@ impl Terminals {
             .collect()
     }
 
-    /// Removes the entry of an actor that ended on its own.
+    /// Removes the entry of `id` if it still belongs to `ticket`.
     pub(super) fn release(&self, id: TerminalId, ticket: u64) {
         let mut inner = lock_tolerating_poison(&self.inner);
         if inner
@@ -177,15 +172,21 @@ impl Terminals {
         }
     }
 
-    /// Whether a shell has already been opened on connection `epoch`.
-    pub(super) fn has_opened_shell(&self, epoch: u64) -> bool {
-        lock_tolerating_poison(&self.inner).shell_epoch == Some(epoch)
+    /// How many shells have been opened on connection `epoch`.
+    pub(super) fn shells_opened_on(&self, epoch: u64) -> u64 {
+        match lock_tolerating_poison(&self.inner).shells_opened {
+            (latest, count) if latest == epoch => count,
+            _ => 0,
+        }
     }
 
-    /// Records a shell opened on connection `epoch`; `true` for the first one.
-    pub(super) fn note_shell_opened(&self, epoch: u64) -> bool {
+    /// Records a shell opened on connection `epoch`.
+    pub(super) fn note_shell_opened(&self, epoch: u64) {
         let mut inner = lock_tolerating_poison(&self.inner);
-        inner.shell_epoch.replace(epoch) != Some(epoch)
+        inner.shells_opened = match inner.shells_opened {
+            (latest, count) if latest == epoch => (epoch, count + 1),
+            _ => (epoch, 1),
+        };
     }
 
     /// Ends one terminal. Unknown and already closed ids are harmless.

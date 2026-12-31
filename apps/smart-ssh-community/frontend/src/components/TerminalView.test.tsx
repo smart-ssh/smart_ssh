@@ -14,7 +14,9 @@ vi.stubGlobal(
 const writeln = vi.fn();
 type EndedEvent = { sessionId: string; terminalId: string };
 const ended = vi.hoisted(() => ({ listener: undefined as ((e: EndedEvent) => void) | undefined }));
-const terms = vi.hoisted(() => [] as { themeWrites: unknown[] }[]);
+const terms = vi.hoisted(
+  () => [] as { themeWrites: unknown[]; keyHandler?: (e: { key: string }) => boolean }[],
+);
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     themeWrites: unknown[] = [];
@@ -36,6 +38,10 @@ vi.mock("@xterm/xterm", () => ({
     cols = 80;
     rows = 24;
     loadAddon() {}
+    keyHandler?: (e: { key: string }) => boolean;
+    attachCustomKeyEventHandler(handler: (e: { key: string }) => boolean) {
+      this.keyHandler = handler;
+    }
     open() {}
     onData() {
       return { dispose() {} };
@@ -166,6 +172,35 @@ describe("TerminalView terminal ids (issue #2241)", () => {
     expect(view.queryByText("Terminal geschlossen")).toBeNull();
     expect(openedIds()).toHaveLength(2);
     expect(openedIds()[1]).not.toBe(openedIds()[0]);
+    view.unmount();
+  });
+
+  it("offers “New terminal” again when the server refuses the shell", async () => {
+    const view = render(ui("live"));
+    await flush();
+    await end(openedIds()[0]);
+    openTerminal.mockImplementationOnce(() => Promise.reject(new Error("session limit")));
+
+    fireEvent.click(view.getByRole("button", { name: "Neues Terminal" }));
+    await flush();
+    fireEvent.click(view.getByRole("button", { name: "Neues Terminal" }));
+    await flush();
+
+    expect(openedIds()).toHaveLength(3);
+    expect(view.queryByText("Terminal geschlossen")).toBeNull();
+    view.unmount();
+  });
+
+  it("lets Tab through only while the terminal is ended", async () => {
+    const view = render(ui("live"));
+    await flush();
+    const handler = terms.at(-1)?.keyHandler;
+    expect(handler?.({ key: "Tab" })).toBe(true);
+
+    await act(async () => ended.listener?.({ sessionId: "s1", terminalId: openedIds()[0] }));
+
+    expect(handler?.({ key: "Tab" })).toBe(false);
+    expect(handler?.({ key: "a" })).toBe(true);
     view.unmount();
   });
 

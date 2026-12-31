@@ -410,8 +410,9 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   SFTP, aber kein Exec, gilt die Shell als nicht verfügbar.
 - **Endet die Shell sofort** (innerhalb von 5 s, ohne dass der Nutzer in
   dieses Terminal etwas eingegeben hat, und ohne dass die Verbindung abgerissen
-  ist), gilt die Shell als nicht verfügbar. Das gilt nur für das erste Terminal
-  einer Verbindung; ein weiteres, das sofort endet, endet allein. Es folgt weder ein „Verbindung getrennt“ noch eine
+  ist), gilt die Shell als nicht verfügbar. Das gilt nur, solange auf der
+  Verbindung keine andere Shell geöffnet wurde; sonst endet das Terminal
+  allein. Es folgt weder ein „Verbindung getrennt“ noch eine
   Wiederverbindungsschleife; das Terminal öffnet keinen weiteren Kanal. Weil
   ein Verbindungsabriss kurz nach dem Öffnen so spät gemeldet werden kann,
   dass er wie ein sofortiges Ende aussieht, gilt dieses Urteil nur bis zum

@@ -1,5 +1,5 @@
 //! Issue #2241: the terminal commands (`open_terminal`, `terminal_input`,
-//! `terminal_resize`), Tauri-free.
+//! `terminal_resize`, `close_terminal`, `close_all_terminals`), Tauri-free.
 
 use std::sync::Arc;
 
@@ -77,6 +77,34 @@ pub async fn send_terminal_command(
         .await
         .map_err(|_| "Terminal-Kanal bereits geschlossen")
         .or_code("TERMINAL_CHANNEL_CLOSED")?;
+    Ok(())
+}
+
+/// `close_terminal`: ends one shell. Unknown and already closed ids are
+/// harmless.
+pub async fn close_terminal(
+    sessions: &SessionManager,
+    session_id: SessionId,
+    terminal_id: TerminalId,
+) -> CommandResult<()> {
+    require_session(sessions, session_id)?
+        .conn
+        .terminals
+        .close(terminal_id)
+        .await;
+    Ok(())
+}
+
+/// `close_all_terminals`: ends every shell of the session.
+pub async fn close_all_terminals(
+    sessions: &SessionManager,
+    session_id: SessionId,
+) -> CommandResult<()> {
+    require_session(sessions, session_id)?
+        .conn
+        .terminals
+        .close_all()
+        .await;
     Ok(())
 }
 

@@ -21,6 +21,7 @@ vi.mock("@xterm/xterm", () => ({
     cols = 80;
     rows = 24;
     loadAddon() {}
+    attachCustomKeyEventHandler() {}
     open() {}
     onData() {
       return { dispose() {} };

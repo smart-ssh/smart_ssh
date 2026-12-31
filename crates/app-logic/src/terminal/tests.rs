@@ -30,6 +30,8 @@ struct ShellProbe {
     resizes: Arc<StdMutex<Vec<(u16, u16)>>>,
     closed: Arc<AtomicBool>,
     dropped: Arc<AtomicBool>,
+    /// While held, `close` does not return.
+    close_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl ShellProbe {
@@ -76,6 +78,7 @@ impl InteractiveShell for FakeShell {
         Ok(())
     }
     async fn close(&mut self) -> Result<(), SshError> {
+        let _open = self.probe.close_gate.lock().await;
         self.probe.closed.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -104,6 +107,7 @@ impl SshTransport for FakeTransport {
             resizes: Default::default(),
             closed: Default::default(),
             dropped: Default::default(),
+            close_gate: Default::default(),
         };
         shells.push(probe.clone());
         Ok(Box::new(FakeShell { rx, probe }))
@@ -377,6 +381,55 @@ async fn test_only_the_first_terminal_ending_at_once_marks_the_shell_unavailable
         ShellCapability::Unavailable
     );
     first.assert_connected();
+}
+
+/// A first shell ending at once says nothing while another one of the same
+/// connection was usable.
+#[tokio::test(start_paused = true)]
+async fn test_a_first_terminal_ending_at_once_beside_another_keeps_the_capability() {
+    let rig = rig().await;
+    let (_a, shell_a) = rig.opened().await;
+    let (_b, _shell_b) = rig.opened().await;
+
+    shell_a.exit();
+    settle().await;
+
+    assert_eq!(rig.session.capabilities().shell, ShellCapability::Available);
+    assert_eq!(rig.events("terminal-ended").len(), 1);
+}
+
+/// A close the connection does not take yet is waited for, not given up.
+#[tokio::test(start_paused = true)]
+async fn test_a_slow_close_still_closes_the_shell() {
+    let rig = rig().await;
+    let (a, shell_a) = rig.opened().await;
+    let gate = shell_a.close_gate.clone().lock_owned().await;
+
+    rig.session.conn.terminals.close(a).await;
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert!(!shell_a.dropped.load(Ordering::SeqCst));
+
+    drop(gate);
+    settle().await;
+    assert!(shell_a.ended());
+}
+
+/// The loss is reported before the shell is closed, so a close that waits
+/// cannot put the report behind a reconnect.
+#[tokio::test(start_paused = true)]
+async fn test_a_lost_connection_is_reported_before_the_shell_is_closed() {
+    let rig = rig().await;
+    let (_a, shell_a) = rig.opened().await;
+    let _gate = shell_a.close_gate.clone().lock_owned().await;
+
+    rig.loss
+        .send(Some(ConnectionLoss { reason: None }))
+        .unwrap();
+    shell_a.exit();
+    settle().await;
+
+    assert!(!shell_a.closed.load(Ordering::SeqCst));
+    assert_eq!(rig.events("connection-status-changed").len(), 1);
 }
 
 #[tokio::test(start_paused = true)]

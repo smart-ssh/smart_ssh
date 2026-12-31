@@ -95,7 +95,13 @@ ist für eine unbekannte oder schon geschlossene Kennung folgenlos.
   nur ihr Terminal: kein Statuswechsel, kein Neuverbinden, die anderen
   Terminals, Dateibrowser und Chat laufen weiter. Die Terminalfläche zeigt
   „Terminal geschlossen“ mit der Schaltfläche „Neues Terminal“, die eine neue
-  Shell öffnet.
+  Shell öffnet. Lässt sich auf der bestehenden Verbindung keine Shell öffnen
+  (etwa weil der Server keine weitere zulässt), steht die Fehlermeldung im
+  Terminal, und „Neues Terminal“ wird wieder angeboten. Am beendeten Terminal
+  wechseln Tab und Umschalt+Tab den Fokus.
+- Gilt die Shell der Sitzung als nicht verfügbar, etwa weil die einzige Shell
+  einer Verbindung sofort endet, zeigt die Oberfläche das an (Spec 0057
+  Abschnitt 10).
 - Geht die Verbindung verloren, wird das genau einmal gemeldet, egal wie viele
   Terminals offen sind (Spec 0107).
 - Wird die Sitzung geschlossen, die Verbindung für ein Neuverbinden ersetzt

@@ -9,8 +9,8 @@ use crate::state::ActionId;
 
 use super::ChatTurnState;
 
-/// Issue #871: connection status and turn control of a session (terminal
-/// channel, status, reconnect state, pending action, running chat turn,
+/// Issue #871: connection status and turn control of a session (open
+/// terminals, status, reconnect state, pending action, running chat turn,
 /// auto-continue stop, cancellation registry).
 pub struct TransportState {
     /// Issue #2241: the open terminals, each with its own command channel.

@@ -10,16 +10,17 @@
 //! Komponenten irgendeine Änderung, um auch mit diesem lokalen Transport zu
 //! funktionieren.
 
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex as StdMutex};
 
 use async_trait::async_trait;
-use portable_pty::{native_pty_system, CommandBuilder, PtySize as PortablePtySize};
+use portable_pty::CommandBuilder;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, ChildStderr, ChildStdout, Command};
 use tokio::sync::oneshot;
+
+mod shell;
+use shell::LocalShell;
 
 use ssh_manager_core::ssh::{
     CommandOutput, CommandShell, ExecOutcome, ExecOutputSink, InteractiveShell, PtySize,
@@ -557,44 +558,7 @@ impl SshTransport for LocalTransport {
     }
 
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
-        let pty_system = native_pty_system();
-        let pair = pty_system
-            .openpty(PortablePtySize {
-                rows: size.rows,
-                cols: size.cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|e| {
-                SshError::ChannelError(format!("lokales PTY konnte nicht geöffnet werden: {e}"))
-            })?;
-
-        let child = pair
-            .slave
-            .spawn_command(default_shell_command())
-            .map_err(|e| {
-                SshError::ChannelError(format!("lokale Shell konnte nicht gestartet werden: {e}"))
-            })?;
-        // Das Slave-Ende gehört ab hier ausschließlich dem Kindprozess —
-        // im Elternprozess offen gehalten, würde ein `read()` auf dem
-        // Master nie ein EOF sehen, selbst nachdem die Shell beendet ist.
-        drop(pair.slave);
-
-        let writer = pair
-            .master
-            .take_writer()
-            .map_err(|e| SshError::ChannelError(format!("PTY-Writer nicht verfügbar: {e}")))?;
-        let reader = pair
-            .master
-            .try_clone_reader()
-            .map_err(|e| SshError::ChannelError(format!("PTY-Reader nicht verfügbar: {e}")))?;
-
-        Ok(Box::new(LocalShell {
-            master: pair.master,
-            writer: Arc::new(StdMutex::new(writer)),
-            reader: Arc::new(StdMutex::new(reader)),
-            child: Some(child),
-        }))
+        Ok(Box::new(LocalShell::spawn(default_shell_command(), size)?))
     }
 
     async fn open_sftp(&mut self) -> Result<Box<dyn SftpSession>, SshError> {
@@ -603,88 +567,6 @@ impl SshTransport for LocalTransport {
 
     async fn disconnect(&mut self) -> Result<(), SshError> {
         Ok(())
-    }
-}
-
-/// PTY-Shell für den interaktiven Modus des lokalen Pseudo-Servers.
-///
-/// `portable-pty`s Lese-/Schreib-Handles sind Standard-`std::io`
-/// (blockierend, echte OS-Datei-Deskriptoren) — jeder Aufruf läuft daher
-/// über `spawn_blocking`, statt den Tokio-Executor mit einem blockierenden
-/// Syscall zu belegen. Die Handles selbst liegen hinter `Arc<StdMutex<_>>`
-/// statt direkt in `self`, damit sie in die `'static`-Closure von
-/// `spawn_blocking` verschoben (und danach wieder freigegeben) werden
-/// können, ohne den ganzen `LocalShell` zu bewegen.
-pub(crate) struct LocalShell {
-    master: Box<dyn portable_pty::MasterPty + Send>,
-    writer: Arc<StdMutex<Box<dyn Write + Send>>>,
-    reader: Arc<StdMutex<Box<dyn Read + Send>>>,
-    /// Killed on drop: the reader of a pending read keeps the PTY open, so
-    /// closing the master alone would leave the shell running (issue #2241).
-    child: Option<Box<dyn portable_pty::Child + Send + Sync>>,
-}
-
-impl Drop for LocalShell {
-    fn drop(&mut self) {
-        let Some(mut child) = self.child.take() else {
-            return;
-        };
-        // `kill` polls for a moment before it forces, so not on the executor.
-        std::thread::spawn(move || {
-            if let Err(err) = child.kill() {
-                tracing::debug!(error = %err, "ending the local shell failed");
-            }
-            if let Err(err) = child.wait() {
-                tracing::debug!(error = %err, "reaping the local shell failed");
-            }
-        });
-    }
-}
-
-#[async_trait]
-impl InteractiveShell for LocalShell {
-    async fn write(&mut self, data: &[u8]) -> Result<(), SshError> {
-        let writer = self.writer.clone();
-        let data = data.to_vec();
-        tokio::task::spawn_blocking(move || {
-            let mut guard = ssh_manager_core::sync::lock_tolerating_poison(&writer);
-            guard.write_all(&data).and_then(|()| guard.flush())
-        })
-        .await
-        .map_err(|e| SshError::ChannelError(format!("PTY-Schreib-Task abgebrochen: {e}")))?
-        .map_err(|e| io_err("PTY-Schreibfehler", e))
-    }
-
-    /// Blockiert, bis Daten verfügbar sind oder EOF erreicht wird — wie von
-    /// `InteractiveShell::read` gefordert. Ein `Ok(0)` vom zugrunde
-    /// liegenden `Read` (EOF, z. B. weil die Shell beendet wurde) wird als
-    /// leerer `Vec` zurückgegeben, exakt wie bei `RusshShell::read` bei
-    /// `ChannelMsg::Eof`/`Close`.
-    async fn read(&mut self) -> Result<Vec<u8>, SshError> {
-        let reader = self.reader.clone();
-        tokio::task::spawn_blocking(move || {
-            let mut buf = [0u8; 8192];
-            let mut guard = ssh_manager_core::sync::lock_tolerating_poison(&reader);
-            match guard.read(&mut buf) {
-                Ok(0) => Ok(Vec::new()),
-                Ok(n) => Ok(buf[..n].to_vec()),
-                Err(e) => Err(e),
-            }
-        })
-        .await
-        .map_err(|e| SshError::ChannelError(format!("PTY-Lese-Task abgebrochen: {e}")))?
-        .map_err(|e| io_err("PTY-Lesefehler", e))
-    }
-
-    async fn resize(&mut self, size: PtySize) -> Result<(), SshError> {
-        self.master
-            .resize(PortablePtySize {
-                rows: size.rows,
-                cols: size.cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|e| SshError::ChannelError(format!("PTY-Größenänderung fehlgeschlagen: {e}")))
     }
 }
 

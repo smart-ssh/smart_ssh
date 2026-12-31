@@ -66,6 +66,10 @@ interface TerminalViewProps {
  * `terminal-output`-Events schreiben in xterm, Tastatureingaben gehen über
  * `terminal_input`, Größenänderungen (Fenster-Resize, `ResizeObserver`)
  * über `terminal_resize`.
+ *
+ * One terminal at a time: when its shell ends, or a new one cannot be opened
+ * on a live connection, "New terminal" offers another (issue #2241). Unmounting
+ * closes the shell with `close_terminal`.
  */
 export function TerminalView({ sessionId, link = "live", onReconnect }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -123,6 +127,10 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
       term.open(containerRef.current);
       fitAddon.fit();
     }
+
+    // An ended terminal takes no input, so Tab and Shift+Tab move the focus on
+    // (to "New terminal") instead of being swallowed by xterm.
+    term.attachCustomKeyEventHandler((event) => !(endedRef.current && event.key === "Tab"));
 
     const send = (raw: string) => {
       // Issue #355: im toten Terminal geht nichts an den Server; nur R
@@ -220,7 +228,15 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
       ready
         .then(async () => {
           if (superseded()) return;
-          const start = await openTerminal(sessionId, terminalId);
+          const start = await openTerminal(sessionId, terminalId).catch((err: unknown) => {
+            // No shell on a live connection (e.g. the server's session
+            // limit): "New terminal" comes back for another try.
+            if (!superseded() && linkRef.current === "live") {
+              endedRef.current = true;
+              setEnded(true);
+            }
+            throw err;
+          });
           // Unmounted while opening: nobody would end this shell.
           if (disposed) {
             await closeTerminal(sessionId, terminalId);

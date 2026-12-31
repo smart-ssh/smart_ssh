@@ -32,6 +32,7 @@ vi.mock("@xterm/xterm", () => ({
     loadAddon(addon: { term?: unknown }) {
       addon.term = this;
     }
+    attachCustomKeyEventHandler() {}
     open() {}
     onData() {
       return { dispose() {} };
