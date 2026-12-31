@@ -115,6 +115,7 @@ const STDIN_PATHS: &[&str] = &[
     // Quoted characters in a bracket expression are no operators.
     "/dev/st[d']']in",
     "/dev/['!'s]tdin",
+    "/dev/[s]td[i]n",
     // An unfinished bracket expression can stand for anything.
     "/dev/[",
 ];
@@ -531,6 +532,7 @@ async fn test_here_string_to_stdin_notations_is_denied() {
         "bash {'}',x}",
         "bash /dev/st[d']']in",
         "bash /dev/['!'s]tdin",
+        "bash /dev/[s]td[i]n",
         "bash \"-$X\" deploy.sh",
         "bash --rcfile=\"$X\" deploy.sh",
         "$(x) bash --rcfile $D/rc",

@@ -1150,6 +1150,34 @@ mod here_string_depth_tests {
         }
     }
 
+    /// A runner code that is not evaluated again has no trace; the traces of
+    /// the other codes must not be read as its own. Here the `ssh` proxy
+    /// command needs a rule of its own and the remote command does not.
+    #[test]
+    fn test_skipped_runner_code_does_not_take_the_next_codes_trace() {
+        let engine = FilterEngine::new(NoRules);
+        let allow_all = Rule {
+            id: RuleId("allow-all".to_string()),
+            pattern: super::super::types::Pattern::Glob("*".to_string()),
+            action: RuleAction::Allow,
+            scope: Scope::Global,
+            priority: 0,
+            origin: RuleOrigin::User,
+        };
+        let checked = HashSet::from(["p x".to_string()]);
+        let trace = engine.evaluate_segment_explained(
+            "ssh -o ProxyCommand='p x' host 'q y'",
+            &[allow_all],
+            0,
+            &checked,
+        );
+        assert!(
+            matches!(trace.decision, Decision::Confirm { .. }),
+            "expected Confirm, got {:?}",
+            trace.decision
+        );
+    }
+
     /// Counter-check: one level below the cap the here-string code is
     /// evaluated normally (`Confirm`, no depth-cap `Deny`).
     #[test]
