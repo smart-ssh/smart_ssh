@@ -11,7 +11,8 @@ use crate::ssh::types::RemoteEntry;
 use crate::sync::lock_tolerating_poison;
 
 impl MockSftpSession {
-    /// Issue #1291: `read_link` returns `target` for the link at `path`.
+    /// Issue #1291: `read_link` returns `target` for the link at `path`, and
+    /// `lstat` reports `path` as a link.
     pub fn with_link(self, path: impl Into<String>, target: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
             .links
@@ -20,8 +21,9 @@ impl MockSftpSession {
     }
 
     /// Issue #2110: the entry at `path` turns into a link to `target`, as when
-    /// somebody swaps it. `stat` and reads of paths through it keep answering
-    /// from the stored files (the mock does not follow links).
+    /// somebody swaps it. `lstat` then reports a link; `stat` and reads of
+    /// paths through it keep answering from the stored files (the mock does
+    /// not follow links).
     pub fn replace_with_link(&self, path: &str, target: &str) {
         lock_tolerating_poison(&self.inner)
             .links

@@ -18,7 +18,11 @@ same content, or create a new file elsewhere.
   servers resolve links, and two methods could disagree about one path.
 - It is recorded with the proposal and compared before every step that writes.
   An existing file is still written through the reviewed path, so links behave
-  as before; an absent file is created at the resolved location.
+  as before; over SFTP an absent file is created at the resolved location.
+- With sudo an absent file is created under the approved file name below the
+  resolved folders, never under another name: root must not create a file the
+  user was not shown. A link at that name, also one that was there at the
+  proposal, makes the name taken and the write is refused.
 - A location that cannot be resolved at the proposal is not compared, and the
   write counts as not verified.
 - With sudo an absent file is created by a `set -C` redirection. A temporary
@@ -30,5 +34,9 @@ same content, or create a new file elsewhere.
 - One `lstat` per path component at the proposal and at each check.
 - Creating a new root-owned file needs `sh` in a restricted sudoers rule, as
   the privileged backup already does; a write error can leave a partial file.
-- The comparison and the write stay separate requests: an entry swapped in
-  between (about one round trip) is not seen.
+- The comparison and the write stay separate requests: an entry swapped after
+  the last location check is not seen, nor is content changed after the backup
+  read (on the sudo path the privileged copy), which is several round trips
+  before the replacement. The new content is uploaded before that copy.
+- An absent target behind a link at its own name cannot be created with sudo;
+  the link's target has to be proposed directly.

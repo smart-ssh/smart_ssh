@@ -39,6 +39,37 @@ fn server_with_note(id: ServerId, name: &str, notes: &str) -> Server {
     }
 }
 
+/// Approves a note update reviewed against the note as it is stored now.
+async fn approve_note_update(
+    session: &crate::session::Session,
+    session_id: SessionId,
+    action_id: ActionId,
+    selector: NoteTargetSelector,
+    new_content: String,
+    emitter: &TestEmitter,
+    store: &dyn ProfileStore,
+) -> bool {
+    let reviewed = read_note_base(selector, session, store).await;
+    let rejected = std::sync::atomic::AtomicBool::new(false);
+    execute_note_update(
+        session,
+        session_id,
+        action_id,
+        selector,
+        new_content,
+        emitter,
+        store,
+        false,
+        &reviewed,
+        &NoteRefusal {
+            ledger_source: ssh_manager_core::audit::LedgerSource::Ai,
+            earlier_rejection: &rejected,
+            toast: false,
+        },
+    )
+    .await
+}
+
 #[test]
 fn test_note_update_result_text_is_tagged_with_kind_and_name_in_both_languages() {
     let server = note_update_result_text(
@@ -85,7 +116,7 @@ async fn test_note_update_result_redacts_and_fences_a_closing_tag_payload() {
         .unwrap()
         .insert(server_id, server_with_note(server_id, "web-1", payload));
 
-    let ok = execute_note_update(
+    let ok = approve_note_update(
         &session,
         Uuid::new_v4(),
         Uuid::new_v4(),
@@ -93,7 +124,6 @@ async fn test_note_update_result_redacts_and_fences_a_closing_tag_payload() {
         payload.to_string(),
         &TestEmitter::default(),
         &profile_store,
-        false,
     )
     .await;
     assert!(ok);
@@ -148,7 +178,7 @@ async fn test_approved_update_does_not_swallow_an_unseen_change_of_another_secti
     *session.ai.announced_notes.lock().await = told;
 
     assert!(
-        execute_note_update(
+        approve_note_update(
             &session,
             Uuid::new_v4(),
             Uuid::new_v4(),
@@ -156,7 +186,6 @@ async fn test_approved_update_does_not_swallow_an_unseen_change_of_another_secti
             "SERVER-NEU".to_string(),
             &TestEmitter::default(),
             &profile_store,
-            false,
         )
         .await
     );
@@ -393,7 +422,7 @@ async fn test_request_after_a_confirmed_update_keeps_system_text_and_history_pre
     )
     .await;
     assert!(
-        execute_note_update(
+        approve_note_update(
             &session,
             Uuid::new_v4(),
             Uuid::new_v4(),
@@ -401,7 +430,6 @@ async fn test_request_after_a_confirmed_update_keeps_system_text_and_history_pre
             "NEU-TEXT".to_string(),
             &TestEmitter::default(),
             &profile_store,
-            false,
         )
         .await
     );
@@ -642,7 +670,7 @@ fn update_server_note<'a>(
 ) -> impl std::future::Future<Output = bool> + 'a {
     let text = text.to_string();
     async move {
-        execute_note_update(
+        approve_note_update(
             session,
             Uuid::new_v4(),
             Uuid::new_v4(),
@@ -650,7 +678,6 @@ fn update_server_note<'a>(
             text,
             &TestEmitter::default(),
             store,
-            false,
         )
         .await
     }

@@ -37,6 +37,16 @@ fn components(path: &str) -> impl DoubleEndedIterator<Item = String> + '_ {
 /// folder the login user may not search), a link cannot be read, or the links
 /// form a loop.
 pub(super) async fn resolve_location(sftp: &mut dyn SftpSession, path: &str) -> Option<String> {
+    resolve(sftp, path, true).await
+}
+
+/// Like [`resolve_location`], but the last component of `path` is kept as
+/// written and not looked at: only the folders on the way are followed.
+pub(super) async fn resolve_folders(sftp: &mut dyn SftpSession, path: &str) -> Option<String> {
+    resolve(sftp, path, false).await
+}
+
+async fn resolve(sftp: &mut dyn SftpSession, path: &str, follow_last: bool) -> Option<String> {
     let mut root = if path.starts_with('/') { "/" } else { "" };
     let mut pending: VecDeque<String> = components(path).collect();
     let mut done: Vec<String> = Vec::new();
@@ -54,6 +64,11 @@ pub(super) async fn resolve_location(sftp: &mut dyn SftpSession, path: &str) -> 
             continue;
         }
         done.push(part);
+        // Links push their targets in front, so the queue runs empty only at
+        // the last component of `path` (or of the link target that ends it).
+        if !follow_last && pending.is_empty() {
+            break;
+        }
         let candidate = format!("{root}{}", done.join("/"));
         match sftp.lstat(&candidate).await {
             Ok(entry) if entry.is_symlink => {

@@ -237,7 +237,10 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    erneut bestimmt; zeigt der Pfad inzwischen woandershin, wird nicht
    geschrieben, auch wenn dort derselbe Inhalt steht. Eine Datei, die es beim
    Vorschlag nicht gab, wird **exklusiv** am festgehaltenen Ort angelegt: Was
-   dort inzwischen entstanden ist, wird nicht überschrieben. Lässt sich der Ort
+   dort inzwischen entstanden ist, wird nicht überschrieben. Mit Sudo entsteht
+   sie nur unter dem genehmigten Dateinamen (in dem Ordner, zu dem der Pfad
+   führt): Ist dieser Name selbst ein Link, auch schon beim Vorschlag, wird
+   nicht geschrieben. Lässt sich der Ort
    beim Vorschlag nicht bestimmen (ein Ordner auf dem Weg ist für den
    Login-Nutzer nicht durchsuchbar, ein Link nicht lesbar, eine Link-Schleife),
    wird er nicht verglichen und das Schreiben als nicht geprüft vermerkt.
@@ -272,8 +275,9 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Nur dann, wenn der Dialog es angekündigt hat, darf nach einem Rechte-Fehler
    mit Sudo geschrieben werden; eine zweite Rückfrage gibt es nicht.
 3. Der Inhalt wird in eine temporäre Datei im Home-Verzeichnis des
-   Login-Nutzers geschrieben und dann mit `sudo -S install -m <modus> <temp>
-   <ziel>` an den Zielort gebracht; die temporäre Datei wird danach entfernt.
+   Login-Nutzers geschrieben (noch vor dem Backup aus Punkt 4) und dann mit
+   `sudo -S install -m <modus> <temp> <ziel>` an den Zielort gebracht; die
+   temporäre Datei wird danach entfernt.
    `install` setzt Rechte und Eigentümer des Ziels in einem Schritt, statt sie
    von der temporären Datei zu erben. Eine bestehende Datei behält ihren
    Modus, eine neue bekommt 0644. War die Zieldatei beim Vorschlag nicht

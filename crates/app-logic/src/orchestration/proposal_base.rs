@@ -97,8 +97,9 @@ impl ProposalBase {
         }
     }
 
-    /// The name to create exclusively when the reviewed file did not exist:
-    /// the reviewed location, else `path`.
+    /// The name SFTP creates exclusively when the reviewed file did not exist:
+    /// the reviewed location, else `path`. The sudo path keeps the approved
+    /// name instead (Spec 0020, 4.3).
     pub(crate) fn create_target<'a>(&'a self, path: &'a str) -> Option<&'a str> {
         match self {
             Self::FileAbsent { location } => Some(location.as_deref().unwrap_or(path)),

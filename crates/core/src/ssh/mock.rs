@@ -91,7 +91,8 @@ struct Inner {
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
     dirs: HashSet<String>,
-    /// Issue #1291: symbolic link path -> target string for `read_link`.
+    /// Issue #1291: symbolic link path -> target string for `read_link`;
+    /// `lstat` also reports these paths as links.
     links: std::collections::HashMap<String, String>,
     /// Spec 0054, part 3: answers of `real_path`.
     real_paths: std::collections::HashMap<String, String>,

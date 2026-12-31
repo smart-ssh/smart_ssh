@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use secrecy::SecretString;
+use ssh_manager_core::ssh::elevated::sh_command_with_data_args;
 use ssh_manager_core::ssh::mock::{lstat_entry, MockSftpSession};
 use ssh_manager_core::ssh::{CommandOutput, SshError};
 
@@ -250,6 +251,18 @@ async fn test_sudo_path_checks_the_location_before_installing() {
         executed.last().unwrap().contains("rm -f"),
         "the backup is removed: {executed:?}"
     );
+    // The upload of the new content does not sit between the comparison of
+    // the copy and the write, and a refusal leaves no temp file behind.
+    let calls = sftp.calls();
+    let at = |prefix: &str| calls.iter().position(|c| c.starts_with(prefix));
+    let upload = at("write_file .smartssh-tmp-").expect("temp file uploaded");
+    let copy_read = at("stat /f.smartssh-backup-").expect("copy looked at");
+    assert!(upload < copy_read, "{calls:?}");
+    assert!(
+        !sftp.paths().iter().any(|p| p.contains("smartssh-tmp")),
+        "{:?}",
+        sftp.paths()
+    );
 }
 
 #[tokio::test]
@@ -278,5 +291,87 @@ async fn test_sudo_path_creates_an_absent_target_exclusively() {
     ] {
         let (step, _) = sudo_write(&sftp, false, &absent("/f"), failed(stdout)).await;
         assert!(step.is_err(), "{stdout:?}");
+    }
+}
+
+/// The command that creates `target` from a temp file carries the target as
+/// its last data argument.
+fn creates(executed: &[String], target: &str) -> bool {
+    let data = sh_command_with_data_args("", &[target]);
+    let encoded = data.rsplit(' ').next().unwrap();
+    executed
+        .iter()
+        .any(|c| c.contains("set -C") && c.ends_with(encoded))
+}
+
+/// A link at the approved name that was there before the proposal resolves to
+/// a file the user was never shown: root creates under the approved name, so
+/// the name is taken and nothing is written.
+#[tokio::test]
+async fn test_sudo_path_refuses_an_absent_target_behind_a_link_at_the_approved_name() {
+    let sftp = MockSftpSession::new().with_link("/f", "/g");
+    // What the exclusive creation reports for a link at the name.
+    let taken = CommandOutput {
+        exit_code: Some(1),
+        ..output("")
+    };
+    let (step, executed) = sudo_write(&sftp, false, &absent("/g"), taken).await;
+    assert!(
+        matches!(step, Ok(WriteStep::BaseChanged)),
+        "{:?} {executed:?}",
+        step.err()
+    );
+    assert!(creates(&executed, "/f"), "{executed:?}");
+    assert!(!creates(&executed, "/g"), "{executed:?}");
+}
+
+/// Links in the folders are followed: root creates the approved name below
+/// the folder they lead to.
+#[tokio::test]
+async fn test_sudo_path_creates_the_approved_name_below_the_resolved_folder() {
+    let sftp = MockSftpSession::new()
+        .with_file("/real/keep", b"x".to_vec())
+        .with_link("/d", "/real");
+    let transport = sudo_transport(output(""));
+    let executed = transport.executed_handle();
+    let session = session_with(&sftp, transport).await;
+    let approval =
+        ApprovedFileWrite::new("/d/f".into(), "new".into(), EvaluatedOutgoing::default());
+    let step = write_via_sudo_fallback(
+        &approval,
+        &session,
+        "/d/f",
+        "new",
+        false,
+        None,
+        None,
+        &SecretString::from("pw".to_string()),
+        (None, None),
+        &absent("/real/f"),
+    )
+    .await;
+    assert!(matches!(step, Ok(WriteStep::Written(_))));
+    let executed = executed.lock().unwrap().clone();
+    assert!(creates(&executed, "/real/f"), "{executed:?}");
+}
+
+#[tokio::test]
+async fn test_resolving_the_folders_keeps_the_last_component() {
+    let sftp = MockSftpSession::new()
+        .with_link("/d", "/real")
+        .with_link("/real/l", "/elsewhere")
+        .with_link("/alias", "d/l");
+    for (path, expected) in [
+        ("/d/l", "/real/l"),
+        ("/real/l", "/real/l"),
+        ("/alias", "/alias"),
+        ("/d/sub/f", "/real/sub/f"),
+        ("rel", "rel"),
+    ] {
+        assert_eq!(
+            resolve_folders(&mut sftp.clone(), path).await.as_deref(),
+            Some(expected),
+            "{path}"
+        );
     }
 }
