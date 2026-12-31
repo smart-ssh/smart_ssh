@@ -317,11 +317,19 @@ New patterns were added in
 
 If the profile store fails while the app determines which extension secrets
 apply to a server (server or group lookup), or the stored sudo password
-cannot be read, or a secret cannot be compiled into a pattern, the session
+cannot be read, the session's server row is gone (non-local server deleted
+during the session; the sudo password the session knows stays masked), or a
+secret cannot be compiled into a pattern, the session
 keeps masking what it already knew (a rebuild extends the set instead of
-replacing it), masks at least the server-level secrets, and shows one chat
-notice `REDACTION_INCOMPLETE`. The sessionless note summary uses the same
-lookup and shows the same notice once (via the note-shrink failure toast). If
+replacing it; a value that has to move from the byte-wise set to the
+patterns, because it lies inside a sudo password, is kept for every later
+rebuild and reconnect of the session; such a value, and any part of it that is
+added later, is also part of the patterns, so no other rule can cut it first,
+in command output as in display texts), masks at least the server-level
+secrets, and shows one chat notice `REDACTION_INCOMPLETE`. The deleted-server
+case concerns open sessions only and is found at their next redactor rebuild.
+The sessionless note summary uses the same scope and sudo lookup and shows the
+same notice once (via the note-shrink failure toast). If
 the profile store fails while the server
 tags are read for rule evaluation, the rules run on the tags from connect
 time and an action that would run automatically asks for confirmation

@@ -692,15 +692,16 @@ pub async fn build_session(
 }
 
 /// Reconnect (Spec 0105): the sudo password is read again so the redactor
-/// knows the current value. Returns the new redactor, whether it is "redaction incomplete" and the sudo
-/// password; the flag is raised when the redactor is swapped in.
+/// knows the current value. Returns the parts of the new redactor, whether it is
+/// "redaction incomplete" and the sudo password; the flag is raised when the
+/// redactor is swapped in.
 pub async fn redaction_for_reconnect(
     state: &AppState,
     session: &Session,
     server_id: ServerId,
     scope_lookup: &ScopeLookup,
 ) -> (
-    Box<dyn ssh_manager_core::ai::OutputRedactor>,
+    crate::session_extension::RedactorParts,
     bool,
     Option<secrecy::SecretString>,
 ) {
@@ -717,14 +718,14 @@ pub async fn redaction_for_reconnect(
         state.session_extension.as_deref(),
         scope_lookup.scope.as_ref(),
     );
-    let (redactor, incomplete) = crate::session_extension::redactor_for_reconnect(
+    let (parts, incomplete) = crate::session_extension::redactor_parts_for_reconnect(
         session,
         &sudo,
         scope_lookup,
         &extension_secrets,
         extension_incomplete,
     );
-    (redactor, incomplete, sudo.0)
+    (parts, incomplete, sudo.0)
 }
 
 #[cfg(test)]

@@ -56,7 +56,7 @@ async fn reconnect(exec: bool, answer: Answer) -> (Session, usize) {
                 probes: probes.clone(),
                 answer,
             }),
-            Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+            Default::default(),
             false,
             None,
         )

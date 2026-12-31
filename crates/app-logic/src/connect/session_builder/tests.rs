@@ -911,6 +911,8 @@ async fn test_redaction_for_reconnect_follows_extension_incomplete() {
             redaction_for_reconnect(&fx.state, &session, fx.server.id, &lookup).await;
         assert_eq!(incomplete, expected);
         assert!(!redactor
+            .build(&[])
+            .0
             .redact_text(&format!("t {EXT_SECRET}"))
             .contains(EXT_SECRET));
     }

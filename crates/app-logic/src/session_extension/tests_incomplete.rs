@@ -94,11 +94,12 @@ fn test_reconnect_flag_set_and_secret_masked() {
     let session = test_session(vec![], MockSshTransport::default());
     let secrets = vec![SecretString::from(SECRET.to_string())];
     let (redactor, flag) =
-        redactor_for_reconnect(&session, &(None, true), &complete_lookup(), &secrets, true);
+        redactor_parts_for_reconnect(&session, &(None, true), &complete_lookup(), &secrets, true);
     assert!(flag);
+    let (redactor, _) = redactor.build(&[]);
     assert!(!redactor.redact_text(SECRET).contains(SECRET));
     let (_, flag) =
-        redactor_for_reconnect(&session, &(None, true), &complete_lookup(), &secrets, false);
+        redactor_parts_for_reconnect(&session, &(None, true), &complete_lookup(), &secrets, false);
     assert!(!flag);
 }
 
