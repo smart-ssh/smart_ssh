@@ -83,7 +83,8 @@ pub struct Snapshot {
     pub host_keys: Vec<HostKeyRow>,
     /// `None` when the section is absent: an older backup, an export while the
     /// move is pending, or an export with an invalid stored value. An import
-    /// leaves the local security settings alone.
+    /// leaves the local security settings alone, except that MCP allow-list
+    /// entries without a server are dropped.
     pub security_settings: Option<Vec<SecuritySettingEntry>>,
 }
 
