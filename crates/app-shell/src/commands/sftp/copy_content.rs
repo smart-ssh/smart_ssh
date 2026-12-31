@@ -289,7 +289,7 @@ pub(super) async fn copy_content_read(
 /// clipboard as a file reference. Nothing is opened or executed. A cancelled
 /// or failed copy leaves no staged file and does not touch the clipboard; the
 /// previous staged file is removed only after the new one is on the clipboard.
-/// Returns the file name. No filter-engine/AI gate (Spec 0054 security model).
+/// No filter-engine/AI gate (Spec 0054 security model).
 #[tauri::command]
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn sftp_copy_file(
@@ -303,20 +303,55 @@ pub async fn sftp_copy_file(
     request_id: String,
     on_progress: Channel<CopyContentProgress>,
 ) -> CommandResult<()> {
+    copy_file_impl(
+        CopyFileContext {
+            sessions: &state.sessions,
+            registry: elevated.inner(),
+            jobs: jobs.inner(),
+            clipboard: clipboard.inner(),
+            root: crate::edit_copies::clipboard_root(),
+        },
+        session_id,
+        path,
+        elevated_user,
+        &request_id,
+        move |p| {
+            let _ = on_progress.send(p);
+        },
+    )
+    .await
+}
+
+/// What [`sftp_copy_file`] takes from the Tauri state.
+pub(super) struct CopyFileContext<'a> {
+    pub(super) sessions: &'a SessionManager,
+    pub(super) registry: &'a ElevatedSftpRegistry,
+    pub(super) jobs: &'a CopyContentJobs,
+    pub(super) clipboard: &'a crate::file_clipboard::FileClipboard,
+    /// The staging folder, `None` without a cache directory.
+    pub(super) root: Option<std::path::PathBuf>,
+}
+
+/// [`sftp_copy_file`] without the Tauri state.
+pub(super) async fn copy_file_impl(
+    context: CopyFileContext<'_>,
+    session_id: SessionId,
+    path: String,
+    elevated_user: Option<String>,
+    request_id: &str,
+    mut send: impl FnMut(CopyContentProgress) + Send,
+) -> CommandResult<()> {
     let file_name = file_name_of(&path);
     safe_local_segment(&file_name)?;
-    let cancel = jobs.register(&request_id);
-    let result = run_browser_command(
-        &state,
-        elevated.inner(),
+    let cancel = context.jobs.register(request_id);
+    let result = run_browser_command_in(
+        context.sessions,
+        context.registry,
         session_id,
         elevated_user,
         |session, channel| {
             let cancel = cancel.clone();
             async move {
-                let mut send = |p: CopyContentProgress| {
-                    let _ = on_progress.send(p);
-                };
                 tokio::select! {
                     result = copy_content_read_bytes(
                         &session, &channel, &path, MAX_COPY_CONTENT_BYTES, &mut send,
@@ -327,10 +362,10 @@ pub async fn sftp_copy_file(
         },
     )
     .await;
-    jobs.remove(&request_id);
+    context.jobs.remove(request_id);
     let bytes = result?;
 
-    let root = crate::edit_copies::clipboard_root().ok_or_else(|| {
+    let root = context.root.ok_or_else(|| {
         CommandError::with_code(
             "No cache directory available for the clipboard",
             "NO_CACHE_DIR",
@@ -349,7 +384,7 @@ pub async fn sftp_copy_file(
             )
         })??
     };
-    if let Err(err) = clipboard.set_file(&staged) {
+    if let Err(err) = context.clipboard.set_file(&staged) {
         crate::file_clipboard::discard(&staged);
         return Err(CommandError::with_code(
             format!("The file could not be placed on the clipboard: {err}"),

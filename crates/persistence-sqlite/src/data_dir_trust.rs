@@ -393,7 +393,7 @@ fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLi
                         name.to_string_lossy()
                     )));
                 }
-                if rules::reserved_component(&name.to_string_lossy()) {
+                if ssh_manager_core::windows_names::reserved_component(&name.to_string_lossy()) {
                     return Err(std::io::Error::other(format!(
                         "the path component {} is a reserved device name or a stream",
                         name.to_string_lossy()

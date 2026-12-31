@@ -91,6 +91,7 @@ struct Inner {
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
     dirs: HashSet<String>,
+    listed_dirs: Vec<String>,
     /// Issue #1291: symbolic link path -> target string for `read_link`.
     links: std::collections::HashMap<String, String>,
     /// Spec 0054, part 3: answers of `real_path`.
@@ -104,28 +105,11 @@ struct Inner {
     on_stat: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
+mod entries;
+pub use entries::lstat_entry;
+
 /// Answer of an `lstat` rule for a path, or `None` if the rule does not apply.
 pub type LstatRule = Arc<dyn Fn(&str) -> Option<Result<RemoteEntry, SshError>> + Send + Sync>;
-
-/// A mock entry for `lstat` with the given kind: a directory, a symlink or,
-/// with both `false`, a regular file whose type is reported.
-pub fn lstat_entry(path: &str, is_dir: bool, is_symlink: bool) -> RemoteEntry {
-    RemoteEntry {
-        name: path.rsplit('/').next().unwrap_or(path).to_string(),
-        path: path.to_string(),
-        is_dir,
-        size: 0,
-        permissions: 0o644,
-        modified: chrono::DateTime::from_timestamp(1_700_000_000, 0),
-        uid: Some(0),
-        gid: Some(0),
-        owner: None,
-        group: None,
-        is_symlink,
-        is_regular_file: Some(!is_dir && !is_symlink),
-        size_reported: true,
-    }
-}
 
 /// How many `stat` calls of a path still succeed and what the one after them
 /// fails with.
@@ -446,6 +430,16 @@ impl MockSftpSession {
         self
     }
 
+    /// Like [`Self::with_dir`], and `list_dir` of the parent reports the
+    /// folder too (other folders are not listed).
+    pub fn with_listed_dir(self, path: impl Into<String>) -> Self {
+        let path = path.into();
+        lock_tolerating_poison(&self.inner)
+            .listed_dirs
+            .push(path.clone());
+        self.with_dir(path)
+    }
+
     /// Issue #1291: `read_link` returns `target` for the link at `path`.
     pub fn with_link(self, path: impl Into<String>, target: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
@@ -590,6 +584,7 @@ impl SftpSession for MockSftpSession {
         } else {
             format!("{path}/")
         };
+        let dirs = entries::listed_below(&inner.listed_dirs, &prefix);
         Ok(inner
             .files
             .iter()
@@ -614,6 +609,7 @@ impl SftpSession for MockSftpSession {
                     size_reported: true,
                 })
             })
+            .chain(dirs)
             .collect())
     }
 
