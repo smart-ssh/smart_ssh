@@ -550,7 +550,7 @@ describe("the repository", () => {
   }, 90_000);
   it("fails on a copy of the repo where an .or_code code is not covered", () => {
     const res = copyRepo({
-      "crates/app-shell/src/commands/terminal.rs": (t) =>
+      "crates/app-logic/src/terminal.rs": (t) =>
         t.replaceAll("TERMINAL_CHANNEL_CLOSED", "TERMINAL_CHANNEL_RENAMED"),
     });
     expect(res.status).toBe(1);
