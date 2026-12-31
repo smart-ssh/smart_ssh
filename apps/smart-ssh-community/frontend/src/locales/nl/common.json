@@ -749,7 +749,15 @@
     "EDIT_COPY_PROGRAM_REFUSED": "Dit programma kan niet voor een bestandstype worden gebruikt: het is een shell, interpreter, terminal, planner of starter, een script dat door een interpreter wordt uitgevoerd of geen programmabestand, staat in de eigen mappen van de app of de downloadmap, of is niet gevonden. Kies een andere toepassing onder Instellingen → Bestanden.",
     "EDIT_COPY_PROGRAM_TYPE": "Dit bestandstype kan als programma draaien en wordt daarom niet met de standaardtoepassing geopend. Stel een app in voor dit bestandstype onder Instellingen → Bestanden.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "Deze bestandsnaam bevat een besturingsteken (bijvoorbeeld een regeleinde), dus het bestand wordt niet geopend, gekopieerd of gedownload. Hernoem het bestand op de server en probeer het opnieuw.",
-    "EDIT_COPY_NO_PROGRAM": "Geen programma op deze computer opent dit bestandstype. Stel een app in voor dit bestandstype onder Instellingen → Bestanden."
+    "EDIT_COPY_NO_PROGRAM": "Geen programma op deze computer opent dit bestandstype. Stel een app in voor dit bestandstype onder Instellingen → Bestanden.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Het doel van deze koppeling kon niet worden bepaald (ze verwijst naar geen bestand, of de server kan koppelingen niet oplossen). Er is niets geüpload.",
+    "SFTP_REPLACE_LINK_CHANGED": "De koppeling verwijst niet meer naar het bevestigde bestand. Er is niets geüpload; start de upload opnieuw.",
+    "SFTP_REPLACE_NOT_A_FILE": "Alleen een gewoon bestand kan worden vervangen, geen map en geen speciaal bestand. Er is niets geüpload.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Het bestand kan nu alleen nog ter plekke worden geschreven, wat de bevestiging niet vermeldde. Er is niets geüpload; start de upload opnieuw.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Met verhoogde rechten wordt een bestand alleen als geheel vervangen; daarvoor zijn een beschrijfbare map en dezelfde eigenaar en groep nodig. Het bestand is ongewijzigd; upload zonder verhoogde rechten of kies een andere map.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Het nieuwe bestand kon de rechten, eigenaar en groep van het oude niet krijgen. Het oude bestand is ongewijzigd.",
+    "SFTP_REPLACE_RENAME_FAILED": "Het oude bestand is verwijderd, maar het nieuwe kon niet worden hernoemd. De nieuwe inhoud staat onder de tijdelijke naam; hernoem die op de server",
+    "SFTP_REPLACE_TEMP_LEFT": "Een tijdelijk bestand kon niet worden verwijderd; verwijder het op de server"
   },
   "mcpServer": {
     "hint": "Externe MCP-clients kunnen hiermee opdrachten, bestandsleesacties/-schrijfacties en notitiewijzigingen voorstellen op servers op de toelatingslijst — elk verzoek vereist altijd bevestiging in de app, ongeacht bestaande toestaan-regels.",
@@ -1258,7 +1266,8 @@
         "notGranted": "niet gedekt door uw selectie",
         "overwriteNotConfirmed": "bestaat op de server, overschrijven niet bevestigd"
       },
-      "uploaded": "Geüpload"
+      "uploaded": "Geüpload",
+      "inPlaceEntry": "Wordt ter plekke geschreven: kan onvolledig blijven."
     },
     "uploadConflict": {
       "title": "Bestand overschrijven?",
@@ -1355,7 +1364,9 @@
     },
     "transferChown": "Eigenaar wijzigen van {{name}}",
     "stopProgress": "Voortgang",
-    "noTextDiff": "Geen tekstverschil mogelijk (binair bestand of te groot)."
+    "noTextDiff": "Geen tekstverschil mogelijk (binair bestand of te groot).",
+    "overwriteLink": "Dit is een koppeling. Het bestand waarnaar ze verwijst, wordt vervangen: {{path}}",
+    "overwriteInPlace": "Het bestand kan hier niet als geheel worden vervangen, dus de nieuwe inhoud wordt erin geschreven. Een gestopte of mislukte upload kan het onvolledig achterlaten."
   },
   "chat": {
     "jumpToLatest": "Naar het laatste bericht",

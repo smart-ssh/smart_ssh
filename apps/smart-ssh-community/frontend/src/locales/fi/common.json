@@ -749,7 +749,15 @@
     "EDIT_COPY_PROGRAM_REFUSED": "Tätä ohjelmaa ei voi käyttää tiedostotyypille: se on komentotulkki, tulkki, pääte, ajastin tai käynnistin, tulkin ajama skripti tai ei ohjelmatiedosto, sijaitsee sovelluksen omissa kansioissa tai latauskansiossa tai sitä ei löytynyt. Valitse toinen sovellus kohdassa Asetukset → Tiedostot.",
     "EDIT_COPY_PROGRAM_TYPE": "Tämä tiedostotyyppi voi suorittaa ohjelmana, joten sitä ei avata oletussovelluksella. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "Tiedostonimi sisältää ohjausmerkin (esimerkiksi rivinvaihdon), joten tiedostoa ei avata, kopioida eikä ladata. Nimeä tiedosto uudelleen palvelimella ja yritä uudelleen.",
-    "EDIT_COPY_NO_PROGRAM": "Mikään tämän tietokoneen ohjelma ei avaa tätä tiedostotyyppiä. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot."
+    "EDIT_COPY_NO_PROGRAM": "Mikään tämän tietokoneen ohjelma ei avaa tätä tiedostotyyppiä. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Linkin kohdetta ei voitu määrittää (se ei osoita mihinkään tiedostoon, tai palvelin ei osaa selvittää linkkejä). Mitään ei lähetetty.",
+    "SFTP_REPLACE_LINK_CHANGED": "Linkki ei enää osoita vahvistettuun tiedostoon. Mitään ei lähetetty; aloita lähetys uudelleen.",
+    "SFTP_REPLACE_NOT_A_FILE": "Vain tavallisen tiedoston voi korvata, ei kansiota eikä erikoistiedostoa. Mitään ei lähetetty.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Tiedoston voi nyt vain kirjoittaa suoraan, mitä vahvistus ei kertonut. Mitään ei lähetetty; aloita lähetys uudelleen.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Korotetuilla oikeuksilla tiedosto korvataan vain kokonaisena, mikä vaatii kirjoitettavan kansion sekä saman omistajan ja ryhmän. Tiedosto on ennallaan; lähetä ilman korotettuja oikeuksia tai valitse toinen kansio.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Uudelle tiedostolle ei voitu antaa vanhan oikeuksia, omistajaa ja ryhmää. Vanha tiedosto on ennallaan.",
+    "SFTP_REPLACE_RENAME_FAILED": "Vanha tiedosto poistettiin, mutta uutta ei voitu nimetä uudelleen. Uusi sisältö on väliaikaisella nimellä; nimeä se uudelleen palvelimella",
+    "SFTP_REPLACE_TEMP_LEFT": "Väliaikaista tiedostoa ei voitu poistaa; poista se palvelimelta"
   },
   "mcpServer": {
     "hint": "Ulkoiset MCP-asiakkaat voivat ehdottaa sen kautta komentoja, tiedostojen lukua ja kirjoitusta sekä muistiinpanojen päivityksiä sallituilla palvelimilla – jokainen pyyntö vaatii aina vahvistuksen sovelluksessa, voimassa olevista sallimissäännöistä riippumatta.",
@@ -1258,7 +1266,8 @@
         "notGranted": "valintasi ei kata sitä",
         "overwriteNotConfirmed": "on palvelimella, korvausta ei vahvistettu"
       },
-      "uploaded": "Lähetetty"
+      "uploaded": "Lähetetty",
+      "inPlaceEntry": "Kirjoitetaan suoraan: voi jäädä vajaaksi."
     },
     "uploadConflict": {
       "title": "Korvataanko tiedosto?",
@@ -1355,7 +1364,9 @@
     },
     "transferChown": "Vaihdetaan kohteen {{name}} omistajaa",
     "stopProgress": "Eteneminen",
-    "noTextDiff": "Tekstivertailu ei ole mahdollinen (binääritiedosto tai liian suuri)."
+    "noTextDiff": "Tekstivertailu ei ole mahdollinen (binääritiedosto tai liian suuri).",
+    "overwriteLink": "Tämä on linkki. Tiedosto, johon se osoittaa, korvataan: {{path}}",
+    "overwriteInPlace": "Tiedostoa ei voi korvata tässä kokonaisena, joten uusi sisältö kirjoitetaan siihen. Keskeytetty tai epäonnistunut lähetys voi jättää sen vajaaksi."
   },
   "chat": {
     "jumpToLatest": "Siirry uusimpaan viestiin",

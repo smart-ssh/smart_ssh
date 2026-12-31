@@ -58,6 +58,15 @@ export const MASTER_PASSWORD_ERROR_CODES = [
  * kennt; alles andere (unbekannter/zukünftiger Code, oder gar keiner) fällt
  * auf den mitgegebenen `fallback`-Text zurück, nie eine leere Anzeige. */
 export const KNOWN_ERROR_CODES = new Set<string>([
+  // Issue #2275: an upload that replaces an existing file.
+  "SFTP_REPLACE_LINK_UNRESOLVED",
+  "SFTP_REPLACE_LINK_CHANGED",
+  "SFTP_REPLACE_NOT_A_FILE",
+  "SFTP_REPLACE_IN_PLACE_UNCONFIRMED",
+  "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE",
+  "SFTP_REPLACE_ATTRIBUTES_FAILED",
+  "SFTP_REPLACE_RENAME_FAILED",
+  "SFTP_REPLACE_TEMP_LEFT",
   // Opening an edit copy locally (Spec 0054, part 4)
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
@@ -357,6 +366,13 @@ export function translateErrorCode(
     const name = fallback.slice(fallback.indexOf(": '") + 3, -1);
     const text = t(dynamicKey(`errors.${code}`), params);
     return name && fallback.includes(": '") ? `${text} (${name})` : text;
+  }
+  // Issue #2275: the backend message ends in `: '<path>'`, the temporary file
+  // the user has to look for.
+  if (code === "SFTP_REPLACE_RENAME_FAILED" || code === "SFTP_REPLACE_TEMP_LEFT") {
+    const start = fallback.lastIndexOf(": '");
+    const text = t(dynamicKey(`errors.${code}`), params);
+    return start < 0 ? text : `${text} (${fallback.slice(start + 3, -1)})`;
   }
   // `code` is in KNOWN_ERROR_CODES, so `errors.<code>` exists in every locale.
   const text = t(dynamicKey(`errors.${code}`), params);

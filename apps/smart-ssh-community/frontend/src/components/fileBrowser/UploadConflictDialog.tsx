@@ -4,6 +4,7 @@ import { previewReadFailureHint } from "../../lib/previewReadFailure";
 import { Button, DialogFrame, Icon } from "../ui";
 import { NoteDiffPreview } from "../NoteDiffPreview";
 import { DialogRows } from "./DialogRows";
+import { OverwriteNotes } from "./OverwriteNotes";
 import type { UploadConflict } from "./shared";
 
 interface UploadConflictDialogProps {
@@ -34,6 +35,7 @@ export function UploadConflictDialog({ conflict, elevated, elevatedUser, onCance
     >
       <p className="mb-2 font-mono text-xs break-all text-fg">{conflict.remotePath}</p>
       <p className="mb-3">{t("fileBrowser.uploadConflict.body")}</p>
+      <OverwriteNotes overwrite={conflict.overwrite} />
       {conflict.localPreview.text !== null && conflict.remoteText !== null ? (
         <NoteDiffPreview
           previousContent={conflict.remoteText}

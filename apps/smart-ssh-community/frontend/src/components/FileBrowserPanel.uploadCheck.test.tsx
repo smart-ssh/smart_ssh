@@ -152,7 +152,7 @@ describe("FileBrowserPanel upload and rename checks (issue #2270)", () => {
         "/local/a.txt",
         "a.txt",
         null,
-        true,
+        { linkTarget: null, inPlace: false },
       ),
     );
   });

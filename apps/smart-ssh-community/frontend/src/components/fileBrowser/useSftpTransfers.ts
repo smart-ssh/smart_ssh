@@ -8,6 +8,7 @@ import {
   pickUploadFolder,
   readLocalTextPreview,
   sftpExists,
+  sftpOverwritePreview,
   sftpLocalPathsAreFolders,
   sftpReadText,
   sftpUpload,
@@ -29,6 +30,7 @@ import {
 } from "../../lib/previewReadFailure";
 import type {
   FolderUploadPreviewDto,
+  OverwriteTargetDto,
   FolderUploadSummaryDto,
   RemoteEntryDto,
 } from "../../api/types";
@@ -314,6 +316,12 @@ export function useSftpTransfers(
           if (commandErrorCode(err) !== "SSH_SFTP_ALREADY_EXISTS") throw err;
         }
       }
+      // Issue #2275: first, and alone: it refuses what is never overwritten.
+      // `null`: the file is gone again, then the upload creates it.
+      const overwrite = (await sftpOverwritePreview(sessionId, remotePath, channelUser)) ?? {
+        linkTarget: null,
+        inPlace: false,
+      };
       const [localPreview, remoteRead] = await Promise.all([
         readLocalTextPreview(sessionId, localPath),
         sftpReadText(sessionId, remotePath, channelUser).then(
@@ -330,6 +338,7 @@ export function useSftpTransfers(
         remoteText,
         remoteReadFailure: remoteRead.failure,
         remoteSize,
+        overwrite,
       });
       return "conflict";
     } catch (err) {
@@ -396,7 +405,7 @@ export function useSftpTransfers(
     localPath: string,
     remoteDir: string,
     folderName: string,
-    confirmedOverwrites: string[],
+    confirmedOverwrites: OverwriteTargetDto[],
   ) => {
     showToast({ kind: "info", message: t("fileBrowser.uploadFolder") + ": " + folderName + modeSuffix });
     try {
@@ -441,10 +450,10 @@ export function useSftpTransfers(
 
   const handleConfirmUpload = () => {
     if (!uploadConflict) return;
-    const { localPath, remotePath } = uploadConflict;
+    const { localPath, remotePath, overwrite } = uploadConflict;
     setUploadConflict(null);
     // The user saw the preview of this overwrite (Issue #2270).
-    sftpUpload(sessionId, localPath, remotePath, channelUser, true)
+    sftpUpload(sessionId, localPath, remotePath, channelUser, overwrite)
       .then(() => {
         notifyOk("fileToasts.uploadedFile", { name: localBaseName(localPath) });
         load(path);

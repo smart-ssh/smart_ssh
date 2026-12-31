@@ -63,7 +63,8 @@ describe("file dialog anatomy (#1386)", () => {
           localPreview: { text: null, size: 2048 },
           remoteText: null,
           remoteReadFailure: null,
-          remoteSize: 1024,
+          overwrite: { linkTarget: null, inPlace: false },
+        remoteSize: 1024,
         }}
         elevated={false}
         elevatedUser={null}
@@ -89,6 +90,7 @@ describe("file dialog anatomy (#1386)", () => {
           remoteText: null,
           remoteReadFailure: null,
           remoteChangedSinceDownload: false,
+          overwrite: { linkTarget: null, inPlace: false },
         } as never}
         uploadAs={null}
         sessionElevatedUser={null}

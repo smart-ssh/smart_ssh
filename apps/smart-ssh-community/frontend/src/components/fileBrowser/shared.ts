@@ -2,7 +2,7 @@ import { detectFallbackPlatform, platformCapabilities } from "../../lib/platform
 import type { HideableFileColumn } from "../../settings/layoutSettings";
 import type { RateState } from "../../lib/transferRate";
 import type { PreviewReadFailure } from "../../lib/previewReadFailure";
-import type { LocalFilePreviewDto, RemoteEntryDto } from "../../api/types";
+import type { LocalFilePreviewDto, RemoteEntryDto, ConfirmedOverwriteDto } from "../../api/types";
 
 /** Display order of the hideable columns (Name comes first). */
 export const COLUMN_ORDER: readonly HideableFileColumn[] = ["size", "permissions", "modified", "owner"];
@@ -96,4 +96,6 @@ export interface UploadConflict {
   /** Why `remoteText` is `null`. */
   remoteReadFailure: PreviewReadFailure | null;
   remoteSize: number;
+  /** Issue #2275: sent with the confirmed upload. */
+  overwrite: ConfirmedOverwriteDto;
 }

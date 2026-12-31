@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Button, DialogFrame, Icon } from "../ui";
+import { InPlaceNotice } from "./OverwriteNotes";
 import type { useSftpTransfers } from "./useSftpTransfers";
 
 type FolderConfirm = NonNullable<ReturnType<typeof useSftpTransfers>["folderConfirm"]>;
@@ -36,9 +37,22 @@ export function FolderConfirmDialog({
           count: folderConfirm.preview.overwrites.length,
         })}
       </p>
+      {folderConfirm.preview.overwrites.some((file) => file.inPlace) && <InPlaceNotice />}
       <ul className="max-h-48 overflow-y-auto border border-border bg-surface-sunken px-2 py-1.5 font-mono text-xs break-all text-fg-muted">
-        {folderConfirm.preview.overwrites.map((p) => (
-          <li key={p}>{p}</li>
+        {folderConfirm.preview.overwrites.map((file) => (
+          <li key={file.path}>
+            {file.path}
+            {file.linkTarget !== null && (
+              <span className="block pl-3 font-sans">
+                {t("fileBrowser.overwriteLink", { path: file.linkTarget })}
+              </span>
+            )}
+            {file.inPlace && (
+              <span className="block pl-3 font-sans text-warning-fg-soft">
+                {t("fileBrowser.folderUpload.inPlaceEntry")}
+              </span>
+            )}
+          </li>
         ))}
       </ul>
     </DialogFrame>

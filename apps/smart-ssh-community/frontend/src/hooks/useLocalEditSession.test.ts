@@ -27,6 +27,7 @@ vi.mock("../api/api", async () =>
     sftpStat: vi.fn(),
     sftpReadText: vi.fn(),
     sftpUpload: vi.fn(),
+    sftpOverwritePreview: vi.fn(),
   }),
 );
 
@@ -224,6 +225,7 @@ describe("useLocalEditSession", () => {
       remoteText: "alt",
       remoteReadFailure: null,
       remoteChangedSinceDownload: true,
+      overwrite: { linkTarget: null, inPlace: false },
     });
     expect(readLocalTextPreview).toHaveBeenCalledWith("session-1", "/tmp/edit/nginx.conf");
   });
@@ -288,7 +290,7 @@ describe("useLocalEditSession", () => {
     });
 
     await act(async () => {
-      await result.current.confirmUpload();
+      await result.current.confirmUpload({ linkTarget: null, inPlace: false });
     });
 
     expect(sftpUpload).toHaveBeenCalledWith(
@@ -296,7 +298,7 @@ describe("useLocalEditSession", () => {
       "/tmp/edit/nginx.conf",
       "/etc/nginx.conf",
       null,
-      true,
+      { linkTarget: null, inPlace: false },
     );
     expect(localFileMtime).toHaveBeenLastCalledWith("session-1", "/tmp/edit/nginx.conf");
     expect(result.current.session?.status).toBe("editing");

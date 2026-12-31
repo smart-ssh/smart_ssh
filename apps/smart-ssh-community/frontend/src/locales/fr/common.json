@@ -752,7 +752,15 @@
     "EDIT_COPY_PROGRAM_REFUSED": "Ce programme ne peut pas servir pour un type de fichier : c'est un shell, un interpréteur, un terminal, un planificateur ou un lanceur, un script exécuté par un interpréteur ou un fichier qui n'est pas un programme, il se trouve dans les dossiers de l'application ou le dossier de téléchargement, ou il est introuvable. Choisissez une autre application dans Paramètres → Fichiers.",
     "EDIT_COPY_PROGRAM_TYPE": "Ce type de fichier peut s’exécuter comme un programme et n’est donc pas ouvert avec l’application par défaut. Définissez une application pour ce type dans Paramètres → Fichiers.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "Ce nom de fichier contient un caractère de contrôle (par exemple un saut de ligne) ; le fichier n’est donc ni ouvert, ni copié, ni téléchargé. Renommez le fichier sur le serveur, puis réessayez.",
-    "EDIT_COPY_NO_PROGRAM": "Aucun programme de cet ordinateur n’ouvre ce type de fichier. Définissez une application pour ce type dans Paramètres → Fichiers."
+    "EDIT_COPY_NO_PROGRAM": "Aucun programme de cet ordinateur n’ouvre ce type de fichier. Définissez une application pour ce type dans Paramètres → Fichiers.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "La cible de ce lien n’a pas pu être déterminée (il ne pointe vers aucun fichier, ou le serveur ne sait pas résoudre les liens). Rien n’a été envoyé.",
+    "SFTP_REPLACE_LINK_CHANGED": "Le lien ne pointe plus vers le fichier confirmé. Rien n’a été envoyé ; relancez l’envoi.",
+    "SFTP_REPLACE_NOT_A_FILE": "Seul un fichier ordinaire peut être remplacé, pas un dossier ni un fichier spécial. Rien n’a été envoyé.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Le fichier ne peut plus qu’être écrit sur place, ce que la confirmation n’indiquait pas. Rien n’a été envoyé ; relancez l’envoi.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Avec des droits élevés, un fichier n’est remplacé qu’en entier, ce qui exige un dossier accessible en écriture et les mêmes propriétaire et groupe. Le fichier est inchangé ; envoyez sans droits élevés ou choisissez un autre dossier.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Le nouveau fichier n’a pas pu recevoir les droits, le propriétaire et le groupe de l’ancien. L’ancien fichier est inchangé.",
+    "SFTP_REPLACE_RENAME_FAILED": "L’ancien fichier a été supprimé, mais le nouveau n’a pas pu être renommé. Le nouveau contenu se trouve sous son nom temporaire ; renommez-le sur le serveur",
+    "SFTP_REPLACE_TEMP_LEFT": "Un fichier temporaire n’a pas pu être supprimé ; supprimez-le sur le serveur"
   },
   "mcpServer": {
     "hint": "Des clients MCP externes peuvent l’utiliser pour proposer des commandes, des lectures/écritures de fichiers et des mises à jour de notes sur les serveurs autorisés — chaque demande exige toujours une confirmation dans l’application, indépendamment des règles d’autorisation existantes.",
@@ -1269,7 +1277,8 @@
         "notGranted": "non couvert par votre sélection",
         "overwriteNotConfirmed": "existe sur le serveur, écrasement non confirmé"
       },
-      "uploaded": "Envoyés"
+      "uploaded": "Envoyés",
+      "inPlaceEntry": "Écrit sur place : peut rester incomplet."
     },
     "uploadConflict": {
       "title": "Écraser le fichier ?",
@@ -1366,7 +1375,9 @@
     },
     "transferChown": "Changement du propriétaire de {{name}}",
     "stopProgress": "Progression",
-    "noTextDiff": "Aucun diff texte possible (fichier binaire ou trop volumineux)."
+    "noTextDiff": "Aucun diff texte possible (fichier binaire ou trop volumineux).",
+    "overwriteLink": "Ceci est un lien. Le fichier vers lequel il pointe est remplacé : {{path}}",
+    "overwriteInPlace": "Le fichier ne peut pas être remplacé en entier ici : le nouveau contenu est écrit dedans. Un envoi interrompu ou échoué peut le laisser incomplet."
   },
   "chat": {
     "jumpToLatest": "Aller au dernier message",

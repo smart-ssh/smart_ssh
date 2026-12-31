@@ -429,12 +429,27 @@ export interface FolderFailedEntryDto {
   errorCode?: string;
 }
 
+/** Issue #2275: what the overwrite confirmation shows about one existing
+ * file. It is sent back with the confirmed upload, which compares it with what
+ * it finds. */
+export interface ConfirmedOverwriteDto {
+  /** The file the link at the chosen path leads to; `null` for no link. */
+  linkTarget: string | null;
+  /** Written into the existing file: a stopped upload can leave it incomplete. */
+  inPlace: boolean;
+}
+
+/** One existing file a folder upload would overwrite. */
+export interface OverwriteTargetDto extends ConfirmedOverwriteDto {
+  path: string;
+}
+
 export interface FolderUploadPreviewDto {
   folderName: string;
   fileCount: number;
   folderCount: number;
-  /** Remote paths of existing files the upload would overwrite. */
-  overwrites: string[];
+  /** Existing remote files the upload would overwrite. */
+  overwrites: OverwriteTargetDto[];
   skipped: FolderSkippedEntryDto[];
 }
 

@@ -292,29 +292,29 @@ pub async fn begin_replacement(
             });
         }
     }
-    let refused = |message: String, code| BeginFailure {
-        error: Box::new(CommandError::with_code(message, code)),
+    let refused = |error: CommandError| BeginFailure {
+        error: Box::new(error),
         leftover: None,
         open_sent: true,
     };
     if sftp.runs_elevated() {
-        return Err(refused(
+        return Err(refused(CommandError::with_code(
             format!(
                 "{}: with elevated rights a file is only replaced as a whole, which needs a \
                  writable folder and the same owner and group",
                 target.path
             ),
             REPLACE_ELEVATED_NOT_POSSIBLE,
-        ));
+        )));
     }
     if !confirmed.in_place {
-        return Err(refused(
+        return Err(refused(CommandError::with_code(
             format!(
                 "{} can only be written in place now, which was not confirmed",
                 target.path
             ),
             REPLACE_IN_PLACE_UNCONFIRMED,
-        ));
+        )));
     }
     Ok(Replacement::InPlace { path: target.path })
 }

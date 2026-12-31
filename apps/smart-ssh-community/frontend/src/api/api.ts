@@ -28,7 +28,9 @@ import type {
   KeychainStatusDto,
   KeyFileFactsDto,
   LocalFilePreviewDto,
+  ConfirmedOverwriteDto,
   FolderUploadPreviewDto,
+  OverwriteTargetDto,
   FolderUploadSummaryDto,
   McpServerSettingsDto,
   NoteRevisionDto,
@@ -635,14 +637,24 @@ export const sftpDownloadDir = (
  * (s. `crate::commands::sftp_upload`). Issue #2270: without `overwrite` the
  * upload only creates a new file; a taken name ends with
  * `SSH_SFTP_ALREADY_EXISTS` and changes nothing. Pass `overwrite` only after
- * the user confirmed the overwrite preview. */
+ * the user confirmed the overwrite preview: what `sftpOverwritePreview` said
+ * (issue #2275). */
 export const sftpUpload = (
   sessionId: string,
   localPath: string,
   remotePath: string,
   elevatedUser: string | null = null,
-  overwrite = false,
+  overwrite: ConfirmedOverwriteDto | null = null,
 ) => invoke<void>("sftp_upload", { sessionId, localPath, remotePath, overwrite, elevatedUser });
+
+/** Issue #2275: what the confirmation before overwriting `path` has to say;
+ * `null` if nothing is there. Rejects where nothing would be uploaded (a link
+ * without a determinable target, a folder, a special file). */
+export const sftpOverwritePreview = (
+  sessionId: string,
+  path: string,
+  elevatedUser: string | null = null,
+) => invoke<ConfirmedOverwriteDto | null>("sftp_overwrite_preview", { sessionId, path, elevatedUser });
 
 /** Issue #89: the upload button's native open dialog, run in the backend.
  * Only a title goes in; the picked paths come back already granted to this
@@ -680,7 +692,7 @@ export const sftpUploadFolder = (
   sessionId: string,
   localPath: string,
   remoteDir: string,
-  confirmedOverwrites: string[],
+  confirmedOverwrites: OverwriteTargetDto[],
   elevatedUser: string | null = null,
 ) =>
   invoke<FolderUploadSummaryDto>("sftp_upload_folder", {

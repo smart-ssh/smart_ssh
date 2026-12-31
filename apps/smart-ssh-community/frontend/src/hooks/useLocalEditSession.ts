@@ -11,6 +11,7 @@ import {
   sftpOpenForEditing,
   sftpReadText,
   sftpStat,
+  sftpOverwritePreview,
   sftpUpload,
 } from "../api/api";
 import { translateErrorCode } from "../api/errorCodes";
@@ -19,7 +20,7 @@ import {
   loadFileTypeApps,
 } from "../settings/fileTypeSettings";
 import { classifyPreviewReadFailure, type PreviewReadFailure } from "../lib/previewReadFailure";
-import type { RemoteEntryDto } from "../api/types";
+import type { RemoteEntryDto, ConfirmedOverwriteDto } from "../api/types";
 
 /** Spec 0054, Teil 4: wie oft auf eine lokale Änderung der Bearbeitungskopie
  * geprüft wird. Ein Sekundenwert im niedrigen einstelligen Bereich ist für
@@ -55,6 +56,8 @@ export interface UploadOffer {
    * stillschweigend als "unverändert" werten, wenn es nicht sicher
    * feststellbar ist). */
   remoteChangedSinceDownload: boolean;
+  /** Issue #2275: shown in the dialog and sent with the upload. */
+  overwrite: ConfirmedOverwriteDto;
 }
 
 /** Whether `text` has only ASCII characters (an extension outside ASCII is
@@ -179,6 +182,11 @@ export function useLocalEditSession(sessionId: string) {
     // Issue #656: `asUser` is the identity the user explicitly chose for this
     // upload (see `confirmUpload`); `undefined` keeps the session's own.
     const user = asUser === undefined ? session.elevatedUser : asUser;
+    // Issue #2275: first, and alone: it refuses what is never overwritten.
+    const overwrite = (await sftpOverwritePreview(sessionId, session.entry.path, user)) ?? {
+      linkTarget: null,
+      inPlace: false,
+    };
     const [localPreview, remoteEntry, remoteRead] = await Promise.all([
       readLocalTextPreview(sessionId, session.localPath),
       sftpStat(sessionId, session.entry.path, user).catch(() => null),
@@ -202,6 +210,7 @@ export function useLocalEditSession(sessionId: string) {
       remoteText,
       remoteReadFailure: remoteRead.failure,
       remoteChangedSinceDownload,
+      overwrite,
     };
     },
     [session, sessionId],
@@ -210,7 +219,7 @@ export function useLocalEditSession(sessionId: string) {
   /** Liefert `null` bei Erfolg, sonst die Fehlermeldung (Spec 0067, Teil B:
    * der Aufrufer zeigt daraus eine Meldung). */
   const confirmUpload = useCallback(
-    async (asUser?: string | null): Promise<string | null> => {
+    async (overwrite: ConfirmedOverwriteDto, asUser?: string | null): Promise<string | null> => {
     if (!session) return null;
     // Issue #656: after an identity change the caller passes the CURRENT
     // identity explicitly (the "Upload as <user>" click). Without it the
@@ -220,7 +229,7 @@ export function useLocalEditSession(sessionId: string) {
     setSession((prev) => (prev ? { ...prev, status: "uploading", error: null } : prev));
     try {
       // The user saw the preview of this overwrite (Issue #2270).
-      await sftpUpload(sessionId, session.localPath, session.entry.path, user, true);
+      await sftpUpload(sessionId, session.localPath, session.entry.path, user, overwrite);
       const uploadedMtime = await localFileMtime(sessionId, session.localPath);
       lastSeenMtimeRef.current = uploadedMtime;
       remoteModifiedAtDownloadRef.current = await sftpStat(sessionId, session.entry.path, user)

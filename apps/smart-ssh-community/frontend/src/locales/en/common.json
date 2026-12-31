@@ -749,7 +749,15 @@
     "EDIT_COPY_PROGRAM_REFUSED": "This program cannot be used for a file type: it is a shell, interpreter, terminal, scheduler or launcher, is a script run by an interpreter or not a program file, is in the app's own folders or the download folder, or was not found. Choose another application under Settings → Files.",
     "EDIT_COPY_PROGRAM_TYPE": "This file type can run as a program, so it is not opened with the system default. Set an application for this type under Settings → Files.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "This file name contains a control character (such as a line break), so the file is not opened, copied or downloaded. Rename the file on the server and try again.",
-    "EDIT_COPY_NO_PROGRAM": "No program on this computer opens this file type. Set an application for this type under Settings → Files."
+    "EDIT_COPY_NO_PROGRAM": "No program on this computer opens this file type. Set an application for this type under Settings → Files.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "The target of this link could not be determined (it points to no file, or the server cannot resolve links). Nothing was uploaded.",
+    "SFTP_REPLACE_LINK_CHANGED": "The link no longer points to the file you confirmed. Nothing was uploaded; start the upload again.",
+    "SFTP_REPLACE_NOT_A_FILE": "Only a regular file can be replaced, not a folder or a special file. Nothing was uploaded.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "The file can now only be written in place, which you were not told. Nothing was uploaded; start the upload again.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "With elevated rights a file is only replaced as a whole, which needs a writable folder and the same owner and group. The file is unchanged; upload without elevated rights or choose another folder.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "The new file could not be given the permissions, owner and group of the old one. The old file is unchanged.",
+    "SFTP_REPLACE_RENAME_FAILED": "The old file was removed, but the new one could not be renamed. The new content is under its temporary name; rename it on the server",
+    "SFTP_REPLACE_TEMP_LEFT": "A temporary file could not be removed; delete it on the server"
   },
   "mcpServer": {
     "hint": "External MCP clients can use this to propose commands, file reads/writes, and note updates on allow-listed servers — every request always requires confirmation in the app, regardless of existing allow rules.",
@@ -1258,7 +1266,8 @@
         "notGranted": "not covered by your selection",
         "overwriteNotConfirmed": "exists on the server, overwrite not confirmed"
       },
-      "uploaded": "Uploaded"
+      "uploaded": "Uploaded",
+      "inPlaceEntry": "Written in place: can be left incomplete."
     },
     "uploadConflict": {
       "title": "Overwrite file?",
@@ -1355,7 +1364,9 @@
     },
     "transferChown": "Changing owner of {{name}}",
     "stopProgress": "Progress",
-    "noTextDiff": "No text diff possible (binary file or too large)."
+    "noTextDiff": "No text diff possible (binary file or too large).",
+    "overwriteLink": "This is a link. The file it points to is replaced: {{path}}",
+    "overwriteInPlace": "The file cannot be replaced as a whole here, so the new content is written into it. A stopped or failed upload can leave it incomplete."
   },
   "chat": {
     "jumpToLatest": "Jump to latest message",

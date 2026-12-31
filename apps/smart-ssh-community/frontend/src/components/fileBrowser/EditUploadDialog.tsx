@@ -4,6 +4,7 @@ import { formatBytes } from "../../lib/format";
 import type { UploadOffer } from "../../hooks/useLocalEditSession";
 import { NoteDiffPreview } from "../NoteDiffPreview";
 import { DialogRows } from "./DialogRows";
+import { OverwriteNotes } from "./OverwriteNotes";
 import { Button, DialogFrame, Icon } from "../ui";
 
 interface EditUploadDialogProps {
@@ -50,6 +51,7 @@ export function EditUploadDialog({
           {t("fileBrowser.localEdit.remoteChanged")}
         </p>
       )}
+      <OverwriteNotes overwrite={offer.overwrite} />
       {offer.localText !== null && offer.remoteText !== null ? (
         <NoteDiffPreview previousContent={offer.remoteText} newContent={offer.localText} />
       ) : (

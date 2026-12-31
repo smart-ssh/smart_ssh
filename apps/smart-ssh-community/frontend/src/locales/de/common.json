@@ -749,7 +749,15 @@
     "EDIT_COPY_PROGRAM_REFUSED": "Dieses Programm kann nicht für einen Dateityp verwendet werden: Es ist eine Shell, ein Interpreter, ein Terminal, ein Planer oder Starter, ein von einem Interpreter ausgeführtes Skript oder keine Programmdatei, liegt in den eigenen Ordnern der App oder im Download-Ordner oder wurde nicht gefunden. Wähle unter Einstellungen → Dateien ein anderes Programm.",
     "EDIT_COPY_PROGRAM_TYPE": "Dieser Dateityp kann als Programm laufen und wird nicht mit dem Standardprogramm geöffnet. Lege unter Einstellungen → Dateien ein Programm für diesen Dateityp fest.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "Dieser Dateiname enthält ein Steuerzeichen (etwa einen Zeilenumbruch), daher wird die Datei weder geöffnet, kopiert noch heruntergeladen. Benenne die Datei auf dem Server um und versuche es erneut.",
-    "EDIT_COPY_NO_PROGRAM": "Kein Programm auf diesem Computer öffnet diesen Dateityp. Lege unter Einstellungen → Dateien ein Programm für diesen Dateityp fest."
+    "EDIT_COPY_NO_PROGRAM": "Kein Programm auf diesem Computer öffnet diesen Dateityp. Lege unter Einstellungen → Dateien ein Programm für diesen Dateityp fest.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Das Ziel dieses Links lässt sich nicht bestimmen (er zeigt auf keine Datei, oder der Server kann Links nicht auflösen). Es wurde nichts hochgeladen.",
+    "SFTP_REPLACE_LINK_CHANGED": "Der Link zeigt nicht mehr auf die bestätigte Datei. Es wurde nichts hochgeladen; starte den Upload erneut.",
+    "SFTP_REPLACE_NOT_A_FILE": "Nur eine normale Datei kann ersetzt werden, kein Ordner und keine Spezialdatei. Es wurde nichts hochgeladen.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Die Datei lässt sich jetzt nur noch direkt beschreiben, was die Bestätigung nicht gesagt hat. Es wurde nichts hochgeladen; starte den Upload erneut.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Mit erhöhten Rechten wird eine Datei nur als Ganzes ersetzt; dafür braucht es einen beschreibbaren Ordner und denselben Besitzer und dieselbe Gruppe. Die Datei ist unverändert; lade ohne erhöhte Rechte hoch oder wähle einen anderen Ordner.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Die neue Datei konnte die Rechte, den Besitzer und die Gruppe der alten nicht bekommen. Die alte Datei ist unverändert.",
+    "SFTP_REPLACE_RENAME_FAILED": "Die alte Datei wurde entfernt, aber die neue ließ sich nicht umbenennen. Der neue Inhalt liegt unter dem temporären Namen; benenne ihn auf dem Server um",
+    "SFTP_REPLACE_TEMP_LEFT": "Eine temporäre Datei ließ sich nicht entfernen; lösche sie auf dem Server"
   },
   "mcpServer": {
     "hint": "Externe MCP-Clients können darüber Kommandos, Datei-Lese-/Schreibzugriffe und Notiz-Aktualisierungen auf freigegebenen Servern vorschlagen — jede Anfrage landet immer bei einer Bestätigung in der App, unabhängig von bestehenden Allow-Regeln.",
@@ -1258,7 +1266,8 @@
         "notGranted": "nicht von deiner Auswahl abgedeckt",
         "overwriteNotConfirmed": "existiert auf dem Server, Überschreiben nicht bestätigt"
       },
-      "uploaded": "Hochgeladen"
+      "uploaded": "Hochgeladen",
+      "inPlaceEntry": "Wird direkt beschrieben: kann unvollständig bleiben."
     },
     "uploadConflict": {
       "title": "Datei überschreiben?",
@@ -1355,7 +1364,9 @@
     },
     "transferChown": "Besitzer ändern: {{name}}",
     "stopProgress": "Fortschritt",
-    "noTextDiff": "Kein Text-Diff möglich (Binärdatei oder zu groß)."
+    "noTextDiff": "Kein Text-Diff möglich (Binärdatei oder zu groß).",
+    "overwriteLink": "Dies ist ein Link. Ersetzt wird die Datei, auf die er zeigt: {{path}}",
+    "overwriteInPlace": "Die Datei lässt sich hier nicht als Ganzes ersetzen; der neue Inhalt wird in die vorhandene Datei geschrieben. Ein abgebrochener oder gescheiterter Upload kann sie unvollständig hinterlassen."
   },
   "chat": {
     "jumpToLatest": "Zur neuesten Nachricht",

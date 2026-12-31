@@ -1,6 +1,7 @@
 import { useState, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { commandErrorMessage } from "../../api/api";
+
+import { commandErrorText } from "../../api/errorCodes";
 import { showToast } from "../../buses/toastBus";
 import type { RemoteEntryDto } from "../../api/types";
 import { useLocalEditSession, type UploadOffer } from "../../hooks/useLocalEditSession";
@@ -78,7 +79,7 @@ export function useLocalEditFlow(
     localEdit
       .buildUploadOffer(target ? target.user : undefined)
       .then((offer) => setEditUploadOffer(offer))
-      .catch((err) => setError(commandErrorMessage(err)));
+      .catch((err) => setError(commandErrorText(t, err)));
   };
 
   /** Dismisses the upload offer dialog without uploading. */
@@ -91,6 +92,8 @@ export function useLocalEditFlow(
    * listing. The toast is shown on success only; a failure stays in the edit
    * footer. */
   const handleConfirmEditUpload = () => {
+    if (!editUploadOffer) return;
+    const { overwrite } = editUploadOffer;
     setEditUploadOffer(null);
     const name = localEdit.session?.entry.name ?? "";
     // The mode suffix comes from the edit session (the identity the upload
@@ -100,7 +103,7 @@ export function useLocalEditFlow(
     setEditUploadAs(null);
     const editSuffix = editUser ? t("fileToasts.asElevated", { user: editUser }) : "";
     editUploadingNameRef.current = name;
-    localEdit.confirmUpload(asOther ? asOther.user : undefined).then((error) => {
+    localEdit.confirmUpload(overwrite, asOther ? asOther.user : undefined).then((error) => {
       editUploadingNameRef.current = null;
       // Issue #655: a failure is shown only in the edit footer (no toast).
       if (error === null) {

@@ -1114,7 +1114,7 @@ describe("FileBrowserPanel server-modifying actions (Spec 0054, Teil 3)", () => 
 
     fireEvent.click(screen.getByText("Überschreiben"));
     await waitFor(() =>
-      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/local/a.txt", "a.txt", null, true),
+      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/local/a.txt", "a.txt", null, { linkTarget: null, inPlace: false }),
     );
     // Issue #89: the preview names its session, so the backend can check the
     // path against that session's grants.
@@ -1173,11 +1173,11 @@ describe("FileBrowserPanel server-modifying actions (Spec 0054, Teil 3)", () => 
   });
 
   // Issue #128: folder upload.
-  const folderPreview = (overwrites: string[] = []) => ({
+  const folderPreview = (paths: string[] = []) => ({
     folderName: "proj",
     fileCount: 2,
     folderCount: 1,
-    overwrites,
+    overwrites: paths.map((path) => ({ path, linkTarget: null, inPlace: false })),
     skipped: [],
   });
   const folderSummary = {
@@ -1226,7 +1226,7 @@ describe("FileBrowserPanel server-modifying actions (Spec 0054, Teil 3)", () => 
         "session-1",
         "/local/proj",
         ".",
-        ["proj/a.txt", "proj/b.txt"],
+        ["proj/a.txt", "proj/b.txt"].map((path) => ({ path, linkTarget: null, inPlace: false })),
         null,
       ),
     );
@@ -2031,7 +2031,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
       await confirmDialog(/Lokale Änderungen hochladen\?/);
 
       expect(sftpUpload).toHaveBeenCalledTimes(1);
-      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", null, true);
+      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", null, { linkTarget: null, inPlace: false });
       // The session now belongs to the new identity: no mismatch banner left.
       expect(screen.queryByText(/der erhöhte Modus ist jetzt aus/)).not.toBeInTheDocument();
     } finally {
@@ -2067,7 +2067,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
       fireEvent.click(within(bar).getByRole("button", { name: "Als root hochladen" }));
       await confirmDialog(/Lokale Änderungen als root hochladen\?/);
 
-      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", "root", true);
+      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", "root", { linkTarget: null, inPlace: false });
       expect(sftpUpload).not.toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", null, true);
     } finally {
       vi.useRealTimers();

@@ -755,7 +755,15 @@
     "EDIT_COPY_PROGRAM_REFUSED": "Tento program nelze použít pro typ souboru: je to shell, interpret, terminál, plánovač nebo spouštěč, skript spouštěný interpretem nebo není programový soubor, leží ve vlastních složkách aplikace nebo ve složce stažených souborů, nebo nebyl nalezen. Vyberte jinou aplikaci v části Nastavení → Soubory.",
     "EDIT_COPY_PROGRAM_TYPE": "Tento typ souboru může běžet jako program, proto se neotevře ve výchozí aplikaci. Nastavte pro tento typ aplikaci v části Nastavení → Soubory.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "Název tohoto souboru obsahuje řídicí znak (například zalomení řádku), proto se soubor neotevře, nezkopíruje ani nestáhne. Přejmenujte soubor na serveru a zkuste to znovu.",
-    "EDIT_COPY_NO_PROGRAM": "Žádný program v tomto počítači tento typ souboru neotevře. Nastavte pro tento typ aplikaci v části Nastavení → Soubory."
+    "EDIT_COPY_NO_PROGRAM": "Žádný program v tomto počítači tento typ souboru neotevře. Nastavte pro tento typ aplikaci v části Nastavení → Soubory.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Cíl tohoto odkazu se nepodařilo určit (neukazuje na žádný soubor nebo server neumí odkazy vyhodnotit). Nic nebylo nahráno.",
+    "SFTP_REPLACE_LINK_CHANGED": "Odkaz už neukazuje na potvrzený soubor. Nic nebylo nahráno; spusťte nahrávání znovu.",
+    "SFTP_REPLACE_NOT_A_FILE": "Nahradit lze jen běžný soubor, ne složku ani speciální soubor. Nic nebylo nahráno.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Soubor teď lze pouze zapsat přímo, o čemž potvrzení neinformovalo. Nic nebylo nahráno; spusťte nahrávání znovu.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Se zvýšenými oprávněními se soubor nahrazuje jen jako celek, k čemuž je potřeba zapisovatelná složka a stejný vlastník i skupina. Soubor se nezměnil; nahrajte bez zvýšených oprávnění nebo zvolte jinou složku.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Novému souboru se nepodařilo nastavit oprávnění, vlastníka a skupinu starého. Starý soubor se nezměnil.",
+    "SFTP_REPLACE_RENAME_FAILED": "Starý soubor byl odstraněn, ale nový se nepodařilo přejmenovat. Nový obsah je pod dočasným názvem; přejmenujte jej na serveru",
+    "SFTP_REPLACE_TEMP_LEFT": "Dočasný soubor se nepodařilo odstranit; smažte jej na serveru"
   },
   "mcpServer": {
     "hint": "Externí klienti MCP mohou prostřednictvím toho navrhovat příkazy, čtení/zápisy souborů a aktualizace poznámek na povolených serverech — každý požadavek vždy vyžaduje potvrzení v aplikaci, bez ohledu na stávající pravidla povolení.",
@@ -1280,7 +1288,8 @@
         "notGranted": "není zahrnuto ve vašem výběru",
         "overwriteNotConfirmed": "existuje na serveru, přepsání nepotvrzeno"
       },
-      "uploaded": "Nahráno"
+      "uploaded": "Nahráno",
+      "inPlaceEntry": "Zapisuje se přímo: může zůstat neúplný."
     },
     "uploadConflict": {
       "title": "Přepsat soubor?",
@@ -1377,7 +1386,9 @@
     },
     "transferChown": "Změna vlastníka {{name}}",
     "stopProgress": "Průběh",
-    "noTextDiff": "Textový rozdíl nelze zobrazit (binární soubor nebo příliš velký)."
+    "noTextDiff": "Textový rozdíl nelze zobrazit (binární soubor nebo příliš velký).",
+    "overwriteLink": "Toto je odkaz. Nahrazuje se soubor, na který ukazuje: {{path}}",
+    "overwriteInPlace": "Soubor zde nelze nahradit jako celek, proto se nový obsah zapisuje přímo do něj. Zastavené nebo neúspěšné nahrávání jej může nechat neúplný."
   },
   "chat": {
     "jumpToLatest": "Přejít na nejnovější zprávu",

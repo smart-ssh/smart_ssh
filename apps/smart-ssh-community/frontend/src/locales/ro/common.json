@@ -752,7 +752,15 @@
     "EDIT_COPY_PROGRAM_REFUSED": "Acest program nu poate fi folosit pentru un tip de fișier: este un shell, interpretor, terminal, planificator sau lansator, este un script rulat de un interpretor sau nu este un fișier de program, se află în folderele proprii ale aplicației sau în folderul de descărcări, sau nu a fost găsit. Alege altă aplicație în Setări → Fișiere.",
     "EDIT_COPY_PROGRAM_TYPE": "Acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită. Setați o aplicație pentru acest tip în Setări → Fișiere.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "Numele acestui fișier conține un caracter de control (de exemplu o trecere la rând nou), deci fișierul nu este deschis, copiat sau descărcat. Redenumiți fișierul pe server și încercați din nou.",
-    "EDIT_COPY_NO_PROGRAM": "Niciun program de pe acest computer nu deschide acest tip de fișier. Setați o aplicație pentru acest tip în Setări → Fișiere."
+    "EDIT_COPY_NO_PROGRAM": "Niciun program de pe acest computer nu deschide acest tip de fișier. Setați o aplicație pentru acest tip în Setări → Fișiere.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Ținta acestei legături nu a putut fi determinată (nu duce la niciun fișier sau serverul nu poate rezolva legături). Nu s-a încărcat nimic.",
+    "SFTP_REPLACE_LINK_CHANGED": "Legătura nu mai duce la fișierul confirmat. Nu s-a încărcat nimic; porniți din nou încărcarea.",
+    "SFTP_REPLACE_NOT_A_FILE": "Poate fi înlocuit doar un fișier obișnuit, nu un dosar sau un fișier special. Nu s-a încărcat nimic.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Fișierul poate fi acum doar scris direct, lucru pe care confirmarea nu l-a spus. Nu s-a încărcat nimic; porniți din nou încărcarea.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Cu drepturi elevate un fișier este înlocuit doar în întregime, ceea ce cere un dosar cu drept de scriere și același proprietar și grup. Fișierul este neschimbat; încărcați fără drepturi elevate sau alegeți alt dosar.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Noului fișier nu i s-au putut da permisiunile, proprietarul și grupul celui vechi. Fișierul vechi este neschimbat.",
+    "SFTP_REPLACE_RENAME_FAILED": "Fișierul vechi a fost eliminat, dar cel nou nu a putut fi redenumit. Noul conținut se află sub numele temporar; redenumiți-l pe server",
+    "SFTP_REPLACE_TEMP_LEFT": "Un fișier temporar nu a putut fi eliminat; ștergeți-l pe server"
   },
   "mcpServer": {
     "hint": "Clienții MCP externi îl pot folosi pentru a propune comenzi, citiri/scrieri de fișiere și actualizări de notițe pe servere din lista de permise — fiecare cerere necesită întotdeauna confirmare în aplicație, indiferent de regulile de permitere existente.",
@@ -1269,7 +1277,8 @@
         "notGranted": "nu este inclus în selecția dvs.",
         "overwriteNotConfirmed": "există pe server, suprascrierea nu a fost confirmată"
       },
-      "uploaded": "Încărcate"
+      "uploaded": "Încărcate",
+      "inPlaceEntry": "Scris direct: poate rămâne incomplet."
     },
     "uploadConflict": {
       "title": "Suprascrieți fișierul?",
@@ -1366,7 +1375,9 @@
     },
     "transferChown": "Se schimbă proprietarul pentru {{name}}",
     "stopProgress": "Progres",
-    "noTextDiff": "Diferența de text nu este posibilă (fișier binar sau prea mare)."
+    "noTextDiff": "Diferența de text nu este posibilă (fișier binar sau prea mare).",
+    "overwriteLink": "Aceasta este o legătură. Este înlocuit fișierul la care duce: {{path}}",
+    "overwriteInPlace": "Aici fișierul nu poate fi înlocuit în întregime, așa că noul conținut este scris în el. O încărcare oprită sau eșuată îl poate lăsa incomplet."
   },
   "chat": {
     "jumpToLatest": "Mergi la cel mai recent mesaj",

@@ -752,7 +752,15 @@
     "EDIT_COPY_PROGRAM_REFUSED": "Questo programma non può essere usato per un tipo di file: è una shell, un interprete, un terminale, un pianificatore o un launcher, è uno script eseguito da un interprete o non è un file di programma, si trova nelle cartelle dell'app o nella cartella dei download, oppure non è stato trovato. Scegli un'altra applicazione in Impostazioni → File.",
     "EDIT_COPY_PROGRAM_TYPE": "Questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’applicazione predefinita. Imposta un’app per questo tipo in Impostazioni → File.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "Il nome di questo file contiene un carattere di controllo (ad esempio un a capo), quindi il file non viene aperto, copiato né scaricato. Rinomina il file sul server e riprova.",
-    "EDIT_COPY_NO_PROGRAM": "Nessun programma su questo computer apre questo tipo di file. Imposta un’app per questo tipo in Impostazioni → File."
+    "EDIT_COPY_NO_PROGRAM": "Nessun programma su questo computer apre questo tipo di file. Imposta un’app per questo tipo in Impostazioni → File.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Non è stato possibile determinare la destinazione di questo collegamento (non punta ad alcun file o il server non sa risolvere i collegamenti). Non è stato caricato nulla.",
+    "SFTP_REPLACE_LINK_CHANGED": "Il collegamento non punta più al file confermato. Non è stato caricato nulla; riavvia il caricamento.",
+    "SFTP_REPLACE_NOT_A_FILE": "Si può sostituire solo un file normale, non una cartella né un file speciale. Non è stato caricato nulla.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Ora il file può solo essere scritto sul posto, cosa che la conferma non diceva. Non è stato caricato nulla; riavvia il caricamento.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Con privilegi elevati un file viene sostituito solo per intero: servono una cartella scrivibile e gli stessi proprietario e gruppo. Il file è invariato; carica senza privilegi elevati o scegli un’altra cartella.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Non è stato possibile assegnare al nuovo file permessi, proprietario e gruppo di quello vecchio. Il vecchio file è invariato.",
+    "SFTP_REPLACE_RENAME_FAILED": "Il vecchio file è stato rimosso, ma non è stato possibile rinominare quello nuovo. Il nuovo contenuto si trova sotto il nome temporaneo; rinominalo sul server",
+    "SFTP_REPLACE_TEMP_LEFT": "Non è stato possibile rimuovere un file temporaneo; eliminalo sul server"
   },
   "mcpServer": {
     "hint": "I client MCP esterni possono usarlo per proporre comandi, letture/scritture di file e aggiornamenti di note sui server in elenco consentito; ogni richiesta richiede sempre conferma nell'app, indipendentemente dalle regole di consenso esistenti.",
@@ -1269,7 +1277,8 @@
         "notGranted": "non coperto dalla sua selezione",
         "overwriteNotConfirmed": "esiste sul server, sovrascrittura non confermata"
       },
-      "uploaded": "Caricati"
+      "uploaded": "Caricati",
+      "inPlaceEntry": "Scritto sul posto: può restare incompleto."
     },
     "uploadConflict": {
       "title": "Sovrascrivere il file?",
@@ -1366,7 +1375,9 @@
     },
     "transferChown": "Cambio del proprietario di {{name}}",
     "stopProgress": "Avanzamento",
-    "noTextDiff": "Diff di testo non possibile (file binario o troppo grande)."
+    "noTextDiff": "Diff di testo non possibile (file binario o troppo grande).",
+    "overwriteLink": "Questo è un collegamento. Viene sostituito il file a cui punta: {{path}}",
+    "overwriteInPlace": "Qui il file non può essere sostituito per intero, quindi il nuovo contenuto viene scritto al suo interno. Un caricamento interrotto o non riuscito può lasciarlo incompleto."
   },
   "chat": {
     "jumpToLatest": "Vai al messaggio più recente",

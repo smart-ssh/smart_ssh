@@ -31,6 +31,7 @@ vi.mock("../../api/api", async () =>
     sftpLocalPathsAreFolders: vi.fn(),
     sftpReadText: vi.fn(),
     sftpUpload: vi.fn(),
+    sftpOverwritePreview: vi.fn(),
     sftpUploadFolder: vi.fn(),
     sftpUploadFolderPreview: vi.fn(),
   }),
@@ -211,7 +212,7 @@ describe("useSftpTransfers", () => {
     expect(sftpUpload).not.toHaveBeenCalled();
     await act(async () => result.current.handleConfirmUpload());
     expect(result.current.uploadConflict).toBeNull();
-    expect(sftpUpload).toHaveBeenCalledWith("s1", "/tmp/f.txt", "/home/u/f.txt", null, true);
+    expect(sftpUpload).toHaveBeenCalledWith("s1", "/tmp/f.txt", "/home/u/f.txt", null, { linkTarget: null, inPlace: false });
   });
 
   it("cancelling the conflict does not upload", async () => {

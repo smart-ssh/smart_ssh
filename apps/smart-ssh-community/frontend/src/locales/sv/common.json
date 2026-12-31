@@ -749,7 +749,15 @@
     "EDIT_COPY_PROGRAM_REFUSED": "Det här programmet kan inte användas för en filtyp: det är ett skal, en tolk, en terminal, en schemaläggare eller en startare, ett skript som körs av en tolk eller inte en programfil, ligger i appens egna mappar eller nedladdningsmappen eller hittades inte. Välj ett annat program under Inställningar → Filer.",
     "EDIT_COPY_PROGRAM_TYPE": "Den här filtypen kan köras som program och öppnas därför inte med standardprogrammet. Välj ett program för den här filtypen under Inställningar → Filer.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "Filnamnet innehåller ett styrtecken (till exempel ett radbrytningstecken), så filen öppnas, kopieras eller laddas inte ned. Byt namn på filen på servern och försök igen.",
-    "EDIT_COPY_NO_PROGRAM": "Inget program på den här datorn öppnar den här filtypen. Välj ett program för den här filtypen under Inställningar → Filer."
+    "EDIT_COPY_NO_PROGRAM": "Inget program på den här datorn öppnar den här filtypen. Välj ett program för den här filtypen under Inställningar → Filer.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Länkens mål kunde inte fastställas (den pekar inte på någon fil, eller så kan servern inte lösa länkar). Inget laddades upp.",
+    "SFTP_REPLACE_LINK_CHANGED": "Länken pekar inte längre på den bekräftade filen. Inget laddades upp; starta uppladdningen igen.",
+    "SFTP_REPLACE_NOT_A_FILE": "Bara en vanlig fil kan ersättas, inte en mapp eller specialfil. Inget laddades upp.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Filen kan nu bara skrivas direkt, vilket bekräftelsen inte sa. Inget laddades upp; starta uppladdningen igen.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Med förhöjda rättigheter ersätts en fil bara i sin helhet, vilket kräver en skrivbar mapp och samma ägare och grupp. Filen är oförändrad; ladda upp utan förhöjda rättigheter eller välj en annan mapp.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Den nya filen kunde inte få den gamlas rättigheter, ägare och grupp. Den gamla filen är oförändrad.",
+    "SFTP_REPLACE_RENAME_FAILED": "Den gamla filen togs bort, men den nya kunde inte byta namn. Det nya innehållet ligger under det tillfälliga namnet; byt namn på servern",
+    "SFTP_REPLACE_TEMP_LEFT": "En tillfällig fil kunde inte tas bort; radera den på servern"
   },
   "mcpServer": {
     "hint": "Externa MCP-klienter kan använda detta för att föreslå kommandon, filläsningar/filskrivningar och anteckningsuppdateringar på tillåtlistade servrar — varje begäran kräver alltid bekräftelse i appen, oavsett befintliga tillåtregler.",
@@ -1258,7 +1266,8 @@
         "notGranted": "ingår inte i ditt urval",
         "overwriteNotConfirmed": "finns på servern, överskrivning inte bekräftad"
       },
-      "uploaded": "Uppladdade"
+      "uploaded": "Uppladdade",
+      "inPlaceEntry": "Skrivs direkt: kan bli ofullständig."
     },
     "uploadConflict": {
       "title": "Skriva över filen?",
@@ -1355,7 +1364,9 @@
     },
     "transferChown": "Ändrar ägare för {{name}}",
     "stopProgress": "Förlopp",
-    "noTextDiff": "Ingen textdiff möjlig (binär fil eller för stor)."
+    "noTextDiff": "Ingen textdiff möjlig (binär fil eller för stor).",
+    "overwriteLink": "Det här är en länk. Filen den pekar på ersätts: {{path}}",
+    "overwriteInPlace": "Filen kan inte ersättas i sin helhet här, så det nya innehållet skrivs in i den. En avbruten eller misslyckad uppladdning kan lämna den ofullständig."
   },
   "chat": {
     "jumpToLatest": "Gå till senaste meddelandet",
