@@ -12,7 +12,7 @@ use ssh_manager_core::profiles::{
 
 use super::test_support::*;
 use super::{
-    generate_session_title_on_disconnect, handle_mcp_action_proposed,
+    generate_session_title_on_disconnect, handle_mcp_action_proposed, should_suggest_note_shrink,
     suggest_note_update_on_disconnect, NoApprovalObserver,
 };
 use crate::confirmation::ConfirmationRegistry;
@@ -49,6 +49,8 @@ async fn test_disconnect_without_ai_sets_no_title_and_suggests_no_note() {
     .await;
 
     assert!(!suggested);
+    // The local large-note hint stays.
+    assert!(should_suggest_note_shrink(suggested, &CLOSE_WITH_SWITCH_ON));
     assert!(!store.has_title(chat_session_id).await.unwrap());
     assert!(emitter.events.lock().unwrap().is_empty());
 }
@@ -167,17 +169,19 @@ async fn test_note_revision_editor_without_a_chat_provider() {
     session.remove_chat_provider_for_tests();
     let store = profile_store_with_server(&session);
 
-    for (persist, expected) in [
-        (
-            false,
-            NoteEditor::Ai {
-                provider: "MCP client".to_string(),
-                model: "unknown".to_string(),
-            },
-        ),
-        (true, NoteEditor::User),
+    let mcp_client = NoteEditor::Ai {
+        provider: "MCP client".to_string(),
+        model: "unknown".to_string(),
+    };
+    // `persist` differs from "not from MCP" in two cases: it must not decide
+    // the author.
+    for (persist, from_mcp, expected) in [
+        (false, true, mcp_client.clone()),
+        (true, true, mcp_client),
+        (true, false, NoteEditor::User),
+        (false, false, NoteEditor::User),
     ] {
-        let content = format!("note {persist}");
+        let content = format!("note {persist} {from_mcp}");
         assert!(
             super::notes::execute_note_update(
                 &session,
@@ -188,6 +192,7 @@ async fn test_note_revision_editor_without_a_chat_provider() {
                 &TestEmitter::default(),
                 &store,
                 persist,
+                from_mcp,
             )
             .await
         );

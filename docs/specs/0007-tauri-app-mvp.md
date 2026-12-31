@@ -255,8 +255,12 @@ zustande, und die Sitzung hat keine KI. Das gilt für Sitzungen des Nutzers,
 für MCP-Sitzungen (Spec 0028) und für den lokalen Pseudo-Server.
 
 - Terminal, Dateibrowser und MCP-Tools arbeiten wie sonst. Filter-Engine,
-  Risiko-Einstufung, Bestätigung, Zweitmeinung, Redaction und Fencing
-  entscheiden genauso wie mit KI.
+  Risiko-Einstufung, Bestätigung, Zweitmeinung, Injection-Check, Redaction
+  und Fencing entscheiden genauso wie mit KI.
+- „Ohne KI" heißt ohne Chat-Anbieter: Zweitmeinung und Injection-Check
+  (Spec 0039, §5) nutzen, wenn eingeschaltet, weiter den für die
+  Zweitmeinung eingestellten Anbieter und schicken ihm die zu prüfenden
+  Inhalte.
 - Eine Chat-Nachricht, „Weiter", „Erneut versuchen" und „Neuer Chat" scheitern
   mit `AI_NO_ACTIVE_PROVIDER` und ändern nichts.
 - Ein gespeicherter Chat lässt sich ohne aktiven Anbieter nicht fortsetzen:

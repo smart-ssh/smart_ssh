@@ -194,6 +194,8 @@ pub(crate) async fn execute_note_update(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     persist: bool,
+    // The action's `ActionOrigin` is MCP; names the author in the note history.
+    from_mcp: bool,
 ) -> bool {
     let target = match resolve_note_target(target_selector, session.server_id, profile_store).await
     {
@@ -216,7 +218,7 @@ pub(crate) async fn execute_note_update(
         profile_store,
         target,
         new_content.clone(),
-        note_editor(session, persist),
+        note_editor(session, from_mcp),
     )
     .await
     {
@@ -253,20 +255,20 @@ pub(crate) async fn execute_note_update(
 }
 
 /// Who the note history names for an applied proposal: the session's chat
-/// provider. Without one (ADR 0195), an action of the app itself
-/// (`persist`) is the user's own "take over into note", and any other comes
-/// from an MCP client.
-fn note_editor(session: &Session, persist: bool) -> NoteEditor {
+/// provider. Without one (ADR 0195), the proposal of an MCP client
+/// (`from_mcp`) is named as such; any other is the user's own "take over into
+/// note".
+fn note_editor(session: &Session, from_mcp: bool) -> NoteEditor {
     match session.chat_provider() {
         Some(chat) => NoteEditor::Ai {
             provider: chat.label.clone(),
             model: chat.model.clone(),
         },
-        None if persist => NoteEditor::User,
-        None => NoteEditor::Ai {
+        None if from_mcp => NoteEditor::Ai {
             provider: "MCP client".to_string(),
             model: "unknown".to_string(),
         },
+        None => NoteEditor::User,
     }
 }
 
@@ -1048,6 +1050,7 @@ pub async fn suggest_note_update_on_disconnect(
                 emitter,
                 profile_store,
                 true,
+                false,
             )
             .await;
         }
