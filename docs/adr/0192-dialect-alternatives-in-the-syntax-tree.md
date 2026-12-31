@@ -53,6 +53,8 @@ dialect would duplicate every command and multiply with nesting.
   refuses the rest. The result of a scan is cached per offset and the scan of
   the outermost construct serves those inside of the same kind (`(` or `${`),
   so the scans add at most one pass per kind.
+  Every shell's reading of a `${ …;}` is refused where its end is uncertain
+  (comments, here-documents, quoting inside double quotes).
 - A check on a word can answer differently for the two readings of a quoted
   part (a `>&` target that is expanded again, text hidden in arithmetic). The
   element is then read per group, so that only the branch whose reading fails
