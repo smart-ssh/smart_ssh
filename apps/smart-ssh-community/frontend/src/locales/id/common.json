@@ -1364,7 +1364,6 @@
     "errorDetails": "Detail",
     "aiRetrying": "Penyedia AI kelebihan beban – mencoba lagi dalam {{seconds}} dtk (percobaan {{attempt}} dari {{max}})",
     "aiWaiting": "Menunggu jawaban dari {{provider}} … {{seconds}} dtk",
-    "noActiveProvider": "Belum ada penyedia AI aktif yang dikonfigurasi. Silakan siapkan di pengaturan terlebih dahulu.",
     "inputPlaceholder": "Ajukan pertanyaan atau jelaskan perintah …",
     "send": "Kirim",
     "attachmentsLabel": "Lampiran tertunda",

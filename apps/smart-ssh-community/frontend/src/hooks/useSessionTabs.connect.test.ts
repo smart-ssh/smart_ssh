@@ -228,6 +228,20 @@ describe("resuming a saved chat session in the connecting tab (issue #568)", () 
   });
 });
 
+describe("resume request without an active provider (issue #2238)", () => {
+  it("shows the translated AI_NO_ACTIVE_PROVIDER message in the connecting tab", async () => {
+    vi.mocked(resumeChatSession).mockReset();
+    vi.mocked(resumeChatSession).mockRejectedValueOnce({
+      code: "AI_NO_ACTIVE_PROVIDER",
+      message: "raw backend text",
+    });
+    const { result } = renderHook(() => useSessionTabs());
+    await act(async () => result.current.startConnect(server, "chat-1"));
+    await waitFor(() => expect(result.current.tabs[0]?.phase).toBe("failed"));
+    expect(result.current.tabs[0].failure?.message).toBe(testI18n.t("errors.AI_NO_ACTIVE_PROVIDER"));
+  });
+});
+
 describe("several sessions to one server (issue #657)", () => {
   const open = async (id: string) => {
     vi.mocked(connect).mockResolvedValueOnce(id);

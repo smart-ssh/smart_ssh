@@ -160,7 +160,7 @@ describe("SessionView header (Issue #1366)", () => {
   it("switches Terminal/Files from the header segments; the AI chat stays visible", async () => {
     apiMocks.getServer.mockResolvedValue(SERVER);
     renderSessionView();
-    const group = screen.getByRole("group", { name: "Bereichsumschalter" });
+    const group = await screen.findByRole("group", { name: "Bereichsumschalter" });
     const terminal = within(group).getByRole("button", { name: "Terminal" });
     const files = within(group).getByRole("button", { name: "Dateien" });
     expect(terminal.getAttribute("aria-pressed")).toBe("true");
@@ -338,7 +338,7 @@ describe("SessionView AI/SSH split (Spec 0053, Teil 2)", () => {
     );
 
     expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Panel divider")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Panel divider")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Files"));
     expect(await screen.findByText("file-browser-stub")).toBeVisible();
   });
@@ -384,7 +384,7 @@ describe("SessionView MCP session (Spec 0104)", () => {
   it("keeps the full layout with chat input for a user session", async () => {
     renderSessionView();
 
-    expect(screen.getByTestId("chat-panel-stub")).toHaveTextContent("chat-panel-stub");
+    expect(await screen.findByTestId("chat-panel-stub")).toHaveTextContent("chat-panel-stub");
     expect(await screen.findByText("terminal-stub")).toBeInTheDocument();
   });
 });

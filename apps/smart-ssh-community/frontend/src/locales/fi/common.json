@@ -1375,7 +1375,6 @@
     "errorDetails": "Tiedot",
     "aiRetrying": "Tekoälypalvelu on ylikuormitettu – yritetään uudelleen {{seconds}} s kuluttua (yritys {{attempt}}/{{max}})",
     "aiWaiting": "Odotetaan vastausta palvelulta {{provider}} … {{seconds}} s",
-    "noActiveProvider": "Aktiivista tekoälyn palveluntarjoajaa ei ole määritetty. Määritä sellainen ensin asetuksissa.",
     "inputPlaceholder": "Esitä kysymys tai kuvaile komento …",
     "send": "Lähetä",
     "attachmentsLabel": "Odottavat liitteet",

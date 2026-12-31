@@ -1375,7 +1375,6 @@
     "errorDetails": "Details",
     "aiRetrying": "De AI-provider is overbelast – nieuwe poging over {{seconds}} s (poging {{attempt}} van {{max}})",
     "aiWaiting": "Wachten op antwoord van {{provider}} … {{seconds}} s",
-    "noActiveProvider": "Geen actieve AI-provider ingesteld. Stel er eerst een in bij de instellingen.",
     "inputPlaceholder": "Stel een vraag of beschrijf een opdracht …",
     "send": "Verzenden",
     "attachmentsLabel": "Openstaande bijlagen",

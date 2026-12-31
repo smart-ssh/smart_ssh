@@ -1364,7 +1364,6 @@
     "errorDetails": "Chi tiết",
     "aiRetrying": "Nhà cung cấp AI đang quá tải – thử lại sau {{seconds}} giây (lần {{attempt}}/{{max}})",
     "aiWaiting": "Đang chờ phản hồi từ {{provider}} … {{seconds}} giây",
-    "noActiveProvider": "Chưa cấu hình nhà cung cấp AI đang hoạt động. Vui lòng thiết lập trong cài đặt trước.",
     "inputPlaceholder": "Đặt câu hỏi hoặc mô tả một lệnh …",
     "send": "Gửi",
     "attachmentsLabel": "Tệp đính kèm đang chờ",

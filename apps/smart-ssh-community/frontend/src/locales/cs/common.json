@@ -1397,7 +1397,6 @@
     "errorDetails": "Podrobnosti",
     "aiRetrying": "Poskytovatel AI je přetížen – nový pokus za {{seconds}} s (pokus {{attempt}} z {{max}})",
     "aiWaiting": "Čekání na odpověď od {{provider}} … {{seconds}} s",
-    "noActiveProvider": "Není nastaven žádný aktivní poskytovatel AI. Nejdříve jej nastavte v nastavení.",
     "inputPlaceholder": "Zeptejte se nebo popište příkaz …",
     "send": "Odeslat",
     "attachmentsLabel": "Čekající přílohy",

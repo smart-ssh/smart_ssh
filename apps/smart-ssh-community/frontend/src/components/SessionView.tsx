@@ -9,6 +9,7 @@ import type { McpSessionInfo } from "../api/types";
 import { sessionTabLabel } from "../hooks/useSessionTabs";
 import { loadAiSshSplitWidthPx, saveAiSshSplitWidthPx } from "../settings/layoutSettings";
 import { useDragResize } from "../hooks/useDragResize";
+import { useSessionAiProvider } from "../hooks/useSessionAiProvider";
 import { ChatPanel } from "./ChatPanel";
 import { SessionHeaderItems } from "../extensions/SessionHeaderItems";
 import { useIsNarrow } from "../hooks/useIsNarrow";
@@ -100,7 +101,8 @@ interface SessionViewProps {
 /**
  * Spec 0007 Abschnitt 7: Chat-Panel groß links (primärer Interaktionskanal),
  * Terminal kompakt rechts (Beobachtung/manuelle Zwischen-Eingriffe), sobald
- * eine Session steht.
+ * eine Session steht. A session without AI (§8.4) has no chat column; terminal
+ * and files take the whole width.
  */
 export function SessionView({
   sessionId,
@@ -139,7 +141,8 @@ export function SessionView({
   const [rightPanelView, setRightPanelView] = useState<"terminal" | "files">("terminal");
   // Spec 0067, A5: Ziel-Nutzer des erhöhten Dateibrowser-Modus, `null` = aus.
   // Issue #580, Spec 0113 §4: below 640 px one pane at a time; AI is active
-  // after connecting. Kept per session (this component lives per session).
+  // after connecting, or without AI the terminal (see `activeNarrowTab`).
+  // Kept per session (this component lives per session).
   const narrow = useIsNarrow();
   const [narrowTab, setNarrowTab] = useState<NarrowTab>("ai");
   const paneTabsBase = useTabsIdBase();
@@ -148,6 +151,12 @@ export function SessionView({
   const capabilities = useSessionCapabilities(sessionId);
   const noShell = capabilities?.shell === "unavailable";
   const noSftp = capabilities !== null && !capabilities.sftp;
+  // Until the answer is in, neither the chat nor the pane switch is shown and
+  // no pane is mounted, so nothing flashes up and the terminal mounts once, at
+  // its final width.
+  const ai = useSessionAiProvider(sessionId, !mcp);
+  const hasChat = ai.status === "ai";
+  const panesReady = capabilities !== null && ai.status !== "pending";
   // Switch to the file browser when the missing shell becomes known (once per
   // transition into "no shell": the guard resets when a shell is available
   // again, e.g. after a reconnect); the user may open the terminal toggle
@@ -389,6 +398,9 @@ export function SessionView({
     // Keep the wide right-panel choice in step with the last Terminal/Files tab.
     if (tab !== "ai") setRightPanelView(tab);
   };
+  // Without a chat there is no AI tab: until the user picks one, show the
+  // Terminal/Files choice of the right panel.
+  const activeNarrowTab = !hasChat && narrowTab === "ai" ? rightPanelView : narrowTab;
   const elevatedMarker = filesElevatedUser && (
     <Icon name="warn" className="ml-1 inline align-text-bottom text-warning-fg" />
   );
@@ -400,7 +412,7 @@ export function SessionView({
     </span>
   );
   const narrowTabs: TabItem[] = [
-    { id: "ai", label: paneLabel("spark", t("session.aiTab")) },
+    ...(hasChat ? [{ id: "ai", label: paneLabel("spark", t("session.aiTab")) }] : []),
     { id: "terminal", label: paneLabel("terminal", t("session.terminalTab")) },
     { id: "files", label: paneLabel("folder", t("session.filesTab"), elevatedMarker) },
   ];
@@ -412,8 +424,8 @@ export function SessionView({
         : serverInfo?.isLocal
           ? "local"
           : "success";
-  const showTerminal = narrow ? narrowTab === "terminal" : rightPanelView === "terminal";
-  const showFiles = narrow ? narrowTab === "files" : rightPanelView === "files";
+  const showTerminal = narrow ? activeNarrowTab === "terminal" : rightPanelView === "terminal";
+  const showFiles = narrow ? activeNarrowTab === "files" : rightPanelView === "files";
   const panelAria = (id: NarrowTab) =>
     narrow
       ? ({ role: "tabpanel", id: panelId(paneTabsBase, id), "aria-labelledby": tabId(paneTabsBase, id) } as const)
@@ -493,12 +505,14 @@ export function SessionView({
           <SessionHeaderItems runtimeSessionId={sessionId} serverId={serverId} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {!narrow && (
+          {!narrow && ai.status !== "pending" && (
             <fieldset aria-label={t("session.paneSwitch")} className="m-0 flex min-w-0 border border-border-strong p-0">
-              <span aria-current="true" className={segmentClass(true)}>
-                <Icon name="spark" />
-                {t("session.aiTab")}
-              </span>
+              {hasChat && (
+                <span aria-current="true" className={segmentClass(true)}>
+                  <Icon name="spark" />
+                  {t("session.aiTab")}
+                </span>
+              )}
               <Button variant="bare"
                 type="button"
                 onClick={() => setRightPanelView("terminal")}
@@ -578,10 +592,10 @@ export function SessionView({
           {reconnectError}
         </div>
       )}
-      {narrow && (
+      {narrow && ai.status !== "pending" && (
         <Tabs
           tabs={narrowTabs}
-          value={narrowTab}
+          value={activeNarrowTab}
           onChange={selectNarrowTab}
           ariaLabel={t("session.paneTabs")}
           idBase={paneTabsBase}
@@ -589,41 +603,52 @@ export function SessionView({
         />
       )}
       <div ref={splitContainerRef} className={narrow ? "flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1"}>
-        <div
-          {...panelAria("ai")}
-          className={narrow ? (narrowTab === "ai" ? "min-h-0 min-w-0 flex-1" : "hidden") : "min-w-0 flex-1"}
-        >
-          <ChatPanel sessionId={sessionId} serverId={serverId} onActionSettled={onActionSettled} />
-        </div>
-        {/* Spec 0053, Teil 2: Drag-Divider zwischen KI- und SSH-/SFTP-
-            Bereich — statt eines statischen `border-r`. Im
-            schmalen Layout gibt es ihn nicht (Issue #580). */}
-        {!narrow && (
-          <span
-            // eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- ziehbarer Trenner mit Griff-Kindelement; <hr> ist ein leeres Element und kann den Griff nicht aufnehmen (Issue #112).
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={t("session.splitHandle")}
-            className="group relative w-[5px] shrink-0 cursor-col-resize touch-none select-none bg-surface-sunken"
-            {...splitHandlers}
-          >
-            <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border group-hover:bg-accent-strong" />
-          </span>
+        {ai.status === "ai" && (
+          <>
+            <div
+              {...panelAria("ai")}
+              className={narrow ? (activeNarrowTab === "ai" ? "min-h-0 min-w-0 flex-1" : "hidden") : "min-w-0 flex-1"}
+            >
+              <ChatPanel
+                sessionId={sessionId}
+                serverId={serverId}
+                onActionSettled={onActionSettled}
+                provider={ai.provider}
+              />
+            </div>
+            {/* Spec 0053, Teil 2: Drag-Divider zwischen KI- und SSH-/SFTP-
+                Bereich — statt eines statischen `border-r`. Im
+                schmalen Layout gibt es ihn nicht (Issue #580). */}
+            {!narrow && (
+              <span
+                // eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- ziehbarer Trenner mit Griff-Kindelement; <hr> ist ein leeres Element und kann den Griff nicht aufnehmen (Issue #112).
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={t("session.splitHandle")}
+                className="group relative w-[5px] shrink-0 cursor-col-resize touch-none select-none bg-surface-sunken"
+                {...splitHandlers}
+              >
+                <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border group-hover:bg-accent-strong" />
+              </span>
+            )}
+          </>
         )}
         <div
           className={
             narrow
-              ? narrowTab === "ai"
+              ? activeNarrowTab === "ai"
                 ? "hidden"
                 : "flex min-h-0 min-w-0 flex-1 flex-col bg-surface-sunken"
-              : "flex shrink-0 flex-col bg-surface-sunken"
+              : hasChat
+                ? "flex shrink-0 flex-col bg-surface-sunken"
+                : "flex min-w-0 flex-1 flex-col bg-surface-sunken"
           }
-          style={narrow ? undefined : { width: effectiveRightWidth }}
+          style={narrow || !hasChat ? undefined : { width: effectiveRightWidth }}
         >
           <div {...panelAria("terminal")} className={showTerminal ? "min-h-0 flex-1" : "hidden"}>
             {noShell ? (
               <SessionCapabilityPanel kind="noShell" fileTransferOnly={capabilities?.fileTransferOnly === true} />
-            ) : capabilities && (
+            ) : panesReady && (
               <TerminalView
                 sessionId={sessionId}
                 link={autoAttempt !== null ? "reconnecting" : link}
@@ -634,7 +659,7 @@ export function SessionView({
           <div {...panelAria("files")} className={showFiles ? "min-h-0 flex-1" : "hidden"}>
             {noSftp ? (
               <SessionCapabilityPanel kind="noSftp" />
-            ) : capabilities && (
+            ) : panesReady && (
               <FileBrowserPanel
                 sessionId={sessionId}
                 serverId={serverId}

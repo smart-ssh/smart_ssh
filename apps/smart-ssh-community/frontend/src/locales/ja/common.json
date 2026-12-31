@@ -1364,7 +1364,6 @@
     "errorDetails": "詳細",
     "aiRetrying": "AIプロバイダーが過負荷です – {{seconds}} 秒後に再試行します（{{attempt}}/{{max}} 回目）",
     "aiWaiting": "{{provider}} の応答を待っています … {{seconds}} 秒",
-    "noActiveProvider": "有効なAIプロバイダーが設定されていません。先に設定で追加してください。",
     "inputPlaceholder": "質問するか、コマンドを説明してください…",
     "send": "送信",
     "attachmentsLabel": "保留中の添付ファイル",

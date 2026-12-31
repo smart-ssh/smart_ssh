@@ -1386,7 +1386,6 @@
     "errorDetails": "Detalles",
     "aiRetrying": "El proveedor de IA está sobrecargado – reintentando en {{seconds}} s (intento {{attempt}} de {{max}})",
     "aiWaiting": "Esperando respuesta de {{provider}} … {{seconds}} s",
-    "noActiveProvider": "No hay ningún proveedor de IA activo configurado. Configure uno primero en los ajustes.",
     "inputPlaceholder": "Haga una pregunta o describa un comando …",
     "send": "Enviar",
     "attachmentsLabel": "Adjuntos pendientes",
