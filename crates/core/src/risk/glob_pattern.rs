@@ -5,7 +5,7 @@
 use super::classifier::{normalize_path, secret_path_match};
 use super::patterns::{SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_RELATIVE_PREFIXES};
 use super::secret_directory::WorkBudget;
-use super::working_directory::{below_unknown_directory, unknown_directory_secret};
+use super::working_directory::{below_unknown_directory, unknown_directory_secret, MATCH_COST};
 
 /// Issue #1593: splits a word at every unquoted redirect operator (`<`, `>`)
 /// and returns the non-empty parts, so `backup_id_*>/tmp/x` and
@@ -174,7 +174,7 @@ fn glob_path_may_hit_secret(
             prefixes.iter().find_map(|prefix| {
                 let joined = format!("{prefix}{candidate}");
                 let unknown = below_unknown_directory(&joined).is_some();
-                if (further && !unknown) || !budget.spend(joined.len() + 32) {
+                if (further && !unknown) || !budget.spend(joined.len() + MATCH_COST) {
                     return None;
                 }
                 secret_path_match(&normalize_path(&joined))

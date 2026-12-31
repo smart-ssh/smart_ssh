@@ -81,7 +81,7 @@ fn glob_names_secret_directory(path: &str) -> bool {
 /// Most candidate base directories followed before the check gives up and asks.
 const MAX_BASES: usize = 512;
 
-/// Work (bytes of paths built, normalised and matched) all archive checks of
+/// Work (bytes of paths built, normalised and matched) all path checks of
 /// one command may spend before they give up and ask, so a long crafted
 /// command cannot stall the classifier.
 const WORK_BUDGET: usize = 4_000_000;

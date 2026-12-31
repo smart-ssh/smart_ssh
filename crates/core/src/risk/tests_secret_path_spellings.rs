@@ -306,6 +306,9 @@ fn test_quoted_path_with_blank_is_one_path() {
         "cat '/etc/a b/../shadow'",
         "cat \"/home/u/.ssh/a b/../x\"",
         "cp .env '/dev/a b/../stdout'",
+        "cat '/proc/self/a b/../environ'",
+        "cat '/etc/mysql/a b/../debian.cnf'",
+        "cat '/home/u/.kube/a b/../config'",
         "cd '/etc/a b/..' && cp shadow /dev/stdout",
     ]);
 }
@@ -335,4 +338,29 @@ fn test_further_short_forms_and_cd_names() {
         "cp ~-/debian.* /dev/stdout",
         "cp /dev/fd/../cwd/env* /dev/stdout",
     ]);
+}
+
+/// Building the directories a glob is matched below is charged as well, also
+/// when the glob matches no secret name.
+#[test]
+fn test_glob_directories_are_charged_to_the_work_budget() {
+    let long = "p".repeat(100);
+    let changes: String = (0..60).map(|i| format!("cd /{long}{i}; ")).collect();
+    // A leading `-` keeps the words out of the other directory checks.
+    let globs: String = (0..1000).map(|i| format!("-z{i}* ")).collect();
+    let finding = secret_path_read_reason(&format!("{changes}cp {globs}> /dev/tty"));
+    assert!(
+        matches!(finding, Some(CommandCheckFinding::NotAssessable(_))),
+        "{finding:?}"
+    );
+}
+
+#[test]
+fn test_output_glob_after_an_undeterminable_cd_escalates() {
+    assert_eq!(
+        secret_path_read_reason("cd $X && cp zz* /dev/stdout"),
+        Some(CommandCheckFinding::Match(
+            "Umleitung mit Platzhalter nach nicht prüfbarem Verzeichniswechsel"
+        ))
+    );
 }

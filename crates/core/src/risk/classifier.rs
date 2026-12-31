@@ -938,7 +938,7 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
     words
 }
 
-/// Wert eines Worts: `--opt=wert`/`if=wert` → `wert`, Pfad normalisiert.
+/// Wert eines Worts: `--opt=wert`/`if=wert` → `wert`.
 pub(super) fn word_value(text: &str) -> &str {
     text.split_once('=').map_or(text, |(_, value)| value)
 }

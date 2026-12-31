@@ -33,9 +33,9 @@ const OUTPUT_EXAMPLES: &[&str] = &[
     "/proc/self/fd/1",
 ];
 
-/// Fixed cost charged to the work budget per path matched against the secret
-/// patterns, on top of its length.
-const MATCH_COST: usize = 32;
+/// Fixed cost charged to the work budget per path matched, on top of its
+/// length.
+pub(super) const MATCH_COST: usize = 32;
 
 /// Most alternatives of a brace expression followed before it counts as a
 /// possible output target.

@@ -48,9 +48,10 @@ pub(super) fn cd_into_dev(command: &str) -> bool {
 /// relative path. Rated when a `cd` of the command (or of an enclosing
 /// command, `outer_cd_into_dev`) leads into a `dev` directory (see
 /// [`cd_into_dev`]) and a `dd` segment has a relative `of=` target, also in
-/// its quote- and backslash-free form. A `cd` whose target cannot be
-/// determined does not count here (it would rate every `dd of=file` after
-/// `cd "$dir"`); the absolute form is covered by the `dd` pattern.
+/// its quote- and backslash-free form. An undetermined target counts
+/// only if its written text has a `dev` component (`cd "$dir"` does not, it
+/// would rate every `dd of=file` after it); the absolute form is covered by
+/// the `dd` pattern.
 pub(super) fn dd_writes_relative_device(
     command: &str,
     segments: &[String],
