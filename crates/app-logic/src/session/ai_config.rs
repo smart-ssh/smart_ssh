@@ -37,9 +37,36 @@ pub struct AiConfig {
     /// Gebaut beim Verbinden (`connect::session_builder`) und mit
     /// `context.system_context` zusammen neu zusammengesetzt: bei jeder
     /// Nachricht (`app_shell::commands::chat`, dort wird auch
-    /// `untrusted_content_ingested` gesetzt) und wenn sich die Notizen ändern
-    /// (`orchestration::notes::note_result`).
+    /// `untrusted_content_ingested` gesetzt). Issue #2047: Die Notiz-Abschnitte
+    /// darin bleiben der Snapshot der ersten beantworteten Anfrage (s.
+    /// `note_snapshot_open`) bzw. der letzten Kompaktierung (beim Schließen eines Tabs lädt die Notiz-Vorschlags-
+    /// Anfrage sie neu); Änderungen laufen über `announced_notes` und den
+    /// Verlauf.
     pub system_context_parts: AsyncMutex<crate::compaction::SystemContextParts>,
+    /// Issue #2047 (Spec 0064, Part 8): the note sections the model has been
+    /// told about — those in the system text plus every change announced in
+    /// the history since. `system_context_parts.note_sections` is the snapshot
+    /// inside the system text and, once `note_snapshot_open` is cleared, stays
+    /// frozen so the cached history behind it stays valid; this field is what the current notes
+    /// are compared with at send time. Compaction, connect and the note reload
+    /// on disconnect set both equal, as does every send while
+    /// `note_snapshot_open`. The lock is held across each change together with its history
+    /// change (`orchestration::announce_note_changes`).
+    pub announced_notes: AsyncMutex<Vec<ssh_manager_core::profiles::NoteSection>>,
+    /// Issue #2047: `true` as long as the provider has answered no chat
+    /// request, so a send takes the current notes into the snapshot instead of
+    /// announcing a change. Set on connect and by "new chat", cleared by the
+    /// first stream event of a chat request that is neither an error nor a
+    /// retry notice.
+    pub note_snapshot_open: std::sync::atomic::AtomicBool,
+    /// Issue #2047: the first this many history entries are older than the
+    /// notes in the system text, so their note entries go to the provider
+    /// without note text ([`crate::compaction::compact_for_send`]). The
+    /// history itself keeps it for the transcript. Set on resume, by the note
+    /// reload on disconnect and by a send while `note_snapshot_open`, `0`
+    /// otherwise; an insert in front of the
+    /// last user text lowers it to the insert position.
+    pub outdated_note_prefix: std::sync::atomic::AtomicUsize,
     /// Spec 0057, §3.1: geschätztes Kontextfenster (Token) des bei
     /// `connect()` aktiven KI-Providers/-Modells — einmalig aufgelöst über
     /// `crate::compaction::model_context_window_tokens`, analog zu

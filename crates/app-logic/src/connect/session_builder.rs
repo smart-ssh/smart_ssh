@@ -19,7 +19,9 @@ use ai_providers::ProviderBudgetGuard;
 use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
 use ssh_manager_core::ai::{AiProvider, ChatMessage, MessageContent, Role, SessionContext};
 use ssh_manager_core::filter::{EffectiveScope, EvalContext, FilterEngine, PolicyStore};
-use ssh_manager_core::profiles::{effective_notes_sections, ProfileStore, Server};
+use ssh_manager_core::profiles::{
+    effective_notes_sections, NoteSection, NoteTarget, ProfileResult, ProfileStore, Server,
+};
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{CommandShell, ConnectionLossWatch, SshTransport};
 
@@ -93,12 +95,57 @@ pub fn build_os_banner_message(sanitized_os: &str) -> ChatMessage {
 
 /// The note sections of the local pseudo-server (it has no `servers` row):
 /// one section with its own notes, none if they are blank.
-pub fn local_note_sections(server_name: &str, local_notes: &str) -> Vec<(String, String)> {
+pub fn local_note_sections(
+    server_id: ServerId,
+    server_name: &str,
+    local_notes: &str,
+) -> Vec<NoteSection> {
     if local_notes.trim().is_empty() {
         Vec::new()
     } else {
-        vec![(format!("Server \"{server_name}\""), local_notes.to_string())]
+        vec![NoteSection {
+            target: NoteTarget::Server(server_id),
+            label: format!("Server \"{server_name}\""),
+            text: local_notes.to_string(),
+        }]
     }
+}
+
+/// The effective note sections of a server row in the store.
+pub(crate) async fn stored_note_sections(
+    server_id: &ServerId,
+    profile_store: &dyn ProfileStore,
+) -> ProfileResult<Vec<NoteSection>> {
+    let server = profile_store.get_server(server_id).await?;
+    effective_notes_sections(&server, profile_store).await
+}
+
+/// The effective note sections of a server as stored now. A failed lookup
+/// yields none and is logged: the prompt build then lacks the notes, and the
+/// comparison at send time announces them as removed.
+pub async fn current_note_sections(
+    server_id: &ServerId,
+    server_name: &str,
+    local_notes: &str,
+    profile_store: &dyn ProfileStore,
+) -> Vec<NoteSection> {
+    // Spec 0032: the local pseudo-server has no `servers` row, so
+    // `get_server` would always fail for it and silently drop its notes
+    // (docs/adr/0026). Spec 0039, section 3: sections stay separate so each is
+    // fenced on its own.
+    if crate::dto::is_local(*server_id) {
+        return local_note_sections(*server_id, server_name, local_notes);
+    }
+    stored_note_sections(server_id, profile_store)
+        .await
+        .unwrap_or_else(|err| {
+            tracing::warn!(
+                server_id = %server_id.0,
+                error = %err,
+                "Notizen nicht lesbar — Session-Kontext enthält keine Notizen",
+            );
+            Vec::new()
+        })
 }
 
 /// Raw parts of the system prompt (Spec 0057, §4.1) and whether notes are
@@ -114,36 +161,8 @@ pub async fn build_session_system_context(
     profile_store: &dyn ProfileStore,
     policy_store: &persistence_sqlite::SqlitePolicyStore,
 ) -> (crate::compaction::SystemContextParts, bool) {
-    // Spec 0032: the local pseudo-server has no `servers` row, so
-    // `get_server` would always fail for it and silently drop its notes
-    // (docs/adr/0026). A failed lookup is logged: it
-    // means security-relevant context vanishes from the prompt. Spec 0039,
-    // section 3: sections stay separate so each is fenced on its own.
-    let note_sections: Vec<(String, String)> = if crate::dto::is_local(*server_id) {
-        local_note_sections(server_name, local_notes)
-    } else {
-        match profile_store.get_server(server_id).await {
-            Ok(s) => match effective_notes_sections(&s, profile_store).await {
-                Ok(sections) => sections,
-                Err(err) => {
-                    tracing::warn!(
-                        server_id = %server_id.0,
-                        error = %err,
-                        "effective_notes_sections fehlgeschlagen — Session-Kontext enthält keine Notizen",
-                    );
-                    Vec::new()
-                }
-            },
-            Err(err) => {
-                tracing::warn!(
-                    server_id = %server_id.0,
-                    error = %err,
-                    "get_server fehlgeschlagen — Session-Kontext enthält keine Notizen",
-                );
-                Vec::new()
-            }
-        }
-    };
+    let note_sections =
+        current_note_sections(server_id, server_name, local_notes, profile_store).await;
 
     let mut context = crate::system_prompt::base_prompt(language, server_name);
 
@@ -410,6 +429,7 @@ pub async fn build_session(
     })
     .await;
     let system_context = system_context_parts.assemble();
+    let announced_notes = system_context_parts.note_sections.clone();
 
     // Spec 0064: the banner is its own fenced history message, built fresh on
     // every connect and put before the (resumed or fresh) history; it is not
@@ -563,6 +583,14 @@ pub async fn build_session(
     // so the flags are `false` throughout (addendum to Spec 0057 §2.1).
     let initial_mcp_origin_flags = vec![false; initial_history.len()];
 
+    // Issue #2047 (Spec 0064, Part 8): the system text of this session holds
+    // the current notes, which stored note entries must not override.
+    let outdated_note_prefix = if resume.is_some() {
+        initial_history.len()
+    } else {
+        0
+    };
+
     let loss_watch = transport.connection_loss_watch();
     let pending_request_reporting = crate::pending_request_notifier::PendingRequestReporting::new(
         state.pending_request_notifier(),
@@ -589,6 +617,9 @@ pub async fn build_session(
             model_context_window_tokens,
             summary: tokio::sync::Mutex::new(initial_summary),
             context_usage: Default::default(),
+            announced_notes: tokio::sync::Mutex::new(announced_notes),
+            note_snapshot_open: true.into(),
+            outdated_note_prefix: outdated_note_prefix.into(),
             commands_since_note_update: Default::default(),
             request_paced_at: tokio::sync::Mutex::new(None),
         },

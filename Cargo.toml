@@ -134,3 +134,9 @@ large_futures = "warn"
 # the fix (upstream change: decode the banner via `String::from_utf8_lossy`).
 [patch.crates-io]
 russh = { path = "vendor/russh" }
+
+# The parser recurses once per nesting level; at a low opt-level a level needs
+# several times the stack, so the depth-cap test on a 256 KB stack only fits when
+# this crate is optimized (a debug build on Windows needs the most).
+[profile.dev.package.shell-syntax]
+opt-level = 3

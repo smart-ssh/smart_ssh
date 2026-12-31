@@ -55,6 +55,7 @@ mod disconnect_gate;
 use disconnect_gate::disconnect_request_allowed;
 pub use disconnect_gate::{DisconnectNoteSuggestion, LocalNotes};
 mod note_result;
+pub use note_result::announce_note_changes;
 use note_result::record_note_update_for_model;
 mod shrink;
 pub use shrink::{execute_note_shrink_request, NoteShrinkTarget, ProfileStoreNoteShrinkTarget};

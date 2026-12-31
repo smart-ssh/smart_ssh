@@ -22,7 +22,8 @@ use secrecy::SecretString;
 
 use ssh_manager_core::ai::{fence_untrusted, OutputRedactor, UntrustedKind};
 use ssh_manager_core::profiles::{
-    effective_notes_sections, CredentialError, CredentialStore, ProfileResult, ProfileStore, Server,
+    effective_notes_sections, CredentialError, CredentialStore, NoteSection, ProfileResult,
+    ProfileStore, Server,
 };
 use ssh_manager_core::shared::ServerId;
 
@@ -105,19 +106,19 @@ pub fn read_sudo_password_checked(
     }
 }
 
-/// Redigiert jeden (Quelle, Notiztext)-Abschnitt und fenct ihn danach
+/// Redigiert jeden Notiz-Abschnitt und fenct ihn danach
 /// einzeln — dieselbe Abschnittsform und dasselbe Trennzeichen wie
 /// `compaction::SystemContextParts::assemble_with_notes`. Keine Abschnitte
 /// ergeben einen leeren String (wie `effective_notes` ohne Notizen).
 pub fn redact_and_fence_note_sections(
-    sections: &[(String, String)],
+    sections: &[NoteSection],
     redactor: &dyn OutputRedactor,
 ) -> String {
     sections
         .iter()
-        .map(|(label, notes)| {
-            let redacted = redactor.redact_text(notes);
-            fence_untrusted(UntrustedKind::ServerNote, label, &redacted)
+        .map(|section| {
+            let redacted = redactor.redact_text(&section.text);
+            fence_untrusted(UntrustedKind::ServerNote, &section.label, &redacted)
         })
         .collect::<Vec<_>>()
         .join("\n\n")

@@ -33,6 +33,9 @@ mod request_trace;
 pub(crate) use self::request_trace::TOTAL_REQUEST_DEADLINE;
 use self::request_trace::{RequestTrace, UserApproval};
 mod activity_redaction;
+mod history;
+pub use self::history::{is_user_text, push_history, HistoryPlacement};
+pub(crate) use self::history::{push_history_at, push_history_scoped};
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
@@ -95,6 +98,9 @@ mod tests_redacted_send;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_request_meta;
+// Issue #2047: compaction keeps the note snapshot in step with the system text.
+#[cfg(test)]
+mod tests_note_snapshot;
 
 /// Safety cap against an AI that proposes another action in every follow-up
 /// round, which is then executed/rejected/blocked again; without it
@@ -140,69 +146,6 @@ pub const PENDING_ACTION_CONFIRM_TIMEOUT: std::time::Duration =
 /// action proposal ([`PENDING_ACTION_CONFIRM_TIMEOUT`]) it should not linger
 /// for days.
 pub const SSH_HOST_KEY_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
-
-/// Spec 0034, Abschnitt 4: Jede Nachricht wird sofort gespeichert, nicht erst
-/// am Verbindungsende. Zentrale Stelle statt an jedem der zahlreichen
-/// `history.push(...)`-Aufrufer einzeln zu duplizieren — sonst reicht ein
-/// vergessener Aufrufer, um eine Nachrichtenart lautlos nie zu
-/// persistieren. Persistiert nur, wenn diese Session überhaupt an eine
-/// `chat_sessions`-Zeile gebunden ist (`chat_session_store`/
-/// `chat_session_id` beide `Some`, s. `Session`-Doc-Kommentar) — Tests
-/// bleiben dadurch unverändert reines In-Memory-Verhalten. MCP-Herkunft
-/// wird NICHT hier abgefangen, sondern vom Aufrufer entschieden — dafür gibt
-/// es `push_history_scoped` mit explizitem `persist: false`.
-///
-/// Ein Persistenzfehler beendet den Chat-Turn nicht (nur geloggt) — ein
-/// DB-Schreibfehler mitten in einer laufenden KI-Antwort dem Nutzer als
-/// harten Turn-Abbruch zu zeigen wäre unverhältnismäßig; die Nachricht
-/// bleibt im In-Memory-`SessionContext` in jedem Fall korrekt sichtbar,
-/// nur ihre Persistenz fehlt dann für diesen einen Eintrag.
-pub async fn push_history(session: &Session, message: ChatMessage) {
-    push_history_scoped(session, message, true).await;
-}
-
-/// Wie [`push_history`], mit expliziter Kontrolle darüber, ob die
-/// Nachricht auch persistiert wird (Spec 0040, Abschnitt 4): `persist:
-/// false` für MCP-Herkunft — Spec 0034, Abschnitt 10 verlangt, dass
-/// MCP-Aktionen keine persistierte, wiederaufnehmbare Historie erzeugen.
-/// Eine MCP-Sitzung hat ohnehin keine `chat_sessions`-Zeile und nutzt nie
-/// die Sitzung eines Nutzer-Tabs (`mcp_backend::AppMcpBackend::
-/// ensure_session`); das Flag hält die Regel unabhängig davon ein. Der In-Memory-
-/// `SessionContext` wird in JEDEM Fall aktualisiert — nur der DB-
-/// Schreibzugriff wird unterdrückt, s. Aufrufer in `handle_action_
-/// proposed`/`handle_user_decision`/`execute_*`.
-pub(crate) async fn push_history_scoped(session: &Session, message: ChatMessage, persist: bool) {
-    {
-        // MCP exclusion from the rolling summary (Spec 0057 §2.1):
-        // `mcp_origin_flags` is maintained under the SAME `context` lock as
-        // the `history.push` itself (atomic: no other `push_history_scoped`
-        // call can slip between the two pushes, see the doc comment of
-        // `SafetyState::mcp_origin_flags`). `!persist` is exactly the condition
-        // that also controls the exclusion from `chat_messages` persistence
-        // (Spec 0034 §10): one source of truth, no second mechanism.
-        let mut ctx = session.ai.context.lock().await;
-        ctx.history.push(message.clone());
-        // Spec 0088, A4.1: vergiftungstolerant — ein Panic hier liesse
-        // `history` und `mcp_origin_flags` dauerhaft verschieden lang
-        // zurück, und die Kompaktierung müsste jede Nachricht defensiv als
-        // MCP-originiert behandeln (s. `group_mcp_flags_by_round`).
-        ssh_manager_core::sync::lock_tolerating_poison(&session.safety.mcp_origin_flags)
-            .push(!persist);
-    }
-    if !persist {
-        return;
-    }
-
-    let Some(store) = &session.persistence.chat_session_store else {
-        return;
-    };
-    let Some(chat_session_id) = *session.persistence.chat_session_id.lock().await else {
-        return;
-    };
-    if let Err(err) = store.append_message(chat_session_id, &message).await {
-        tracing::warn!(error = %err, "chat message persistence failed");
-    }
-}
 
 /// Ableitung der [`LedgerSource`] eines Ledger-Eintrags aus der
 /// [`ActionOrigin`] eines Aktionsvorschlags (Spec 0057, §1.1). Es gibt
@@ -744,6 +687,16 @@ async fn run_one_round(
             return RoundOutcome::Finished;
         };
         let Some(event) = event else { break };
+        // Issue #2047: the provider answered, so it may cache the system text
+        // and later note changes go into the history. An error or a retry
+        // notice is no answer: the next send then still takes the current
+        // notes into the system text.
+        if !matches!(event, AiEvent::Error(_) | AiEvent::Retrying { .. }) {
+            session
+                .ai
+                .note_snapshot_open
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+        }
         // The flag covers the first event after the wait only.
         let after_user_wait = std::mem::take(&mut trace.stream_may_have_closed);
         if !matches!(
