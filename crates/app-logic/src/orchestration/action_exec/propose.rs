@@ -31,34 +31,18 @@ use super::super::notes::note_target_preview_for_action;
 use super::super::pending_confirmation::{
     PendingConfirmation, ANOTHER_CONFIRMATION_PENDING_MESSAGE,
 };
+use super::super::proposal_base::{base_for_action, ProposalBase};
 use super::super::remote_files::previous_file_for_action;
-use crate::system_prompt::RequiredCapability;
-
-/// Issue #1667: the capability `action` needs and this server lacks, or
-/// `None`. Command execution is read from the session; a file action first
-/// tries to open the SFTP channel once more (subsystem only, bounded) because
-/// the capability is also cleared by a failed open, which a later reconnect
-/// can undo.
-async fn missing_capability(session: &Session, action: &AiAction) -> Option<RequiredCapability> {
-    let mut capabilities = session.capabilities();
-    if !capabilities.sftp
-        && RequiredCapability::of_tool(action.kind()) == Some(RequiredCapability::Sftp)
-        && super::super::remote_files::ensure_sftp_open(session)
-            .await
-            .is_ok()
-    {
-        capabilities = session.capabilities();
-        capabilities.sftp = true;
-    }
-    crate::system_prompt::missing_capability(action, capabilities)
-}
+use super::capability;
 
 /// Issue #1667: reports the refusal and returns `Some(handled)` if `action`
 /// cannot run on this server; `None` lets the normal path continue. Like a
 /// blocked or rejected action it marks `earlier_rejection`, so a later action
 /// of the same reply is not run without a confirmation.
 async fn refuse_missing_capability(ctx: &ProposeCtx<'_>, action: &AiAction) -> Option<bool> {
-    let (code, message) = missing_capability(ctx.session, action).await?.refusal();
+    let (code, message) = capability::missing_capability(ctx.session, action)
+        .await?
+        .refusal();
     ctx.earlier_rejection
         .store(true, std::sync::atomic::Ordering::SeqCst);
     Some(
@@ -139,11 +123,12 @@ pub(crate) async fn handle_action_proposed(
     let uses_password = escalated.uses_password;
     let preview = escalated.preview;
     // Issue #1855: what the send step is bound to; the UI gets the redacted text.
-    let evaluated = EvaluatedOutgoing {
+    let mut evaluated = EvaluatedOutgoing {
         scope: escalated.transform_scope.clone(),
         preview: preview.as_ref().map(|p| p.text.clone()),
         confirm_asked: escalated.transform_marks_text,
         shell: Some(escalated.shell),
+        base: ProposalBase::Unknown,
         sudo_password_decided: uses_password,
     };
 
@@ -152,6 +137,12 @@ pub(crate) async fn handle_action_proposed(
     let Some(mut prepared) = prepare_decision(&ctx, escalated.decision.clone()) else {
         return report_confirmation_conflict(&ctx).await;
     };
+
+    // Issue #2110: read the target's identity BEFORE the preview is read, so a
+    // change in between can only refuse the write, never slip through.
+    if !matches!(escalated.decision, Decision::Deny { .. }) {
+        evaluated.base = Box::pin(base_for_action(ctx.session, ctx.profile_store, &action)).await;
+    }
 
     let proposed_payload = announce_proposal(
         &ctx,
@@ -821,7 +812,7 @@ async fn run_approved(
     if let Some((source, content, action_id)) = up_front {
         emit_activity_event(ctx.session, source, content, Some(action_id)).await;
     }
-    let run = execute_action(
+    let run = Box::pin(execute_action(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
@@ -836,7 +827,8 @@ async fn run_approved(
         ledger_source_for_origin(&ctx.origin),
         uses_password,
         ctx.is_mcp(),
-    )
+        ctx.earlier_rejection,
+    ))
     .await;
     let ActionRun::Finished(executed) = run else {
         // Nothing was sent. A Stop during the lock wait still means "run

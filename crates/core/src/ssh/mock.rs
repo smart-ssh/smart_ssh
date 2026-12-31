@@ -63,9 +63,9 @@ struct Inner {
     /// Issue #1714: `stat` size override per path (a file that is larger than
     /// reported, like a grown log or an endless special file).
     reported_sizes: HashMap<String, u64>,
-    /// Issue #1791: `stat` size reported once, by the next `stat` of the path
-    /// only (the file changing between two `stat` calls).
-    first_stat_sizes: HashMap<String, u64>,
+    /// Issues #1791 and #2110: per path, how many `stat`s pass first; the next
+    /// one reports the size once (the file changing between two `stat` calls).
+    first_stat_sizes: HashMap<String, (usize, u64)>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
     /// Like `read_range_budget`, but the failure is no permission error.
@@ -91,7 +91,8 @@ struct Inner {
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
     dirs: HashSet<String>,
-    /// Issue #1291: symbolic link path -> target string for `read_link`.
+    /// Issue #1291: symbolic link path -> target string for `read_link`;
+    /// `lstat` also reports these paths as links.
     links: std::collections::HashMap<String, String>,
     /// Spec 0054, part 3: answers of `real_path`.
     real_paths: std::collections::HashMap<String, String>,
@@ -99,10 +100,16 @@ struct Inner {
     /// stored files (for names the test cannot predict, e.g. a link made by a
     /// privileged `ln`).
     lstat_rules: Vec<LstatRule>,
+    /// Issue #2110: files that come into being at the first `lstat` of a path
+    /// with the given prefix (the copy a privileged `cp` makes), see
+    /// [`MockSftpSession::with_file_created_at_first_lstat`].
+    late_files: Vec<(String, MockFile)>,
     /// Runs at the start of every `stat` (something else changing between the
     /// size check and the read of a file).
     on_stat: Option<Arc<dyn Fn() + Send + Sync>>,
 }
+
+mod lstat;
 
 /// Answer of an `lstat` rule for a path, or `None` if the rule does not apply.
 pub type LstatRule = Arc<dyn Fn(&str) -> Option<Result<RemoteEntry, SshError>> + Send + Sync>;
@@ -225,6 +232,22 @@ impl MockSftpSession {
         self
     }
 
+    /// Issue #2110: replaces the content of `path` the way a rewrite within
+    /// the same second does: the modification time stays, the size follows.
+    pub fn replace_content_keeping_mtime(&self, path: &str, content: impl Into<Vec<u8>>) {
+        if let Some(f) = lock_tolerating_poison(&self.inner).files.get_mut(path) {
+            f.content = content.into();
+        }
+    }
+
+    /// Issue #2110: moves the modification time of `path` forward and leaves
+    /// the content alone (`touch`).
+    pub fn touch(&self, path: &str) {
+        if let Some(f) = lock_tolerating_poison(&self.inner).files.get_mut(path) {
+            f.modified = Some(Utc::now() + chrono::Duration::seconds(60));
+        }
+    }
+
     /// Makes writes to `path` (`write_file`, `write_file_chunked`, `write_range`,
     /// `create_file_exclusive`, `create_file_writer`) fail with
     /// `SshError::SftpPermissionDenied`.
@@ -264,9 +287,15 @@ impl MockSftpSession {
     /// Issue #1791: only the next `stat` of `path` reports `size`; later ones
     /// report the `with_reported_size` override, or else the real size.
     pub fn with_first_stat_size(self, path: impl Into<String>, size: u64) -> Self {
+        self.with_stat_size_after(path, 0, size)
+    }
+
+    /// Like [`Self::with_first_stat_size`], but only the `stat` after `skip`
+    /// earlier ones of `path` reports `size`.
+    pub fn with_stat_size_after(self, path: impl Into<String>, skip: usize, size: u64) -> Self {
         lock_tolerating_poison(&self.inner)
             .first_stat_sizes
-            .insert(path.into(), size);
+            .insert(path.into(), (skip, size));
         self
     }
 
@@ -443,59 +472,6 @@ impl MockSftpSession {
     /// Issue #625: `stat` meldet diesen Pfad als Ordner.
     pub fn with_dir(self, path: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner).dirs.insert(path.into());
-        self
-    }
-
-    /// Issue #1291: `read_link` returns `target` for the link at `path`.
-    pub fn with_link(self, path: impl Into<String>, target: impl Into<String>) -> Self {
-        lock_tolerating_poison(&self.inner)
-            .links
-            .insert(path.into(), target.into());
-        self
-    }
-
-    /// Spec 0054, part 3: `real_path` returns `canonical` for `path`
-    /// (otherwise it reports "unsupported" like the trait default).
-    pub fn with_real_path(self, path: impl Into<String>, canonical: impl Into<String>) -> Self {
-        lock_tolerating_poison(&self.inner)
-            .real_paths
-            .insert(path.into(), canonical.into());
-        self
-    }
-
-    /// `lstat` of a path starting with `prefix` reports a directory, a symlink
-    /// or, with both `false`, a regular file (taking precedence over a stored
-    /// file of that name) — but only from the second such `lstat` on; the
-    /// first one fails as "not found", the state before a privileged `ln`
-    /// creates the name.
-    pub fn with_lstat_prefix(
-        self,
-        prefix: impl Into<String>,
-        is_dir: bool,
-        is_symlink: bool,
-    ) -> Self {
-        let prefix = prefix.into();
-        let seen = std::sync::atomic::AtomicBool::new(false);
-        self.with_lstat_rule(move |path| {
-            if !path.starts_with(prefix.as_str()) {
-                return None;
-            }
-            if !seen.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                return Some(Err(MockSftpSession::not_found(path)));
-            }
-            Some(Ok(lstat_entry(path, is_dir, is_symlink)))
-        })
-    }
-
-    /// Adds an `lstat` rule (see [`LstatRule`]); rules are asked in the order
-    /// they were added.
-    pub fn with_lstat_rule(
-        self,
-        rule: impl Fn(&str) -> Option<Result<RemoteEntry, SshError>> + Send + Sync + 'static,
-    ) -> Self {
-        lock_tolerating_poison(&self.inner)
-            .lstat_rules
-            .push(Arc::new(rule));
         self
     }
 
@@ -903,10 +879,15 @@ impl SftpSession for MockSftpSession {
                 size_reported: true,
             });
         }
-        let reported = inner
-            .first_stat_sizes
-            .remove(path)
-            .or_else(|| inner.reported_sizes.get(path).copied());
+        let first = match inner.first_stat_sizes.get_mut(path) {
+            Some((skip, _)) if *skip > 0 => {
+                *skip -= 1;
+                None
+            }
+            Some(_) => inner.first_stat_sizes.remove(path).map(|(_, size)| size),
+            None => None,
+        };
+        let reported = first.or_else(|| inner.reported_sizes.get(path).copied());
         inner
             .files
             .get(path)
@@ -935,8 +916,19 @@ impl SftpSession for MockSftpSession {
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("lstat {path}"));
+        if let Some(at) = inner
+            .late_files
+            .iter()
+            .position(|(prefix, _)| path.starts_with(prefix.as_str()))
+        {
+            let (_, file) = inner.late_files.remove(at);
+            inner.files.insert(path.to_string(), file);
+        }
         if let Some(answer) = inner.lstat_rules.iter().find_map(|rule| rule(path)) {
             return answer;
+        }
+        if inner.links.contains_key(path) {
+            return Ok(lstat_entry(path, false, true));
         }
         // A folder that holds a stored entry exists, as on a real server.
         let prefix = format!("{}/", path.trim_end_matches('/'));

@@ -221,6 +221,9 @@ pub enum ActivityEventKind {
         sha256_before: Option<String>,
         sha256_after: Option<String>,
         sudo: bool,
+        /// The file was compared with what the user reviewed right before the
+        /// write and was unchanged; `false` where it could not be compared.
+        base_verified: bool,
     },
     /// A file write failed after it started (nothing was reported as
     /// written). Never carries file content.

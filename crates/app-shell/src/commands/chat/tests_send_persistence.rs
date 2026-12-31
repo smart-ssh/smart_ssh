@@ -769,10 +769,10 @@ async fn test_new_message_after_an_old_stop_runs_normally() {
         }
         gate.notify_waiters();
     };
-    let (result, ()) = tokio::time::timeout(
+    let (result, ()) = Box::pin(tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        Box::pin(async { tokio::join!(send, opener) }),
-    )
+        async { tokio::join!(send, opener) },
+    ))
     .await
     .expect("Turn muss enden");
     result.unwrap();
@@ -868,10 +868,10 @@ async fn test_ai_gets_the_note_after_reconnect_and_its_next_command_needs_confir
         // The user denies; `UnusedTransport` would panic on any execution.
         let _ = confirmations.resolve(&id.parse().unwrap(), ActionUserDecision::Deny);
     };
-    let (result, ()) = tokio::time::timeout(
+    let (result, ()) = Box::pin(tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        Box::pin(async { tokio::join!(send, observe) }),
-    )
+        async { tokio::join!(send, observe) },
+    ))
     .await
     .expect("the turn must end");
     result.unwrap();

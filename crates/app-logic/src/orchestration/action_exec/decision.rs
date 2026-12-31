@@ -219,7 +219,7 @@ impl DecisionEnv<'_> {
         evaluated: EvaluatedOutgoing,
         source: LedgerSource,
     ) -> bool {
-        execute_action(
+        Box::pin(execute_action(
             self.session,
             self.session_id,
             self.action_id,
@@ -230,8 +230,8 @@ impl DecisionEnv<'_> {
             source,
             self.sudo_fallback_announced,
             matches!(self.origin, ActionOrigin::Mcp { .. }),
-        )
-        .await
+            self.earlier_rejection,
+        )).await
         // A user-approved action carries no scope, so it cannot be lost.
         .finished()
     }
@@ -484,6 +484,8 @@ impl DecisionEnv<'_> {
                 preview: preview.map(|p| p.text),
                 // The shell the user's confirmation card was made under.
                 shell: decided_shell,
+                // Only a command can be edited; it has no base.
+                base: Default::default(),
                 // The edit is evaluated anew (stored now, and this text would
                 // be fed it), but may only keep the card's password, never
                 // gain one the card did not announce.

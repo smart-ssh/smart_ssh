@@ -655,3 +655,161 @@ fn test_update_rules_in_disconnect_but_not_in_shrink_instruction() {
         assert!(!shrink.contains(gone));
     }
 }
+
+/// Issue #2110: a note edited after the suggestion card was shown is not
+/// overwritten when the user approves. The session of the suggestion is
+/// closed, so the refusal goes to the app-wide notice, not to its chat.
+#[tokio::test]
+async fn test_disconnect_suggestion_for_an_edited_note_is_refused_in_the_notice() {
+    let session = disconnect_session_with_note_proposal();
+    let emitter = TestEmitter::default();
+    let profile_store = profile_store_with_server(&session);
+    let confirmations = ConfirmationRegistry::new();
+
+    let flow = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
+    );
+    let user = async {
+        let action_id = await_registered_suggestion(&emitter, &confirmations).await;
+        let mut server = profile_store.get_server(&session.server_id).await.unwrap();
+        server.notes = "edited while the card was open".to_string();
+        profile_store.update_server(&server).await.unwrap();
+        confirmations
+            .resolve(&action_id, ActionUserDecision::Approve)
+            .unwrap();
+    };
+    tokio::join!(flow, user);
+
+    {
+        let events = emitter.events.lock().unwrap();
+        assert!(
+            !events.iter().any(|(name, _)| name == "chat-error"),
+            "{events:?}"
+        );
+        let failed: Vec<_> = events
+            .iter()
+            .filter(|(name, _)| name == "note-shrink-failed")
+            .collect();
+        assert_eq!(failed.len(), 1, "{events:?}");
+        assert!(failed[0].1["message"].as_str().unwrap().contains("changed"));
+        assert_eq!(failed[0].1["code"], "ACTION_BASE_CHANGED_NOTE");
+    }
+    assert!(profile_store.note_revisions.lock().unwrap().is_empty());
+    let stored = profile_store.get_server(&session.server_id).await.unwrap();
+    assert_eq!(stored.notes, "edited while the card was open");
+}
+
+/// Forwards to the wrapped store; the stored note of the server is replaced
+/// right after the `edit_after`-th `get_server` returned, so that read (and
+/// every one before it) still sees the old text.
+struct EditsNoteAfterReads {
+    inner: std::sync::Arc<InMemoryProfileStore>,
+    reads: std::sync::atomic::AtomicUsize,
+    edit_after: usize,
+}
+
+#[async_trait::async_trait]
+impl ProfileStore for EditsNoteAfterReads {
+    async fn get_server(&self, id: &ServerId) -> ProfileResult<Server> {
+        let server = self.inner.get_server(id).await?;
+        let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        if read == self.edit_after {
+            let mut edited = server.clone();
+            edited.notes = "edited right after the card text was read".to_string();
+            self.inner.update_server(&edited).await?;
+        }
+        Ok(server)
+    }
+    async fn get_group(&self, id: &GroupId) -> ProfileResult<Group> {
+        self.inner.get_group(id).await
+    }
+    async fn list_servers(&self) -> ProfileResult<Vec<Server>> {
+        self.inner.list_servers().await
+    }
+    async fn list_groups(&self) -> ProfileResult<Vec<Group>> {
+        self.inner.list_groups().await
+    }
+    async fn create_group(&self, group: &Group) -> ProfileResult<()> {
+        self.inner.create_group(group).await
+    }
+    async fn update_group(&self, group: &Group) -> ProfileResult<()> {
+        self.inner.update_group(group).await
+    }
+    async fn delete_group(&self, id: &GroupId) -> ProfileResult<()> {
+        self.inner.delete_group(id).await
+    }
+    async fn create_server(&self, server: &Server) -> ProfileResult<()> {
+        self.inner.create_server(server).await
+    }
+    async fn update_server(&self, server: &Server) -> ProfileResult<()> {
+        self.inner.update_server(server).await
+    }
+    async fn delete_server(&self, id: &ServerId) -> ProfileResult<()> {
+        self.inner.delete_server(id).await
+    }
+    async fn record_note_revision(&self, revision: &NoteRevision) -> ProfileResult<()> {
+        self.inner.record_note_revision(revision).await
+    }
+    async fn list_note_revisions(&self, target: NoteTarget) -> ProfileResult<Vec<NoteRevision>> {
+        self.inner.list_note_revisions(target).await
+    }
+}
+
+/// Issue #2110: the base of the suggestion on disconnect is the text the card
+/// was built from, not a second read. A note edited between that read and the
+/// card is refused on approval; with a second read taken as the base, the
+/// edited text would count as reviewed and be overwritten.
+#[tokio::test]
+async fn test_disconnect_base_is_the_card_text_not_a_later_read() {
+    let session = disconnect_session_with_note_proposal();
+    let emitter = TestEmitter::default();
+    let inner = std::sync::Arc::new(profile_store_with_server(&session));
+    let store = EditsNoteAfterReads {
+        inner: inner.clone(),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+        edit_after: EDIT_AFTER_CARD_TEXT_READ,
+    };
+    let confirmations = ConfirmationRegistry::new();
+    let flow = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &store,
+        &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
+    );
+    let user = async {
+        let action_id = await_registered_suggestion(&emitter, &confirmations).await;
+        confirmations
+            .resolve(&action_id, ActionUserDecision::Approve)
+            .unwrap();
+    };
+    tokio::join!(flow, user);
+    let events = emitter.events.lock().unwrap().clone();
+    let suggested = events
+        .iter()
+        .find(|(name, _)| name == "note-update-suggested")
+        .expect("suggested");
+    assert_ne!(
+        suggested.1["previousNoteContent"], "edited right after the card text was read",
+        "the card shows the text read before the edit"
+    );
+    let failed: Vec<_> = events
+        .iter()
+        .filter(|(name, _)| name == "note-shrink-failed")
+        .collect();
+    assert_eq!(failed.len(), 1, "{events:?}");
+    assert_eq!(failed[0].1["code"], "ACTION_BASE_CHANGED_NOTE");
+    assert!(inner.note_revisions.lock().unwrap().is_empty());
+    let stored = inner.get_server(&session.server_id).await.unwrap();
+    assert_eq!(stored.notes, "edited right after the card text was read");
+}
+
+/// The `get_server` call that builds the card text (see
+/// [`EditsNoteAfterReads`]).
+const EDIT_AFTER_CARD_TEXT_READ: usize = 2;

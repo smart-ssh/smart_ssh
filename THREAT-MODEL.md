@@ -101,7 +101,8 @@ the proposed command or path text as is**, without redaction
   the forms described below; the recursive delete, chmod and chown of the
   file browser (Spec 0054, part 3) use the single-prompt form. The
   file-write sudo fallback (Spec 0020) is different: it runs
-  `sudo -S cp` / `sudo -S install` and writes the password to its stdin
+  `sudo -S cp` / `sudo -S install` (`sudo -S sh -c` to create a file that did
+  not exist) and writes the password to its stdin
   before the command starts, with no prompt marker, and only after the
   user confirmed it in the dialog (Spec 0020 §4.3). It is not covered by
   the prompt-only guarantees below and has no root exception.
@@ -833,6 +834,54 @@ connection on. If you edit a command in the confirmation dialog and run it,
 your click is the confirmation: the edited text passes the filter engine
 again, but not the red-risk check
 ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §7–§8).
+
+An approved file write or note update is bound to the state you reviewed.
+For a file, the location the path resolves to (every link on the way and at
+the end followed, `lstat`/`readlink` per component) is recorded when the write
+is proposed and compared again right before writing and before every step that
+writes (backup copy, replacement or creation, on the SFTP and the sudo path);
+the same content at another location is refused. A file reviewed as absent is
+created exclusively, so whatever appeared at the name is not overwritten: over
+SFTP (`CREATE|EXCL`) at the reviewed location, with sudo (a `set -C`
+redirection) under the approved name, see below.
+For the content, the target's content hash (where the file was readable and within the preview
+cap), or else its size and modification time, is recorded when the preview is
+built and compared again right before writing. If the target changed or
+appeared in between (seen by that comparison), the action is refused with a notice; the check can only
+refuse, never allow more. It fails closed: a note, or a file whose base was
+read at the preview, that cannot be read or compared at approval is refused.
+A reviewed content hash is only confirmed by a hash: a file that is no longer
+readable (or now exceeds the cap) is refused, never compared by size and
+modification time instead. The write path compares the hash of the bytes it
+backs up with the reviewed one right before replacing the file; on the sudo
+path it hashes the privileged backup copy right before `install` and compares
+that one, and without a hash on either side it compares the `stat` size and
+modification time of that privileged copy (`cp -p` keeps them; a copy without a
+modification time against a reviewed one is refused) with the reviewed ones,
+so a root-only file changed after the write flow's own `stat` is refused too.
+
+With sudo, root creates a file that was reviewed as absent only under the
+approved file name, below the folder the approved path leads to: a link at that
+name (even one that was there before the preview) is refused, and where a
+location was recorded, the path root is given must equal it (a different or
+unresolvable one is refused). If nothing could be determined at the preview,
+this does not apply.
+
+What this does not cover: comparison and write are separate requests. The last
+look at the old content is the backup read, on the sudo path the privileged
+backup copy. A change made after it is not seen; before the replacement the
+location is looked at once more (one `lstat` per path component) and, on the
+sudo path, the copy is first read back completely over SFTP where the login
+user can read it (the new content is uploaded before the copy), so the window
+there is then many round trips and grows with the size of the old file. An entry swapped after the last location check is
+not seen for an existing file, nor is a folder above an absent target swapped
+then. A location that cannot be resolved at the preview (a component the login
+user may not look at, a link that cannot be read, a link loop) is not compared;
+changed content is still refused. On the sudo path root then resolves such a
+path itself. Such a write, a file proposal for which nothing was readable at the
+preview (no comparison), and a file for which the server reports no size and no
+hash could be taken (content not compared) are recorded as not verified in the
+ledger entry and the activity event; the chat does not say so.
 
 ### Provider notices and provider confirmations
 

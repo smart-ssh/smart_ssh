@@ -219,6 +219,7 @@ async fn test_sudo_fallback_refuses_only_a_path_with_a_nul_byte() {
         false,
         true,
         LedgerSource::User,
+        &Default::default(),
     )
     .await;
 

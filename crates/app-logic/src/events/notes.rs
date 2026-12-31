@@ -134,13 +134,30 @@ pub fn emit_note_shrink_suggested(
 pub(crate) struct NoteShrinkFailedPayload {
     server_id: ServerId,
     message: String,
+    /// Error code of the failure, where it has one: the frontend shows its
+    /// translation instead of `message` (issue #2110).
+    code: Option<String>,
 }
 
 pub fn emit_note_shrink_failed(emitter: &dyn EventEmitter, server_id: ServerId, message: String) {
+    emit_note_shrink_failed_with_code(emitter, server_id, message, None);
+}
+
+/// Like [`emit_note_shrink_failed`] for a failure with an error code.
+pub fn emit_note_shrink_failed_with_code(
+    emitter: &dyn EventEmitter,
+    server_id: ServerId,
+    message: String,
+    code: Option<&str>,
+) {
     emit(
         emitter,
         names::NOTE_SHRINK_FAILED,
-        &NoteShrinkFailedPayload { server_id, message },
+        &NoteShrinkFailedPayload {
+            server_id,
+            message,
+            code: code.map(str::to_string),
+        },
     );
 }
 

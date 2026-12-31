@@ -16,6 +16,7 @@ use ssh_manager_core::profiles::AiAction;
 use crate::state::ActionId;
 
 use super::outgoing::EvaluatedOutgoing;
+use super::proposal_base::ProposalBase;
 
 /// A command text that was shown to and approved by the user (or allowed
 /// by a rule that resolved to auto-run).
@@ -212,8 +213,9 @@ pub(super) enum ApprovedAction {
     /// Every other action type (notes, file read, ...), which does not
     /// reach the transport as a command.
     ///
-    /// The scope is set for an automatic run (issue #2258).
-    Other(AiAction, Option<AutoScope>),
+    /// The scope is set for an automatic run (issue #2258); the base is what
+    /// a note update was proposed against (issue #2110).
+    Other(AiAction, Option<AutoScope>, ProposalBase),
 }
 
 impl ApprovedAction {
@@ -241,7 +243,7 @@ impl ApprovedAction {
             AiAction::WriteRemoteFile { path, content } => {
                 Self::FileWrite(ApprovedFileWrite::new(path, content, evaluated))
             }
-            other => Self::Other(other, scope),
+            other => Self::Other(other, scope, evaluated.base),
         }
     }
 }
