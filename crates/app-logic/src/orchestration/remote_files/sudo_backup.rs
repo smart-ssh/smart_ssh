@@ -29,13 +29,15 @@ const EXIT_PRIVATE_DIR_EXISTS: i32 = 154;
 /// as `mkdir` just made it: not owned by root, readable or writable by group or
 /// other, or not empty (or `find` could not tell), e.g. because another user
 /// replaced it between `mkdir` and `cd`; or when what it opened at the copy
-/// name is not a new regular file. The content is then not ours to judge, so
+/// name is not a new regular file, or the `/proc` path of the open copy is not
+/// the file at the copy name. The content is then not ours to judge, so
 /// nothing is written and nothing is cleaned up.
 const EXIT_PRIVATE_DIR_REPLACED: i32 = 155;
 
-/// Exit status the copy script reports, on a system without `/proc`, when the
-/// source has an access control list, which the copy would not keep, or when
-/// the name the list was looked up under no longer is the open source.
+/// Exit status the copy script reports when the source has an access control
+/// list that the copy would not keep (with `/proc`: `cp` is not GNU's or
+/// failed; without: any listed list), or, without `/proc`, when the name the
+/// list was looked up under no longer is the open source.
 const EXIT_ACL_NOT_KEPT: i32 = 97;
 
 /// Shell prefix that enters the directory `$1` and proceeds only if the
@@ -203,8 +205,8 @@ fn privileged_copy_command(path: &str, dir: &str, name: &str, old_size: Option<u
 /// fails the backup and leaves that entry alone; see [`privileged_copy_body`]), then a hard link (`ln -n`, no `-f`, no
 /// `-T`, which BSD and macOS lack) from the copy to `backup`, then removal of
 /// the copy and its directory. The copy gets the source's owner, group, mode
-/// and modification time ([`APPLY_SOURCE_ATTRIBUTES`]); where its access
-/// control list could not be kept without `/proc`, the backup fails.
+/// and modification time ([`APPLY_SOURCE_ATTRIBUTES`]); where an access
+/// control list that `ls` shows cannot be kept, the backup fails.
 /// The copy, link and cleanup steps enter the private directory and check that
 /// root owns it and that group and other can neither read nor write it
 /// ([`ENTER_OWN_DIR`]); the copy step also that it is empty, the link that the
