@@ -200,7 +200,8 @@ der Menge der Entscheidung steht, oder fügt sie Geheimnisse ohne Kennungen ein,
 sendet die App nichts (dieselbe Meldung). Nennt die Vorbereitung Geheimnisse, obwohl die
 Entscheidung keine benannt hat, sendet die App ebenfalls nichts. Weniger
 Geheimnisse als bestätigt sind erlaubt. Benennt die Umwandlung keine Geheimnisse, bleibt es bei der Ja/Nein-
-Bestätigung. Kennungen erscheinen in keiner Meldung, keinem Log und keinem
+Bestätigung. Jedes eingefügte Geheimnis zu benennen ist Pflicht der Umwandlung:
+eine nur teilweise benannte, nicht leere Menge erkennt die App nicht. Kennungen erscheinen in keiner Meldung, keinem Log und keinem
 KI-Kontext. Das gilt für Befehle und Dateiinhalte gleichermaßen; mehrere
 verkettete Umwandlungen nennen die vereinigte Menge, wobei die Kennungen jedes
 Glieds getrennt bleiben (auch bei ineinander verschachtelten Ketten): die
@@ -223,7 +224,8 @@ Entscheidung verlangt hat, gilt auch für den geänderten Text, und nur wenn die
 geänderte Text verwendet, gilt nicht als bestätigt. Benennt die Umwandlung
 Geheimnisse, gehen auf den geänderten Text nur die über, die sie für den
 ursprünglichen Text selbst benannt hat: ein nur für dessen Vorschau benanntes
-Geheimnis deckt die Änderung nicht. Die Meldung bei einer
+Geheimnis deckt die Änderung nicht (bei einer Kette zählt zum ursprünglichen Text
+auch, was ein Glied zur Vorschau seiner Vorgänger benennt). Die Meldung bei einer
 abgelehnten Aktion ist für Befehl und Dateischreibung dieselbe.
 
 **Struktur-Prüfung.** Ein umgewandeltes Kommando muss, wenn es vom

@@ -720,3 +720,34 @@ async fn test_an_edit_that_swaps_the_secret_is_not_covered() {
     .await;
     assert_refused(&ran, &shown);
 }
+
+#[tokio::test]
+async fn test_an_edit_may_reach_a_secret_of_the_original_text_through_its_preview() {
+    let t = Letters::new(true, true);
+    // The preparation of `cat x` inserts what its preview stands for.
+    t.at_send(&[ID_A]);
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(propose(command("cat A")), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    session.set_outgoing_transform_for_tests(Some(Arc::new(PreviewNamesMore(t))));
+    let emitter = TestEmitter::default();
+    run_decided_turn_in(
+        &session,
+        &emitter,
+        &InMemoryProfileStore::default(),
+        || {},
+        ActionUserDecision::EditThenApprove {
+            command: "cat x".to_string(),
+            shown_preview_token: Some(preview_token("cat A")),
+        },
+    )
+    .await;
+    let ran = executed.lock().unwrap().clone();
+    assert_eq!(
+        ran,
+        vec!["cat x".to_string()],
+        "{}",
+        all_event_text(&emitter)
+    );
+}
