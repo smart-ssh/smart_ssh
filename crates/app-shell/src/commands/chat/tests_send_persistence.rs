@@ -75,6 +75,9 @@ fn test_session(server_id: ServerId) -> Session {
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            announced_notes: Default::default(),
+            note_snapshot_open: Default::default(),
+            outdated_note_prefix: Default::default(),
             commands_since_note_update: Default::default(),
             request_paced_at: AsyncMutex::new(None),
         },
@@ -1350,6 +1353,33 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
     .await
     .unwrap();
 
+    let system_after_first = session.ai.context.lock().await.system_context.clone();
+    // Issue #2047: a second message with unchanged notes sends the same system
+    // text and announces nothing further.
+    let history_after_first = session.ai.context.lock().await.history.len();
+    send_chat_message_impl(
+        handle,
+        &emitter,
+        &session,
+        uuid::Uuid::new_v4(),
+        "nochmal".to_string(),
+        None,
+        &profile_store,
+        &policy_store,
+        &confirmations,
+    )
+    .await
+    .unwrap();
+    {
+        let ctx = session.ai.context.lock().await;
+        assert_eq!(ctx.system_context, system_after_first);
+        let announcements = ctx.history[history_after_first..]
+            .iter()
+            .filter(|m| format!("{m:?}").contains("Docker Compose unter ~/services"))
+            .count();
+        assert_eq!(announcements, 0);
+    }
+
     let local = crate::local_server::synthetic_server(handle).unwrap();
     let expected = app_logic::connect::session_builder::build_session_prompt_context(
         app_logic::connect::session_builder::SessionPromptInput {
@@ -1370,11 +1400,24 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
     .await;
 
     let ctx = session.ai.context.lock().await;
-    assert!(ctx
+    // Issue #2047: the note sections of the system text are the session's
+    // snapshot (empty in this test session); the note itself reaches the model
+    // as a history entry, so the cached history stays valid.
+    assert!(!ctx
         .system_context
         .contains("Docker Compose unter ~/services"));
+    assert_eq!(
+        ctx.history
+            .iter()
+            .filter(|m| format!("{m:?}").contains("Docker Compose unter ~/services"))
+            .count(),
+        1,
+        "exactly one note announcement is appended"
+    );
     assert!(!ctx.system_context.contains("offers no file access (SFTP)"));
-    assert_eq!(ctx.system_context, expected.parts.assemble());
+    let mut frozen_parts = expected.parts.clone();
+    frozen_parts.note_sections = Vec::new();
+    assert_eq!(ctx.system_context, frozen_parts.assemble());
     assert_eq!(ctx.available_actions, expected.available_actions);
     assert!(session
         .safety
@@ -1383,3 +1426,5 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
     drop(ctx);
     crate::local_server::save_notes(handle, "").unwrap();
 }
+
+mod tests_note_snapshot;

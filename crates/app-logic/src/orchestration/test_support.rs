@@ -497,6 +497,10 @@ pub(crate) fn session_with_ai_provider(
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            announced_notes: Default::default(),
+            // As after a first answered request; tests of the time before set it.
+            note_snapshot_open: Default::default(),
+            outdated_note_prefix: Default::default(),
             // Issue #2120: armed, so a test of the note suggestion on disconnect
             // starts from "a command ran"; tests of the gate set it themselves.
             commands_since_note_update: std::sync::atomic::AtomicBool::new(true),

@@ -60,6 +60,7 @@ use disconnect_gate::disconnect_request_allowed;
 use disconnect_gate::proposal_equals_stored_note;
 pub use disconnect_gate::{DisconnectNoteSuggestion, LocalNotes};
 mod note_result;
+pub use note_result::announce_note_changes;
 use note_result::record_note_update_for_model;
 mod note_base;
 use note_base::{check_note_base, note_base_of_shown, refuse_changed_note};

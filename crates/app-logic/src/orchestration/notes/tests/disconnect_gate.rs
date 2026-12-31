@@ -123,6 +123,52 @@ async fn test_disconnect_request_contains_the_current_stored_note() {
     );
 }
 
+/// Issue #2047: the request shows the stored note in the system text, so an
+/// older note entry in the history must not override it.
+#[tokio::test]
+async fn test_disconnect_request_has_no_outdated_note_entry() {
+    let provider = MockAiProvider::new(vec![AiEvent::Done]);
+    let contexts = provider.received_contexts_handle();
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let store = InMemoryProfileStore::new().with_server(
+        ServerBuilder::new()
+            .id(session.server_id)
+            .notes("NEWER-NOTE-LINE")
+            .build(),
+    );
+    crate::orchestration::announce_note_changes(
+        &session,
+        std::future::ready(vec![crate::test_support::server_note_section(
+            session.server_id,
+            "web-1",
+            "OUTDATED-LINE",
+        )]),
+        crate::orchestration::HistoryPlacement::Append { persist: true },
+    )
+    .await;
+    suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &TestEmitter::default(),
+        &store,
+        &ConfirmationRegistry::new(),
+        &CLOSE_WITH_SWITCH_ON,
+    )
+    .await;
+    let recorded = contexts.lock().unwrap().clone();
+    assert_eq!(recorded.len(), 1);
+    assert!(recorded[0].system_context.contains("NEWER-NOTE-LINE"));
+    let history = format!("{:?}", recorded[0].history);
+    assert!(history.contains("<note_change>"), "{history}");
+    assert!(!history.contains("OUTDATED-LINE"), "{history}");
+    // The transcript keeps it, and the record follows the system text.
+    let kept = format!("{:?}", session.ai.context.lock().await.history);
+    assert!(kept.contains("OUTDATED-LINE"), "{kept}");
+    assert!(session.ai.announced_notes.lock().await[0]
+        .text
+        .contains("NEWER-NOTE-LINE"));
+}
+
 #[tokio::test]
 async fn test_disconnect_suggestion_identical_to_the_stored_note_is_not_shown() {
     let session = session_with_ai_provider(
@@ -238,6 +284,16 @@ async fn test_disconnect_request_for_the_local_server_contains_its_notes() {
         &options,
     )
     .await;
+    // Recorded as the local server's section, so the next message does not
+    // announce the unchanged note.
+    assert_eq!(
+        *session.ai.announced_notes.lock().await,
+        [crate::test_support::server_note_section(
+            crate::dto::LOCAL_SERVER_ID,
+            "Localhost",
+            "LOCAL-NOTE-LINE",
+        )]
+    );
     let contexts = contexts.lock().unwrap();
     assert_eq!(contexts.len(), 1, "the request is sent");
     assert!(contexts[0].system_context.contains("LOCAL-NOTE-LINE"));
