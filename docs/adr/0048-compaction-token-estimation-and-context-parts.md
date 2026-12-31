@@ -72,7 +72,8 @@ spezifisch bleibt am längsten, gruppen-/globale zuerst). Vor Etappe 2 war
   fester Marker (`"## Notizen / Kontext\n"`, `"## Remote-System\n"`)
   zurückparsen, oder
 - (b) die Rohbestandteile (Basis-Text, `(Label, Notiztext)`-Paare
-  UNGEFENCT, Remote-OS-Info) von Anfang an getrennt halten.
+  UNGEFENCT, Remote-OS-Info) von Anfang an getrennt halten. (Seit #2047 sind
+  die Abschnitte `NoteSection`-Werte mit ihrem Ziel, ADR 0185.)
 
 (a) wurde verworfen: die Fencing-Escaping-Garantie (`escape_for_prompt_fence`,
 Spec 0039) schützt nur `<`/`>`/`&`, NICHT `#`/Zeilenumbrüche — eine
