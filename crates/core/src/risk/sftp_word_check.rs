@@ -1,7 +1,7 @@
 //! Quote-aware word check for `sftp-server` invocations (Issues #1208,
 //! #1230, #1232).
 
-use super::classifier::{shell_words, RESHELL_COMMANDS};
+use super::classifier::{is_reshell_name, shell_words};
 use super::wrapper_state::{WrapperState, WrapperStep};
 use crate::filter::{classify_sudo_option, SudoOption};
 
@@ -47,9 +47,7 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
     let words = shell_words(command);
     let lower_texts: Vec<String> = words.iter().map(|w| w.text.to_lowercase()).collect();
     let name = |text: &str| text.rsplit('/').next().unwrap_or("").to_string();
-    let has_reshell = lower_texts
-        .iter()
-        .any(|text| RESHELL_COMMANDS.contains(&name(text).as_str()));
+    let has_reshell = lower_texts.iter().any(|text| is_reshell_name(&name(text)));
     let mut at_command_position = true;
     // `Some(program)` while the options of a `sudo`/`doas` at the command
     // position are being skipped.
@@ -103,7 +101,7 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
         if word_name == "sftp-server" && after_reshell_c {
             return WordCheck::Found;
         }
-        if RESHELL_COMMANDS.contains(&word_name.as_str()) {
+        if is_reshell_name(&word_name) {
             stage_reshell = true;
         }
         if word_name == "sftp-server" && (at_command_position || (has_reshell && !strict)) {
@@ -123,7 +121,7 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
                 in_sudo_options = Some(if word_name == "sudo" { "sudo" } else { "doas" });
             }
             let is_prefix = COMMAND_PREFIXES.contains(&word_name.as_str())
-                || RESHELL_COMMANDS.contains(&word_name.as_str())
+                || is_reshell_name(&word_name)
                 || text.starts_with('-')
                 || is_env_assignment(text)
                 || text

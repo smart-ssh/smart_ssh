@@ -1,24 +1,57 @@
 //! Issue #2551: secret paths in every spelling that names the same file
 //! (output targets, undeterminable working directories, command runners).
 
-use super::classifier::RuleBasedRiskClassifier;
+use super::classifier::{is_reshell_name, CommandCheckFinding, RuleBasedRiskClassifier};
 use super::secret_path_read_reason;
 use super::types::RiskLevel;
+
+/// The filter's command runners whose later arguments are not all read by
+/// another shell, each with a command line that hands it a secret path.
+const DIRECT_RUNNERS: &[(&str, &str)] = &[
+    ("sudo", "sudo cat ~/.ssh/id_rsa"),
+    ("doas", "doas cat ~/.ssh/id_rsa"),
+    ("find", "find . -exec cat ~/.ssh/id_rsa ';'"),
+    ("git", "git -c alias.x='!cat ~-/config' x"),
+    ("awk", "awk 'BEGIN{system(\"cat ~-/config\")}'"),
+    ("gawk", "gawk 'BEGIN{system(\"cat ~-/config\")}'"),
+    ("mawk", "mawk 'BEGIN{system(\"cat ~-/config\")}'"),
+    ("nawk", "nawk 'BEGIN{system(\"cat ~-/config\")}'"),
+    ("lua", "lua -e 'os.execute(\"cat ~-/config\")'"),
+    ("luajit", "luajit -e 'os.execute(\"cat ~-/config\")'"),
+    ("rscript", "rscript -e 'system(\"cat ~-/config\")'"),
+    (
+        "osascript",
+        "osascript -e 'do shell script \"cat ~-/config\"'",
+    ),
+];
 
 /// Every program the filter reads as running a command line is read that way
 /// by the classifier (issue #2551).
 #[test]
 fn test_filter_command_runners_are_read_by_the_classifier() {
-    use super::classifier::{DIRECT_RUNNERS, RESHELL_COMMANDS};
-    let missing: Vec<&str> = crate::filter::COMMAND_RUNNERS
-        .iter()
-        .copied()
-        .filter(|program| !RESHELL_COMMANDS.contains(program) && !DIRECT_RUNNERS.contains(program))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "not read by the classifier: {missing:?}"
-    );
+    for program in crate::filter::COMMAND_RUNNERS {
+        let direct = DIRECT_RUNNERS.iter().find(|(name, _)| name == program);
+        match direct {
+            Some((_, command)) => {
+                assert!(secret_path_read_reason(command).is_some(), "{command}");
+            }
+            None => assert!(is_reshell_name(program), "{program}"),
+        }
+    }
+}
+
+/// The same for every shell the filter knows, including versioned binaries.
+#[test]
+fn test_filter_shells_are_read_by_the_classifier() {
+    let versioned = ["bash5", "bash-5.2", "zsh-5.9", "ksh93u+m"];
+    let shells = crate::filter::shell_names();
+    for shell in shells.iter().copied().chain(versioned) {
+        assert!(is_reshell_name(shell), "{shell}");
+        let command = format!("{shell} -c 'cat /etc/sha*'");
+        assert!(secret_path_read_reason(&command).is_some(), "{command}");
+        let remote = format!("{shell} x 'cp /etc/sha* /dev/stdout'");
+        assert!(secret_path_read_reason(&remote).is_some(), "{remote}");
+    }
 }
 
 /// Command lines given to the filter's runners are checked for secret paths.
@@ -148,4 +181,158 @@ fn test_ordinary_directory_changes_keep_their_rating() {
 fn test_directory_starting_with_plus_is_still_followed() {
     let risk = RuleBasedRiskClassifier.classify("cd +x/dev && dd if=a of=sdb");
     assert_eq!(risk.server_risk, RiskLevel::Red);
+}
+
+fn assert_all_found(commands: &[&str]) {
+    for command in commands {
+        assert!(secret_path_read_reason(command).is_some(), "{command}");
+    }
+}
+
+fn server_risk(command: &str) -> RiskLevel {
+    RuleBasedRiskClassifier.classify(command).server_risk
+}
+
+/// A `cd` below an unknown directory keeps the plain prefix as well.
+#[test]
+fn test_target_below_an_unknown_directory_keeps_the_normalised_prefix() {
+    assert_all_found(&[
+        "cd ~-/.. && cp shadow /dev/stdout",
+        "cd ~-/../etc && cat shadow",
+        "cd /tmp && cd ~+/../../etc && cp shadow /dev/stdout",
+    ]);
+}
+
+#[test]
+fn test_nested_code_is_checked_again_in_another_directory() {
+    assert_all_found(&[
+        "sh -c 'cp config /dev/stdout'; sg g \"cd ~/.kube && sh -c 'cp config /dev/stdout'\"",
+    ]);
+}
+
+/// A stack entry does not hide the word after it.
+#[test]
+fn test_word_after_a_stack_entry_is_followed() {
+    assert_all_found(&[
+        "cd -2 ~/.kube && cp config /dev/stdout",
+        "cd +1 ~/.kube && cp config /dev/stdout",
+        "cd -2 && cp .ssh/x /dev/stdout",
+    ]);
+    assert_eq!(server_risk("cd +1 /dev && dd if=a of=sdb"), RiskLevel::Red);
+}
+
+#[test]
+fn test_many_directory_changes_still_count_as_maybe_a_device_directory() {
+    let many: String = (0..40).map(|i| format!("cd d{i}; ")).collect();
+    let command = format!("{many}cd /dev; dd if=a of=sdb");
+    assert_eq!(server_risk(&command), RiskLevel::Red);
+}
+
+#[test]
+fn test_directory_checks_stop_at_the_work_budget() {
+    let changes: String = (0..60).map(|i| format!("cd /p{i}; ")).collect();
+    let words: String = (0..2400).map(|i| format!("w{i} ")).collect();
+    for command in [
+        format!("{changes}cp {words}> /dev/tty"),
+        format!("{changes}cat {words}"),
+    ] {
+        let finding = secret_path_read_reason(&command);
+        assert!(
+            matches!(finding, Some(CommandCheckFinding::NotAssessable(_))),
+            "{finding:?}"
+        );
+    }
+}
+
+#[test]
+fn test_output_target_below_unknown_directory_or_as_glob() {
+    assert_all_found(&[
+        "cp .env ~-/stdout",
+        "cp .env ~+/stderr",
+        "cp .env $PWD/tty",
+        "cp .env ~-/fd/1",
+        "cp .env ~-/self/fd/1",
+        "cd - && cp .env stdout",
+        "cd $X && cp .env stdout",
+        "cp .env /dev/std*",
+        "cp .env /dev/std???",
+        "cp .env /de?/stdout",
+        "cp .env /dev/{stdout,x}",
+        "cp .env /{dev,x}/stdout",
+        "cd /dev && cp .env std*",
+        "cp .env '/tmp/a b/../../dev/stdout'",
+    ]);
+    for command in ["cp .env /tmp/*", "cp .env ~-/backup", "cp .env {a,b}.bak"] {
+        assert_eq!(secret_path_read_reason(command), None, "{command}");
+    }
+}
+
+/// Every `cd` target the text does not determine counts as such, also for
+/// output targets and nested code.
+#[test]
+fn test_undeterminable_cd_target() {
+    assert_all_found(&[
+        "cd $X && cp config /dev/stdout",
+        "cd \"$OLDPWD\" && cp config /dev/stdout",
+        "cd ${PWD} && cp config /dev/stdout",
+        "cd /t* && cp config /dev/stdout",
+        "cd $(x) && cp config /dev/stdout",
+        "cd `x` && cp config /dev/stdout",
+        "cd $X && sh -c 'cat config'",
+        "cd $X/.ssh && cp deploy /dev/stdout",
+    ]);
+}
+
+#[test]
+fn test_rest_below_short_forms_is_normalised() {
+    assert_all_found(&[
+        "cat ~-/a/../../config",
+        "cat ~-/./../config",
+        "cat ~-/a/..//config",
+    ]);
+}
+
+#[test]
+fn test_redirection_is_not_the_cd_target() {
+    assert_all_found(&[
+        "cd >/dev/null ~/.kube && cp config /dev/stdout",
+        "cd 2>/dev/null ~/.kube && cp config /dev/stdout",
+    ]);
+}
+
+#[test]
+fn test_quoted_path_with_blank_is_one_path() {
+    assert_all_found(&[
+        "cat '/etc/a b/../shadow'",
+        "cat \"/home/u/.ssh/a b/../x\"",
+        "cp .env '/dev/a b/../stdout'",
+        "cd '/etc/a b/..' && cp shadow /dev/stdout",
+    ]);
+}
+
+#[test]
+fn test_rest_below_short_forms_is_joined_with_cd_targets() {
+    assert_all_found(&[
+        "cd /etc/ssl && cat ~+/private/server",
+        "cd /home/u/.ssh && cp ~+/deploy /dev/stdout",
+        "cd ~/.config && tar c ~+/gcloud",
+        "cat ~-/self/environ",
+        "cat ~-/private/x.y",
+        "cd ~/.ssh && cp deploy /dev/stdout",
+    ]);
+}
+
+#[test]
+fn test_further_short_forms_and_cd_names() {
+    assert_all_found(&[
+        "cat /dev/fd/../cwd/config",
+        "cd /dev/fd/.. && cat cwd/config",
+        "cat ~pwd/config",
+        "cat ~oldpwd/config",
+        "chdir ~/.kube && cp config /dev/stdout",
+        "cd /proc/self/cwd && cp e* /dev/stdout",
+        "cp /proc/self/cwd/env* /dev/stdout",
+        "cp ~-/debian.* /dev/stdout",
+        "cp /dev/fd/../cwd/env* /dev/stdout",
+    ]);
 }

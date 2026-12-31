@@ -256,6 +256,9 @@ Prüfungen aus A1–A3 bleiben unverändert.
   Anführungszeichen steht (`timeout 5m …/sftp-server -l 'INFO'`). Ein
   Optionsargument, das nur den Namen enthält (`sudo -p 'sftp-server' ls`),
   und bloße Erwähnungen (`ls`, `grep`, `cat` auf den Pfad) lösen nichts aus.
+  Ausnahme: Bei Programmen, die ihre Argumente an eine weitere Shell geben
+  (etwa `ssh`, `sg`, `docker-compose`, `powershell`, jede Shell), zählt auch
+  ein bloßes Wort `sftp-server` im Kommando.
 - **Protokolliert** mit Kennzeichnung „erhöht“, Zielnutzer und der Art, wie
   sudo authentifiziert hat (`nopasswd` oder `password`, nie das Passwort;
   Spec 0054, Sicherheitsmodell).

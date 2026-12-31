@@ -71,6 +71,9 @@ pub(crate) use command_runners::runner_commands;
 #[cfg(test)]
 pub(crate) use command_runners::COMMAND_RUNNERS;
 pub(crate) use naive_split::overlong_parts;
+pub(crate) use parser::is_shell_name;
+#[cfg(test)]
+pub(crate) use parser::shell_names;
 // Spec 0026, Abschnitt 2: `segment_command` wird von `crate::risk`
 // wiederverwendet, s. `parser::segment_command`-Doc-Kommentar. `pub(crate)`
 // statt `pub` — internes Detail zwischen den beiden Modulen dieser Crate.

@@ -4,6 +4,7 @@
 
 use super::classifier::{normalize_path, ShellWord};
 use super::patterns::SECRET_DIRECTORY_NAMES;
+use super::working_directory::below_unknown_directory;
 
 /// Ein ganzes Verzeichnis mit Zugangsdaten (`~/.ssh`, `.gnupg`, `.aws`,
 /// `.kube`, `.docker`, `.azure`, `.terraform.d`, `.config/gcloud`,
@@ -33,7 +34,7 @@ fn has_glob_chars(word: &str) -> bool {
 /// never matches a leading dot (shell rule). A segment with a bracket
 /// expression is not emulated (classes, negation and ranges): it matches
 /// everything, which only errs towards asking.
-fn glob_segment_matches(pattern: &str, segment: &str) -> bool {
+pub(super) fn glob_segment_matches(pattern: &str, segment: &str) -> bool {
     if pattern.contains('[') {
         return true;
     }
@@ -87,26 +88,38 @@ const WORK_BUDGET: usize = 4_000_000;
 
 /// Counts the work of one command (shared by all its segments and nested code
 /// strings); `spend` is false once the budget is gone.
-pub(super) struct WorkBudget(std::cell::Cell<usize>);
+pub(super) struct WorkBudget {
+    rest: std::cell::Cell<usize>,
+    exhausted: std::cell::Cell<bool>,
+}
 
 impl Default for WorkBudget {
     fn default() -> Self {
-        Self(std::cell::Cell::new(WORK_BUDGET))
+        Self {
+            rest: std::cell::Cell::new(WORK_BUDGET),
+            exhausted: std::cell::Cell::new(false),
+        }
     }
 }
 
 impl WorkBudget {
-    fn spend(&self, amount: usize) -> bool {
-        match self.0.get().checked_sub(amount.max(1)) {
+    pub(super) fn spend(&self, amount: usize) -> bool {
+        match self.rest.get().checked_sub(amount.max(1)) {
             Some(rest) => {
-                self.0.set(rest);
+                self.rest.set(rest);
                 true
             }
             None => {
-                self.0.set(0);
+                self.rest.set(0);
+                self.exhausted.set(true);
                 false
             }
         }
+    }
+
+    /// Was any work refused? Then the command is not fully checked.
+    pub(super) fn exhausted(&self) -> bool {
+        self.exhausted.get()
     }
 
     /// Normalises `path`, charging its real cost: every `..` or `//`
@@ -244,6 +257,18 @@ pub(super) fn archives_secret_directory(
         };
         if names_secret(&normalized) {
             return true;
+        }
+        // Below a short form of the working directory, the rest may start
+        // from one of the `cd` targets (`cd ~/.config && tar c ~+/gcloud`).
+        if let Some(rest) = below_unknown_directory(&word.text) {
+            for base in &bases {
+                let Some(joined) = budget.normalized(&format!("{base}{rest}")) else {
+                    return true;
+                };
+                if names_secret(&joined) {
+                    return true;
+                }
+            }
         }
         if word.text.starts_with(['/', '~', '-']) {
             continue;

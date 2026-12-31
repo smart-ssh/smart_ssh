@@ -409,6 +409,21 @@ fn exact_program_kind(program: &str) -> Option<ProgramKind> {
     }
 }
 
+/// Whether `program` (basename) is a shell this module knows, including
+/// versioned binaries. Used by `crate::risk`.
+pub(crate) fn is_shell_name(program: &str) -> bool {
+    matches!(
+        program_kind(program),
+        Some(ProgramKind::WithOptions(_, true) | ProgramKind::EitherShell(..))
+    )
+}
+
+/// Every shell name [`is_shell_name`] knows, without versions.
+#[cfg(test)]
+pub(crate) fn shell_names() -> Vec<&'static str> {
+    known_shell_names().collect()
+}
+
 /// Whether `literal` (after wrappers and `sudo`) runs a known shell or
 /// `source`/`.` — a program whose stdin program is shell code. Interpreters
 /// (`python3`, `perl`, ...) and unclassified names are not.

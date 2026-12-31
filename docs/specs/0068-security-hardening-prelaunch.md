@@ -99,18 +99,32 @@ dass es **immer** eine Bestätigung verlangt.
   mit Lesebefehl und Variablen im Pfad eskalieren. Verkettungen (`echo x; cat
   ~/.ssh/id_rsa`), verschachtelte Shells und `cd`-Präfixe werden über die
   Teilkommandos ausgewertet.
-- **Schreibweisen.** Ein Ausgabeziel zählt in jeder Schreibweise, die dasselbe
-  Ziel benennt (`//dev/stdout`, `/dev/./stdout`, `cd /dev` und dann `stdout`).
+- **Schreibweisen.** Ein Ausgabeziel zählt auch in anderen Schreibweisen
+  desselben Ziels: lexikalisch gleichwertig (`//dev/stdout`, `/dev/./stdout`),
+  relativ zu einem `cd`-Ziel (`cd /dev` und dann `stdout`), unterhalb eines
+  nicht bestimmbaren Verzeichnisses (`~-/stdout`) und als Platzhalter oder
+  Klammer-Ausdruck (`/dev/std*`, `/dev/{stdout,x}`). Ein Pfad in
+  Anführungszeichen mit Leerzeichen gilt als ein Pfad.
 - **Nicht bestimmbares Verzeichnis.** Beginnt ein Pfad im aktuellen oder
-  vorherigen Verzeichnis (`~+`, `~-`, `~1`, `$PWD`, `$OLDPWD`) oder im
-  Arbeitsverzeichnis eines Prozesses (`/proc/self/cwd`), oder ging ihm `cd -`,
-  `popd` oder ein Sprung im Verzeichnisstapel voraus, wird eskaliert, wenn der
-  übrige Pfad eine Secret-Datei benennen kann (`cat ~-/config`). Gewöhnliche
-  Namen (`cat ~-/notes.txt`) bleiben unberührt.
-- **Programme, die Befehle ausführen.** Was die Filter-Engine als
+  vorherigen Verzeichnis (`~+`, `~-`, `~1`, `~PWD`, `~OLDPWD`, `$PWD`,
+  `$OLDPWD`) oder im Arbeitsverzeichnis eines Prozesses (`/proc/self/cwd`,
+  `/dev/fd/../cwd`), oder ging ihm `cd -`, `popd`, ein Sprung im
+  Verzeichnisstapel oder ein `cd` mit Variable, Platzhalter oder
+  Kommando-Substitution voraus, wird eskaliert, wenn der übrige Pfad eine
+  Secret-Datei benennen kann (`cat ~-/config`) — auch zusammen mit einem
+  `cd`-Ziel desselben Kommandos. Gewöhnliche Namen bleiben dabei unberührt
+  (`cat ~-/notes.txt`). Unabhängig vom Namen eskaliert wie bisher ein
+  Lesebefehl mit einer Variablen im Pfad (`cat $PWD/notes.txt`) oder nach
+  einem nicht prüfbaren `cd`-Ziel. Nicht erkannt wird unterhalb eines solchen
+  Verzeichnisses eine Datei, die nur wegen ihres Ordners geheim ist (beliebig
+  benannt in `~/.ssh`, `~/.azure/` oder `/etc/ssl/private/`).
+- **Programme, die Befehle ausführen.** Jede Shell, die die Filter-Engine
+  kennt (auch mit Versionsnummer im Namen), und was die Filter-Engine als
   weitergereichten Befehl liest (etwa `sg`, `docker-compose`, `git`-Aliase,
   `awk` mit `system()`), prüft auch die Secret-Pfad-Prüfung.
-- **Nicht prüfbare Kommandos.** Ist ein Kommando zu lang für die Prüfung oder
+- **Nicht prüfbare Kommandos.** Ist ein Kommando zu lang für die Prüfung,
+  wäre die Pfadprüfung zu aufwendig (sehr viele Argumente nach sehr vielen
+  Verzeichniswechseln) oder
   enthält es tiefer verschachtelte Shell-Code-Strings, als die Prüfung zerlegt
   (dasselbe gilt für die Prüfung auf `sftp-server`-Aufrufe), wird es ebenso
   eskaliert (nur automatische Ausführung → Bestätigung, `Deny` bleibt `Deny`).
