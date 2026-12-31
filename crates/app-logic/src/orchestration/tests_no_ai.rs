@@ -146,8 +146,8 @@ async fn test_red_risk_and_second_opinion_decide_the_same_without_a_chat_provide
     // red-risk setting applies to it. `uptime` is red only by the second
     // opinion (and confirmed as an MCP action anyway).
     for command in ["wipefs -a /dev/sdb", "uptime"] {
-        let with = decide_mcp_command(true, command).await;
-        let without = decide_mcp_command(false, command).await;
+        let with = Box::pin(decide_mcp_command(true, command)).await;
+        let without = Box::pin(decide_mcp_command(false, command)).await;
 
         assert_eq!(with, without, "{command}");
         assert!(with.1 >= 1, "{command}: the second opinion is asked");
