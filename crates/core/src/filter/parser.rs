@@ -680,9 +680,11 @@ pub(super) fn is_var_assignment(word: &str) -> bool {
 /// [`PASSTHROUGH_WRAPPERS`]) ist. Öffentlich, damit Aufrufer außerhalb der
 /// Blacklist-Prüfung (z. B. `crate::rule_suggestions` in `app-logic`s
 /// Regel-Schnellvorschlag, Spec 0011) dieselbe Erkennung nutzen können,
-/// statt eine eigene, potenziell abweichende Liste zu pflegen (Spec 0011):
+/// statt eine eigene, potenziell abweichende Liste zu pflegen (Spec 0011).
 /// Der Schnellvorschlag soll nicht unbesehen `sudo *` vorschlagen, was jedes
 /// sudo-Kommando AutoExec-fähig machte.
+/// `rule_suggestions` baut darauf auf und erkennt, nur für Vorschläge, mehr:
+/// Basisname, jede Schreibweise, `.exe` und `su`.
 pub fn is_elevation_or_passthrough_wrapper(token: &str) -> bool {
     token == "sudo" || token == "doas" || PASSTHROUGH_WRAPPERS.contains(&token)
 }

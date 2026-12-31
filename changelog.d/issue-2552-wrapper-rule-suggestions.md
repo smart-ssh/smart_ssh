@@ -1,3 +1,3 @@
 ### Security
-- Rule suggestions for `sudo`, `su`, `env` and similar programs offer only the exact command,
-  also when the program is written with a path or in other letter case.
+- Rule suggestions for `su`, `env` and similar programs, also written with a path or other
+  letter case (as `/usr/bin/sudo`), offer only the exact command.

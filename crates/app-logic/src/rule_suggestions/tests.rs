@@ -679,7 +679,8 @@ const WRAPPERS: &[&str] = &[
 
 /// Both suggestion entry points offer nothing but the exact command. The
 /// arguments would yield path-scoped, last-argument, subcommand and tool
-/// suggestions for an ordinary program.
+/// suggestions for an ordinary program written without a path (with a path:
+/// subcommand and tool).
 fn assert_only_exact(program: &str) {
     for command in [
         format!("{program} apt install nginx"),
