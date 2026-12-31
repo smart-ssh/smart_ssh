@@ -11,6 +11,7 @@ use ssh_manager_core::ssh::{
     SftpSession, SshError, SshTransport, SudoPromptError,
 };
 
+use crate::channel_guard::{open_session, CloseOnDrop};
 use crate::error::map_session_russh_error;
 use crate::exec::ExecAccumulator;
 use crate::handler::ClientHandler;
@@ -60,8 +61,9 @@ pub struct RusshTransport {
     pub(crate) max_output_bytes: usize,
     /// Issue #353: set when any hop's session ends.
     pub(crate) loss: ssh_manager_core::ssh::ConnectionLossWatch,
-    /// Issue #881: where the SFTP tap pumps run (the session scope). `None`
-    /// until the application sets it; see `sftp_tap::tap`.
+    /// Issue #881: where the SFTP tap pumps and the channel close tasks run
+    /// (the session scope). `None` until the application sets it; see
+    /// `sftp_tap::tap`.
     pub(crate) spawner: Option<ssh_manager_core::ssh::TaskSpawner>,
 }
 
@@ -143,26 +145,16 @@ async fn drain_channel_ending(
     let mut acc = ExecAccumulator::with_limit_and_sink(max_output_bytes, sink);
     loop {
         if acc.cap_reached() {
-            let _ = channel.eof().await;
-            let _ = channel.close().await;
+            channel.end_without_interrupt().await;
             end = DrainEnd::Stopped;
             break;
         }
         let prompt_deadline = feed.as_ref().map(|f| f.deadline);
         tokio::select! {
-            _ = &mut cancel => {
-                let _ = channel.signal(russh::Sig::INT).await;
-                let _ = channel.eof().await;
-                let _ = channel.close().await;
-                return Ok((
-                    ExecOutcome {
-                        output: acc.into_output(),
-                        cancelled: true,
-                        sudo_password_written: written,
-                    },
-                    DrainEnd::Stopped,
-                ));
-            }
+            // Cancel first: after it nothing more is written, also not a sudo
+            // password whose prompt is already waiting (issue #2337).
+            biased;
+            _ = &mut cancel => return Ok(end_cancelled(channel, acc, written).await),
             // Spec 0018: no prompt in time, so sudo did not ask.
             () = sleep_until_or_never(prompt_deadline), if feed.is_some() => {
                 feed = None;
@@ -174,8 +166,19 @@ async fn drain_channel_ending(
                         FeedStep::Wait => {}
                         FeedStep::Write => {
                             if let Some(pending) = feed.take() {
-                                written =
-                                    Some(channel.data_bytes(pending.into_line()).await.is_ok());
+                                // The write can wait for the server's window,
+                                // so a cancel must be able to drop it.
+                                let sent = tokio::select! {
+                                    biased;
+                                    _ = &mut cancel => None,
+                                    sent = channel.data_bytes(pending.into_line()) => Some(sent),
+                                };
+                                let Some(sent) = sent else {
+                                    // Part of the line may be on its way:
+                                    // report it as written.
+                                    return Ok(end_cancelled(channel, acc, Some(true)).await);
+                                };
+                                written = Some(sent.is_ok());
                             }
                             let _ = channel.eof().await;
                         }
@@ -210,6 +213,24 @@ async fn drain_channel_ending(
         },
         end,
     ))
+}
+
+/// Ends a cancelled command: signal, EOF, close (see
+/// [`drain_channel_cancellable`]).
+async fn end_cancelled(
+    channel: ReplayChannel,
+    acc: ExecAccumulator,
+    written: Option<bool>,
+) -> (ExecOutcome, DrainEnd) {
+    channel.end().await;
+    (
+        ExecOutcome {
+            output: acc.into_output(),
+            cancelled: true,
+            sudo_password_written: written,
+        },
+        DrainEnd::Stopped,
+    )
 }
 
 async fn sleep_until_or_never(deadline: Option<tokio::time::Instant>) {
@@ -398,9 +419,7 @@ impl SshTransport for RusshTransport {
     }
 
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
-        let mut channel = self
-            .handle
-            .channel_open_session()
+        let mut channel = open_session(&self.handle, self.spawner.as_ref())
             .await
             .map_err(map_session_russh_error)?;
         channel
@@ -420,10 +439,10 @@ impl SshTransport for RusshTransport {
         // leaving a shell channel that the server closes right away.
         let mut early = EarlyOutput::new();
         let reply =
-            wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
+            wait_for_request_reply(&mut *channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
         require_accepted(
             reply,
-            &mut channel,
+            &mut *channel,
             // Same error as a refused shell request: without a terminal the
             // session has no usable shell (issue #1666).
             SshError::ShellUnavailable(
@@ -441,10 +460,10 @@ impl SshTransport for RusshTransport {
         // would otherwise surface only as a skipped `Failure` message and a
         // terminal that never shows anything.
         let reply =
-            wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
+            wait_for_request_reply(&mut *channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
         require_accepted(
             reply,
-            &mut channel,
+            &mut *channel,
             SshError::ShellUnavailable(
                 "Der Server hat die Shell-Anfrage abgelehnt (The server refused the shell request)"
                     .to_string(),
@@ -572,18 +591,19 @@ impl RusshTransport {
         eof_without_stdin: bool,
         refusal_after_output_is_error: bool,
     ) -> Result<ReplayChannel, SshError> {
-        let mut channel = self
-            .handle
-            .channel_open_session()
+        let mut channel = open_session(&self.handle, self.spawner.as_ref())
             .await
             .map_err(map_not_started_error)?;
+        // From here the command may be running: a dropped channel asks it to
+        // stop, like a cancel.
+        channel.interrupt_on_close(true);
         channel
             .exec(true, command)
             .await
             .map_err(map_not_started_error)?;
         let mut early = EarlyOutput::new();
         let reply =
-            wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
+            wait_for_request_reply(&mut *channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
         if refusal_after_output_is_error && reply == RequestReply::RefusedAfterOutput {
             // Output or an exit status came before the refusal: the command
             // may have run, so this is not the "nothing ran" refusal.
@@ -593,7 +613,7 @@ impl RusshTransport {
                     .to_string(),
             ));
         }
-        require_accepted(reply, &mut channel, exec_refused_error(), REQUEST_EXEC).await?;
+        require_accepted(reply, &mut *channel, exec_refused_error(), REQUEST_EXEC).await?;
         match stdin {
             Some(stdin) => {
                 if !stdin.is_empty() {
@@ -707,32 +727,14 @@ impl RusshTransport {
 impl RusshTransport {
     /// Body of `open_sftp`. The caller's deadline (or [`SFTP_OPEN_BACKSTOP`])
     /// cuts this future off at any await point. The server-side channel is
-    /// closed however the open ends: [`CloseOnDrop`] covers it from the open
-    /// task's hand-over until it becomes the tap's stream, and the tap's
-    /// `HandshakeGuard` covers it from there until the SFTP handshake
+    /// closed however the open ends: an abandoned channel open is finished and
+    /// closed by [`open_session`]'s drop path, [`CloseOnDrop`] covers the
+    /// channel from the open's end until it becomes the tap's stream, and the
+    /// tap's `HandshakeGuard` covers it from there until the SFTP handshake
     /// succeeds. After that the session owns it.
     async fn open_sftp_inner(&mut self) -> Result<Box<dyn SftpSession>, SshError> {
-        // The open runs in its own task: if the caller cancels while the
-        // server's confirmation is pending, the task still receives the
-        // channel. The task puts it into the close-on-drop guard before the
-        // hand-over, so a channel nobody picks up (the receiver is gone, or
-        // the caller is cancelled before it reads the value) is closed when
-        // the guard drops, wherever that happens.
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let handle = self.handle.clone();
-        let spawner = self.spawner.clone();
-        crate::sftp_tap::spawn_pump(self.spawner.as_ref(), "sftp-open-channel", async move {
-            let opened = handle
-                .channel_open_session()
-                .await
-                .map(|channel| CloseOnDrop::new(channel, spawner));
-            // A failed send hands the value back inside the error and drops
-            // it here, which closes the channel.
-            let _ = tx.send(opened);
-        });
-        let mut channel = rx
+        let mut channel = open_session(&self.handle, self.spawner.as_ref())
             .await
-            .map_err(|_| SshError::SessionClosed("SFTP channel open was abandoned".to_string()))?
             .map_err(map_session_russh_error)?;
         channel
             .request_subsystem(true, "sftp")
@@ -799,60 +801,6 @@ impl RusshTransport {
             SessionProbe::new(&self.handle),
             tap,
         )))
-    }
-}
-
-/// Issue #1846: owns a freshly opened channel until it becomes a stream.
-/// Dropping it — on an error return or because the caller cancelled the
-/// open — asks the server to close the channel, so an abandoned open does not
-/// use up the connection's session limit. The guard also covers a hand-over
-/// nobody picks up: the open task wraps the channel before sending it.
-struct CloseOnDrop {
-    channel: Option<russh::Channel<russh::client::Msg>>,
-    spawner: Option<ssh_manager_core::ssh::TaskSpawner>,
-}
-
-impl CloseOnDrop {
-    fn new(
-        channel: russh::Channel<russh::client::Msg>,
-        spawner: Option<ssh_manager_core::ssh::TaskSpawner>,
-    ) -> Self {
-        Self {
-            channel: Some(channel),
-            spawner,
-        }
-    }
-
-    /// Hands the channel over; nothing is closed then.
-    fn into_inner(mut guard: Self) -> russh::Channel<russh::client::Msg> {
-        guard
-            .channel
-            .take()
-            .expect("the channel is only taken here, once")
-    }
-}
-
-impl std::ops::Deref for CloseOnDrop {
-    type Target = russh::Channel<russh::client::Msg>;
-    fn deref(&self) -> &Self::Target {
-        self.channel.as_ref().expect("present until into_inner")
-    }
-}
-
-impl std::ops::DerefMut for CloseOnDrop {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.channel.as_mut().expect("present until into_inner")
-    }
-}
-
-impl Drop for CloseOnDrop {
-    fn drop(&mut self) {
-        if let Some(channel) = self.channel.take() {
-            // Best effort: the close may find the channel or session gone.
-            crate::sftp_tap::spawn_pump(self.spawner.as_ref(), "sftp-open-close", async move {
-                let _ = channel.close().await;
-            });
-        }
     }
 }
 

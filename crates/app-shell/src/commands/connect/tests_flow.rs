@@ -83,6 +83,8 @@ struct ScriptedConnector {
     /// Issue #1187: holds the attempt log's prompt pause this long, like a
     /// transport waiting for a login prompt.
     prompt_wait: Mutex<Option<std::time::Duration>>,
+    /// Issue #2337: closed while connecting, like a "File transfer only" save.
+    close_on_connect: Mutex<Option<app_logic::session::ExecLatch>>,
 }
 
 impl ScriptedConnector {
@@ -97,6 +99,7 @@ impl ScriptedConnector {
             calls: AtomicUsize::new(0),
             last_hops: AtomicUsize::new(0),
             prompt_wait: Mutex::new(None),
+            close_on_connect: Mutex::new(None),
         })
     }
 }
@@ -115,6 +118,9 @@ impl Connector for ScriptedConnector {
     ) -> Result<ConnectOutcome, SshError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.last_hops.store(target.hops.len(), Ordering::SeqCst);
+        if let Some(latch) = self.close_on_connect.lock().unwrap().take() {
+            latch.close();
+        }
         let wait = *self.prompt_wait.lock().unwrap();
         if let Some(wait) = wait {
             let pause = log.prompt_pause();
@@ -338,6 +344,37 @@ async fn test_connect_registers_session_emits_connected_and_creates_chat_session
             .any(|p| p.contains(&session_id.to_string()) && p.to_lowercase().contains("connected")),
         "connected status event expected, got {seen:?}"
     );
+    reset(app.handle());
+}
+
+/// Issue #2337: "File transfer only" saved while the connect runs, after it
+/// read the profile. The latch taken before that read makes the session file
+/// transfer only, which fails here because the transport has no SFTP.
+#[tokio::test]
+async fn test_file_transfer_only_saved_during_connect_applies_to_the_new_session() {
+    let _guard = lock_async().await;
+    let app = acknowledged_app();
+    let disconnected = Arc::new(AtomicBool::new(false));
+    let connector = ScriptedConnector::new(connected(&disconnected));
+    let fx = fixture(connector.clone()).await;
+    *connector.close_on_connect.lock().unwrap() = Some(fx.state.sessions.exec_latch(fx.server_id));
+
+    let err = connect_session(
+        app.handle(),
+        &fx.state,
+        fx.server_id,
+        uuid::Uuid::new_v4(),
+        None,
+        false,
+    )
+    .await
+    .expect_err("file transfer only without SFTP");
+
+    assert_eq!(
+        err.code,
+        Some(app_logic::error::FILE_TRANSFER_ONLY_SFTP_FAILED)
+    );
+    assert!(disconnected.load(Ordering::SeqCst));
     reset(app.handle());
 }
 
@@ -1884,3 +1921,7 @@ mod decorator_sites;
 mod tests_activity;
 mod tests_host_key_hop_name;
 mod tests_reconnect_refusal;
+
+/// Issue #2337: reconnect, profile save and terminal open.
+#[cfg(test)]
+mod tests_file_transfer_only;

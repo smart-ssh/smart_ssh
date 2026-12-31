@@ -484,11 +484,13 @@ pub(crate) use idle::install as install_idle_timer;
 pub(crate) use idle::Activity as IdleActivity;
 mod disable;
 mod probe;
+mod saved_profile;
 pub(crate) use disable::disable;
 #[cfg(test)]
 pub(crate) use disable::disable_now;
 use disable::stop_running_and_wait;
 pub(crate) use probe::run_probe;
+pub(crate) use saved_profile::*;
 use ssh_manager_core::ssh::elevated::{
     classify_sudo_check, elevated_sftp_command, elevated_sftp_password_command,
     is_plausible_sftp_server_path, is_valid_target_user, new_sudo_prompt_marker,
@@ -552,24 +554,6 @@ fn failure(
     })
 }
 
-/// Issue #1194, Spec 0067 A5: the server profile no longer allows elevated
-/// rights. Revokes the elevated channel of every session to `server_id`
-/// (the same revoke as on disconnect/reconnect) and returns the sessions
-/// whose channel was active.
-pub(crate) fn revoke_for_server(
-    sessions: &SessionManager,
-    registry: &ElevatedSftpRegistry,
-    server_id: ssh_manager_core::shared::ServerId,
-) -> Vec<SessionId> {
-    sessions
-        .snapshot()
-        .into_iter()
-        .filter(|entry| entry.server_id == server_id)
-        .filter(|entry| registry.revoke_session(entry.session_id))
-        .map(|entry| entry.session_id)
-        .collect()
-}
-
 /// Spec 0067, A3: what the user consented to when asked about an unsafe
 /// `sftp-server`: this path, started with this sudo auth mode (`"nopasswd"` |
 /// `"password"`), for this kind of check result (`"checkFailed"` | `"unsafeEntry"`,
@@ -603,8 +587,9 @@ struct UnsafeFinding {
 
 /// Issue #1194: [`enable`] for a stored server. Refuses with
 /// `DisabledForServer` — before any probe reaches the transport — when the
-/// profile does not allow elevated rights. `confirmed_unsafe_sftp_server` is
-/// the consent described at [`enable`].
+/// profile does not allow elevated rights. Issue #2337: also when the profile
+/// is set to "File transfer only" (elevation runs over an exec channel).
+/// `confirmed_unsafe_sftp_server` is the consent described at [`enable`].
 pub(crate) async fn enable_for_server(
     ctx: &ElevationContext<'_>,
     server: &ssh_manager_core::profiles::Server,
@@ -613,7 +598,7 @@ pub(crate) async fn enable_for_server(
     confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
-    if !server.elevation_allowed {
+    if !server.elevation_allowed || server.file_transfer_only {
         let target_user = resolve_target_user(requested_user);
         return failure(
             target_user,
@@ -696,7 +681,7 @@ pub(crate) async fn enable(
             )
             .await?
             {
-                return Ok(result);
+                return unless_switched_off(ctx, result);
             }
             return Ok(ElevationResultDto {
                 active: true,
@@ -737,18 +722,38 @@ pub(crate) async fn enable_after_confirmation(
     confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
-    match check_before_start(
+    let checked = check_before_start(
         ctx,
         login,
         override_path,
         requested_user,
         confirmed_unsafe_sftp_server,
     )
-    .await?
-    {
-        Checked::Done(result) => Ok(result),
-        Checked::Ready(ready) => start_elevated(ctx, login, ready, access).await,
+    .await?;
+    let result = match checked {
+        Checked::Done(result) => result,
+        Checked::Ready(ready) => start_elevated(ctx, login, ready, access).await?,
+    };
+    unless_switched_off(ctx, result)
+}
+
+/// Issue #2337: whichever step the latch refused (probe, check, open or
+/// retry), and also instead of a consent question, the answer is that the
+/// server has this switched off.
+fn unless_switched_off(
+    ctx: &ElevationContext<'_>,
+    result: ElevationResultDto,
+) -> CommandResult<ElevationResultDto> {
+    if !result.active && ctx.session.transport.exec_latch().is_closed() {
+        return failure(
+            &result.target_user,
+            None,
+            ElevationFailureKind::DisabledForServer,
+            None,
+            None,
+        );
     }
+    Ok(result)
 }
 
 /// What the `sftp-server` and sudo checks of [`check_before_start`] came to.
@@ -1030,6 +1035,19 @@ async fn start_elevated(
                 .registry
                 .insert_if_session_alive(ctx.sessions, ctx.session_id, channel, access)
                 .map_err(|()| app_logic::session::session_not_found())?;
+            // Issue #2337: "File transfer only" is applied (capability first,
+            // then revoke of the registered channels), so a channel inserted
+            // after the save is either revoked there or caught here.
+            if session.capabilities().file_transfer_only {
+                ctx.registry.revoke_session(ctx.session_id);
+                return failure(
+                    &target_user,
+                    None,
+                    ElevationFailureKind::DisabledForServer,
+                    None,
+                    None,
+                );
+            }
             // Spec 0084, §9 (Klarstellung 2026-09-28): Wer den bisherigen
             // Kanal noch aus einem laufenden Befehl hält, darf ihn über das
             // Neu-Aktivieren hinaus nicht weiter benutzen — sonst liefe ein

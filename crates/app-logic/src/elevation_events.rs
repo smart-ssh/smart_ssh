@@ -16,7 +16,7 @@ pub(crate) struct ElevationAutoDisabledPayload {
 }
 
 /// Issue #1194: the channel was revoked because the server profile no longer
-/// allows elevated rights.
+/// allows elevated rights, or (issue #2337) was set to "File transfer only".
 pub fn emit_elevation_revoked_by_profile(emitter: &dyn EventEmitter, session_id: SessionId) {
     emit(
         emitter,

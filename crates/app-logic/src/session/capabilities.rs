@@ -1,7 +1,9 @@
 //! What a session offers: interactive shell, command execution, SFTP
 //! (issue #1666). Mostly properties of the server; the missing shell of a
-//! profile set to "File transfer only" is the user's choice. Set once at connect (`capability_probes`), refined while the session runs (the terminal opens or
-//! ends at once, SFTP is re-opened after a reconnect) and published through
+//! profile set to "File transfer only" is the user's choice. Set at connect
+//! (`capability_probes`), refined while the session runs (the terminal opens or
+//! ends at once, SFTP is re-opened after a reconnect, "File transfer only"
+//! saved later switches exec and the shell off, never on again) and published through
 //! a watch channel so that a change is announced exactly once.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +25,9 @@ pub enum ShellCapability {
 }
 
 /// The capabilities of a session: server properties, plus the profile choice
-/// `file_transfer_only` (no shell by choice). `exec == false` means that no shell is
+/// `file_transfer_only` (no shell by choice; once set it stays for the life of
+/// the session, and it switches `exec` and `shell` off even if the server
+/// offers them). `exec == false` means that no shell is
 /// expected either (`shell` stays `Unknown` only for a server that offers
 /// neither SFTP nor a refusal of the shell) and that elevated file access is
 /// off.
@@ -39,7 +43,8 @@ pub struct SessionCapabilities {
     /// `sftp` runs over an exec channel because the subsystem is not offered.
     pub sftp_via_exec: bool,
     /// The server profile is set to "File transfer only": a missing shell is
-    /// the user's choice, not a property of the server. Fixed at connect.
+    /// the user's choice, not a property of the server. Set at connect; turned on later
+    /// by [`super::Session::apply_file_transfer_only`], never turned off.
     pub file_transfer_only: bool,
 }
 
@@ -108,7 +113,12 @@ impl CapabilityState {
     fn set_shell_verdict(&self, shell: ShellCapability, from_early_end: bool) -> bool {
         self.tx.send_if_modified(|caps| {
             let before = *caps;
-            if from_early_end {
+            if caps.file_transfer_only {
+                // The user's choice outranks every later verdict (#2337).
+                caps.shell = ShellCapability::Unavailable;
+                self.shell_verdict_from_early_end
+                    .store(false, Ordering::SeqCst);
+            } else if from_early_end {
                 if caps.shell != ShellCapability::Unavailable {
                     caps.shell = ShellCapability::Unavailable;
                     self.shell_verdict_from_early_end
@@ -123,10 +133,29 @@ impl CapabilityState {
         })
     }
 
+    /// Issue #2337: "File transfer only" is on. Sets the capabilities and
+    /// clears the early-end marker under one watch lock, so a reconnect never
+    /// takes the verdict back.
+    fn apply_file_transfer_only(&self) -> bool {
+        self.tx.send_if_modified(|caps| {
+            let before = *caps;
+            caps.exec = false;
+            caps.shell = ShellCapability::Unavailable;
+            caps.file_transfer_only = true;
+            self.shell_verdict_from_early_end
+                .store(false, Ordering::SeqCst);
+            *caps != before
+        })
+    }
+
     /// Takes back a verdict that only the early-end heuristic set; clears
-    /// the marker and the value under the same watch lock.
+    /// the marker and the value under the same watch lock. Never for a
+    /// session that is file transfer only (#2337).
     fn forget_early_end_shell_verdict(&self) -> bool {
         self.tx.send_if_modified(|caps| {
+            if caps.file_transfer_only {
+                return false;
+            }
             if !self
                 .shell_verdict_from_early_end
                 .swap(false, Ordering::SeqCst)
@@ -349,11 +378,17 @@ impl super::Session {
         &self,
         size: PtySize,
     ) -> Result<(Box<dyn InteractiveShell>, super::OpenedOn), SshError> {
-        if self.capabilities().shell == ShellCapability::Unavailable {
+        let caps = self.capabilities();
+        if caps.file_transfer_only {
+            return Err(super::shell_off());
+        }
+        if caps.shell == ShellCapability::Unavailable {
             return Err(SshError::ShellUnavailable(
                 "the server offers no interactive shell for this login".to_string(),
             ));
         }
+        // Issue #2337: the transport's latch refuses the request if the
+        // setting is saved while this waits for the lock or for the server.
         let opened = {
             let mut transport = self.transport.lock().await;
             let on = super::OpenedOn::capture(self);
@@ -369,6 +404,60 @@ impl super::Session {
             Err(_) => {}
         }
         opened
+    }
+
+    /// Issue #2337: the profile of this session's server was saved (or is
+    /// found on a reconnect) with "File transfer only" on: command execution
+    /// and the terminal stop now. Capabilities go to `exec = false`,
+    /// `shell = Unavailable`, `file_transfer_only = true` (announced through
+    /// the capability channel), a running command is cancelled, an open
+    /// terminal is dropped and the command shell is reset to `Other`. One way only: turning the setting off never calls
+    /// this and never loosens an open session (issue #2292).
+    pub fn apply_file_transfer_only(&self) {
+        // First the latch: from here on no request that runs something is
+        // issued on any transport of this server's latch. The capabilities
+        // below say why.
+        self.transport.exec_latch().close();
+        self.capabilities.apply_file_transfer_only();
+        // A command that is running right now is cancelled like a click on
+        // "Cancel"; `running_action` is read after the capability was set, so
+        // a command that starts later is refused by its own exec check.
+        if let Some(action_id) = self.transport.running_action() {
+            let _ = self
+                .conn
+                .running_command_cancellations
+                .resolve(&action_id, ());
+        }
+        // Dropping the sender ends the terminal actor and with it the shell.
+        *ssh_manager_core::sync::lock_tolerating_poison(&self.conn.terminal) = None;
+        self.safety
+            .store_command_shell(ssh_manager_core::ssh::CommandShell::Other);
+    }
+
+    /// Issue #2337: a save that closed the server's latch while this session
+    /// was still connecting did not see it;
+    /// [`super::SessionManager::insert`] calls this.
+    pub fn apply_pending_file_transfer_only(&self) {
+        if self.transport.exec_latch().is_closed() {
+            self.apply_file_transfer_only();
+        }
+    }
+
+    /// Issue #2337: registers the command channel of a freshly opened
+    /// terminal, unless "File transfer only" was applied while the shell was
+    /// opening. The check and the insert share the terminal lock, and
+    /// [`Self::apply_file_transfer_only`] sets the capability before it takes
+    /// that lock, so a terminal is either refused here or cleared there.
+    pub fn install_terminal(
+        &self,
+        tx: tokio::sync::mpsc::Sender<super::TerminalCommand>,
+    ) -> Result<(), SshError> {
+        let mut slot = ssh_manager_core::sync::lock_tolerating_poison(&self.conn.terminal);
+        if self.capabilities().file_transfer_only {
+            return Err(super::shell_off());
+        }
+        *slot = Some(tx);
+        Ok(())
     }
 
     /// Issue #1666: what the server of this session offers.

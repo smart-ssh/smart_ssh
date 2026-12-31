@@ -148,8 +148,9 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
     };
   }, [sessionId, t]);
 
-  // Saving the server profile with elevated rights turned off
-  // revoked the channel in the backend; leave elevated mode with a toast.
+  // Saving the server profile with elevated rights turned off, or with "File
+  // transfer only" turned on, revoked
+  // the channel in the backend; leave elevated mode with a toast.
   useEffect(() => {
     const unlisten = onElevationRevokedByProfile((event) => {
       if (event.sessionId !== sessionId || !elevatedRef.current) return;

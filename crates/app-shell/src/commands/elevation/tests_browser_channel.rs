@@ -820,6 +820,38 @@ async fn test_elevation_is_not_allowed_without_exec() {
     assert!(!elevation_allowed(&session, &store).await.unwrap());
 }
 
+/// Issue #2337: a session switched to "File transfer only" (for example while
+/// the consent dialog of an unchecked `sftp-server` was open) answers with
+/// `DisabledForServer`, not with `Unsupported`, and reads no profile.
+#[tokio::test]
+async fn test_enable_on_a_file_transfer_only_session_is_disabled_for_this_server() {
+    use app_logic::dto::ElevationFailureKind;
+    use app_logic::test_support::InMemoryProfileStore;
+    let session = std::sync::Arc::new(
+        app_logic::test_support::session_with_transport_and_server_id(
+            Box::new(NoTransport),
+            ssh_manager_core::testing::ServerBuilder::new().build().id,
+        ),
+    );
+    session.apply_file_transfer_only();
+    let sessions = app_logic::session::SessionManager::new();
+    let registry = ElevatedSftpRegistry::default();
+    let ctx = ElevationContext {
+        sessions: &sessions,
+        registry: &registry,
+        session_id: SessionId::new_v4(),
+        session: &session,
+    };
+    let result = enable_elevation(&ctx, &InMemoryProfileStore::new(), None, false, None)
+        .await
+        .expect("a refusal, not an Err (no profile read)");
+    assert!(!result.active);
+    assert!(matches!(
+        result.failure.map(|f| f.kind),
+        Some(ElevationFailureKind::DisabledForServer)
+    ));
+}
+
 /// Issue #1862: the enable command answers `Unsupported` (not an `Err`) for a
 /// session without command execution and for the local pseudo-server, reads
 /// no profile (the store is empty, so a read would be an `Err`) and opens no

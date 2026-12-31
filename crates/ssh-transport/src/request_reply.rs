@@ -1,6 +1,7 @@
 //! Waiting for the server's reply to a channel request (shell, exec, SFTP
 //! subsystem) and replaying what arrived before it (issue #1767).
 
+use crate::channel_guard::CloseOnDrop;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -224,16 +225,29 @@ pub(crate) async fn require_accepted_or(
 /// request reply. Only the methods its callers need are forwarded, so no
 /// caller can reach the inner `wait()` and skip the buffered messages.
 pub(crate) struct ReplayChannel {
-    channel: Channel<Msg>,
+    /// Closed on the server when this is dropped (issue #2337).
+    channel: CloseOnDrop,
     early: VecDeque<ChannelMsg>,
 }
 
 impl ReplayChannel {
-    pub(crate) fn new(channel: Channel<Msg>, early: EarlyOutput) -> Self {
+    pub(crate) fn new(channel: CloseOnDrop, early: EarlyOutput) -> Self {
         Self {
             channel,
             early: early.msgs,
         }
+    }
+
+    /// See [`CloseOnDrop::end`].
+    pub(crate) async fn end(self) {
+        self.channel.end().await;
+    }
+
+    /// [`Self::end`] without the interrupt signal of a command channel, for a
+    /// stop that is not a cancel (the output cap).
+    pub(crate) async fn end_without_interrupt(mut self) {
+        self.channel.interrupt_on_close(false);
+        self.channel.end().await;
     }
 
     /// Like `Channel::wait`, but hands out the early messages first.
@@ -250,7 +264,8 @@ impl ReplayChannel {
     /// shell or `sftp-server` command printed first would corrupt the packet
     /// framing. (The SFTP subsystem path does not even collect them.)
     pub(crate) fn into_stream(self) -> russh::ChannelStream<Msg> {
-        self.channel.into_stream()
+        // The stream closes the channel on drop by itself.
+        CloseOnDrop::into_inner(self.channel).into_stream()
     }
 
     pub(crate) async fn data_bytes(
@@ -270,10 +285,6 @@ impl ReplayChannel {
         self.channel
             .window_change(col_width, row_height, pix_width, pix_height)
             .await
-    }
-
-    pub(crate) async fn signal(&self, signal: russh::Sig) -> Result<(), russh::Error> {
-        self.channel.signal(signal).await
     }
 
     pub(crate) async fn eof(&self) -> Result<(), russh::Error> {

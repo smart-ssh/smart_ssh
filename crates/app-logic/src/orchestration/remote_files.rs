@@ -538,6 +538,11 @@ async fn run_privileged(
     let mut stdin = password.expose_secret().as_bytes().to_vec();
     stdin.push(b'\n');
     let mut transport = session.transport.lock().await;
+    // Issue #2337: "File transfer only" may have been saved after the write
+    // was confirmed; no exec request goes out then.
+    if session.capabilities().file_transfer_only {
+        return Err(crate::session::exec_off());
+    }
     transport.execute_with_stdin(command, &stdin).await
 }
 
@@ -1053,5 +1058,43 @@ mod backup_tests {
         assert!(sftp
             .calls()
             .contains(&"create_file_exclusive /h/e.smartssh-backup-1".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod file_transfer_only_tests {
+    use super::*;
+    use crate::orchestration::test_support::*;
+
+    /// Issue #2337: a write that was confirmed before "File transfer only"
+    /// was saved does not reach the `sudo` fallback's exec channel.
+    /// Only the capability is set, the latch stays open: the latch would
+    /// refuse with the same error and hide a missing check in
+    /// `run_privileged`.
+    #[tokio::test]
+    async fn test_sudo_write_fallback_after_file_transfer_only_sends_no_exec_request() {
+        let transport = MockSshTransport::default();
+        let executed = transport.executed_handle();
+        let session = test_session_allowing_everything(vec![], transport);
+        let approval = ApprovedFileWrite::new(
+            "/etc/a.conf".to_string(),
+            "x".to_string(),
+            super::super::outgoing::EvaluatedOutgoing::default(),
+        );
+        let password = secrecy::SecretString::from("pw".to_string());
+        session.set_capabilities_for_tests(crate::session::SessionCapabilities {
+            exec: false,
+            file_transfer_only: true,
+            ..crate::session::SessionCapabilities::ASSUMED
+        });
+        let err = run_privileged(&approval, &session, "true", &password)
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("command execution is switched off"),
+            "{err}"
+        );
+        assert!(executed.lock().unwrap().is_empty(), "no exec request");
     }
 }

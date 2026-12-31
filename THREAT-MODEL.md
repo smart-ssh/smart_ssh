@@ -213,7 +213,24 @@ the proposed command or path text as is**, without redaction
   A per-server switch (`elevation_allowed`, default on, issue #1194) can
   forbid the mode altogether: enabling is refused before any probe or sudo
   call, an unreadable profile counts as forbidden, and turning the switch off
-  revokes a running channel at once. It only restricts; it never lifts a check.
+  revokes a running channel at once. Saving a profile with "File transfer only"
+  (issue #2337) does the same and turns command execution and the terminal of
+  the open sessions off (a running command is cancelled). The gate is one latch
+  per server that every transport of its sessions passes, including a connect
+  or reconnect that is still running (ADR 0189): once the save has returned, no
+  exec, pty or shell request, no SFTP start over exec, no terminal input and no
+  sudo password is issued, and a request still waiting for the server is
+  abandoned. The channel of an abandoned request and of a switched-off
+  terminal is closed, and a command on it is sent an interrupt signal first
+  (an SFTP start over exec that is already in its handshake is only closed);
+  this holds for every dropped SSH session channel, not only for this setting. What was
+  handed to the connection before the save may still arrive, and a command
+  already started on the server is only asked to stop, not guaranteed to
+  (Spec 0027). One case the SSH library cannot rule out: a request to open a
+  channel that is abandoned while the connection's queue is full is still sent
+  afterwards; nothing is requested on that channel, and it is closed
+  (ADR 0189). The SFTP subsystem stays usable, and a file
+  channel that is already open over exec stays open. It only restricts; it never lifts a check.
   Commands the app itself builds and runs over the exec channel either
   contain only values from a fixed safe character set (the sudo check, the
   start of `sftp-server`) or run under `/bin/sh -c`. The probes of the elevated file

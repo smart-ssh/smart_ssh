@@ -27,6 +27,15 @@ pub async fn open_terminal(
     state: State<'_, AppState>,
     session_id: SessionId,
 ) -> CommandResult<TerminalStartDto> {
+    open_terminal_inner(&app, &state, session_id).await
+}
+
+/// [`open_terminal`] without the Tauri state.
+pub(crate) async fn open_terminal_inner<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState,
+    session_id: SessionId,
+) -> CommandResult<TerminalStartDto> {
     // Spec 0104, §4: Eine MCP-Sitzung hat kein interaktives Terminal.
     state.mcp.sessions.ensure_user_session(session_id)?;
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
@@ -40,7 +49,9 @@ pub async fn open_terminal(
         open_shell_in_start_directory(&session, PtySize { cols: 80, rows: 24 }).await?;
 
     let (tx, rx) = mpsc::channel(app_logic::session::TERMINAL_COMMAND_CAPACITY);
-    *lock_tolerating_poison(&session.conn.terminal) = Some(tx);
+    // Refused (and the shell dropped) if "File transfer only" was saved while
+    // the shell was opening (issue #2337).
+    session.install_terminal(tx)?;
     spawn_terminal_actor(
         session_id,
         Arc::clone(&session),
@@ -48,7 +59,7 @@ pub async fn open_terminal(
         shell,
         rx,
         Arc::new(TauriEventEmitter(app.clone())) as Arc<dyn EventEmitter>,
-        &crate::background_tasks::session_scope(&app, session_id),
+        &crate::background_tasks::session_scope(app, session_id),
     );
     Ok(start)
 }

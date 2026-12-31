@@ -8,6 +8,10 @@ use std::path::{Path, PathBuf};
 /// `(file relative to `crates/`, reason)`.
 const ALLOWLIST: &[(&str, &str)] = &[
     (
+        "app-logic/src/session/exec_latch.rs",
+        "the latch wrapper: forwards a caller's request unchanged or refuses it, never starts one",
+    ),
+    (
         "app-logic/src/orchestration/action_exec/execute.rs",
         "approved AI/MCP command: execute_suggested_command takes an ApprovedCommand",
     ),

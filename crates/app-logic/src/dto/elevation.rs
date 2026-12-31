@@ -148,6 +148,7 @@ pub enum ElevationFailureKind {
     SudoMissing,
     CheckFailed,
     StartFailed,
-    /// Issue #1194: the server profile does not allow elevated rights.
+    /// Issue #1194: the server profile does not allow elevated rights, or
+    /// (issue #2337) is set to "File transfer only".
     DisabledForServer,
 }

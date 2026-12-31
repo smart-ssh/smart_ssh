@@ -177,8 +177,18 @@ pub struct SftpOpenSignals {
     /// INIT arrived. With a one-byte window (which the server never
     /// re-adjusts) the rest of it stays stuck in the client's write.
     pub handshake_started: Signal,
-    /// The client closed a channel opened or requested by those tests.
+    /// The client closed a channel opened or requested by those tests, a
+    /// shell channel, or a `never-ending` or `flood-unread` command channel.
     pub channel_closed: Signal,
+    /// A shell request arrived.
+    pub shell_requested: Signal,
+    /// The client sent a signal (`SIGINT`) on a channel.
+    pub signal_received: Signal,
+    /// `/promptnow/` sudo command: the first stdin data arrived.
+    pub sudo_stdin_received: Signal,
+    /// `/promptnow/` sudo command: stdin ended (EOF or close), so everything
+    /// the client sent is in `sudo_stdin`.
+    pub sudo_stdin_ended: Signal,
 }
 
 /// ADR 0122, R4: Hält fest, welchen `permissions`-Wert der Client zuletzt
@@ -375,7 +385,10 @@ pub struct RunningTestServer {
     #[allow(dead_code)]
     pub refused_pty_channel: Arc<ExecChannelWatch>,
     /// Issue #1191: every byte a simulated `sudo -S` received on stdin.
-    #[allow(dead_code, reason = "read by tests/sudo_password.rs only")]
+    #[allow(
+        dead_code,
+        reason = "read by tests/sudo_password.rs and channel_close_on_drop.rs only"
+    )]
     pub sudo_stdin: Arc<std::sync::Mutex<Vec<u8>>>,
     /// ADR 0122, R4 — s. [`SetstatModeWatch`].
     pub setstat_mode: Arc<SetstatModeWatch>,
@@ -518,6 +531,7 @@ impl RunningTestServer {
                 silent_subsystem: false,
                 sftp_mode: SftpMode::Normal,
                 watched_channels: HashSet::new(),
+                close_watched: HashSet::new(),
                 sftp_open_signals,
                                 sftp_root,
                                 exec_channel,
@@ -599,6 +613,9 @@ struct TestHandler {
     /// Issue #1846: channels the cancellation tests watch (subsystem request
     /// left unanswered, or open confirmation delayed).
     watched_channels: HashSet<ChannelId>,
+    /// Channels whose close raises `channel_closed`, without the no-echo
+    /// behaviour of `watched_channels`.
+    close_watched: HashSet<ChannelId>,
     sftp_open_signals: Arc<SftpOpenSignals>,
     sftp_root: PathBuf,
     /// Spec 0085, A2.1/T14: bekommt nur das SFTP-Subsystem des über `exec`
@@ -622,6 +639,34 @@ struct TestHandler {
 }
 
 impl TestHandler {
+    /// `/promptnow/`: prompts before the exec handler returns, so the marker
+    /// is on the wire ahead of any later reply, and only logs stdin.
+    fn prompt_now(
+        &self,
+        channel: ChannelId,
+        mut chan: Channel<Msg>,
+        marker: &str,
+        session: &mut Session,
+    ) -> Result<(), russh::Error> {
+        session.extended_data(channel, 1, marker.as_bytes().to_vec())?;
+        let log = self.sudo_stdin.clone();
+        let signals = self.sftp_open_signals.clone();
+        tokio::spawn(async move {
+            while let Some(msg) = chan.wait().await {
+                match msg {
+                    russh::ChannelMsg::Data { data } => {
+                        log.lock().unwrap().extend_from_slice(&data);
+                        signals.sudo_stdin_received.raise();
+                    }
+                    russh::ChannelMsg::Eof | russh::ChannelMsg::Close => break,
+                    _ => {}
+                }
+            }
+            signals.sudo_stdin_ended.raise();
+        });
+        Ok(())
+    }
+
     /// Issue #1846: `sftp-mode <mode>` arms how later `sftp` channel-open and
     /// subsystem requests of this connection are answered.
     fn arm_sftp_mode(
@@ -1008,6 +1053,9 @@ impl Handler for TestHandler {
             let log = self.sudo_stdin.clone();
             let root = self.sftp_root.join("elevated");
             let (closed, setstat_mode) = (self.exec_channel.clone(), self.setstat_mode.clone());
+            if command.contains("/promptnow/") {
+                return self.prompt_now(channel, chan, &marker, session);
+            }
             let mode = if command.contains("/noprompt/") {
                 1
             } else if command.contains("/notallowed/") {
@@ -1116,6 +1164,7 @@ impl Handler for TestHandler {
             return Ok(());
         }
         if command == "never-ending" {
+            self.close_watched.insert(channel);
             session.data(channel, b"first line\n".to_vec())?;
             self.first_line_sent.mark_sent();
             return Ok(());
@@ -1145,11 +1194,11 @@ impl Handler for TestHandler {
             let _ = session.close(channel);
             return Ok(());
         }
-        session.data(channel, format!("echo:{command}\n").into_bytes())?;
-        session.exit_status_request(channel, 0)?;
-        session.eof(channel)?;
-        session.close(channel)?;
-        Ok(())
+        // Its close is observable (`channel_closed`).
+        if command == "flood-unread" {
+            self.close_watched.insert(channel);
+        }
+        answer_exec(channel, &command, session)
     }
 
     async fn pty_request(
@@ -1190,6 +1239,8 @@ impl Handler for TestHandler {
         channel: ChannelId,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        self.close_watched.insert(channel);
+        self.sftp_open_signals.shell_requested.raise();
         if self.refuse_shell.contains(&channel) {
             session.channel_failure(channel)?;
             return Ok(());
@@ -1284,6 +1335,16 @@ impl Handler for TestHandler {
         Ok(())
     }
 
+    async fn signal(
+        &mut self,
+        _channel: ChannelId,
+        _signal: russh::Sig,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        self.sftp_open_signals.signal_received.raise();
+        Ok(())
+    }
+
     /// Issue #1846: tells the cancellation tests that the client closed a
     /// watched channel.
     async fn channel_close(
@@ -1294,7 +1355,7 @@ impl Handler for TestHandler {
         if self.refused_pty.contains(&channel_id) {
             self.refused_pty_channel.mark_closed();
         }
-        if self.watched_channels.contains(&channel_id) {
+        if self.watched_channels.contains(&channel_id) || self.close_watched.contains(&channel_id) {
             self.sftp_open_signals.channel_closed.raise();
         }
         Ok(())
@@ -1730,4 +1791,29 @@ impl russh_sftp::server::Handler for SftpTestHandler {
 /// Assertions), ohne selbst SFTP zu sprechen.
 pub fn sftp_local_path(server: &RunningTestServer, remote_path: &str) -> PathBuf {
     Path::new(server.sftp_root.path()).join(remote_path.trim_start_matches('/'))
+}
+
+/// The reply to a command without a behaviour of its own: its echo.
+fn answer_exec(
+    channel: ChannelId,
+    command: &str,
+    session: &mut Session,
+) -> Result<(), russh::Error> {
+    // Issue #2337: the channel stays open and nothing is sent.
+    if command == "stay-open" {
+        return Ok(());
+    }
+    // More messages than a russh channel buffers (100), and the channel stays
+    // open: a client that does not read them stalls its connection.
+    if command == "flood-unread" {
+        for _ in 0..300 {
+            session.data(channel, b"F".to_vec())?;
+        }
+        return Ok(());
+    }
+    session.data(channel, format!("echo:{command}\n").into_bytes())?;
+    session.exit_status_request(channel, 0)?;
+    session.eof(channel)?;
+    session.close(channel)?;
+    Ok(())
 }

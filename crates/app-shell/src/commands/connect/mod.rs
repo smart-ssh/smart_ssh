@@ -245,6 +245,9 @@ async fn connect_session_steps<R: tauri::Runtime>(
     };
 
     let is_local = app_logic::dto::is_local(server_id);
+    // Issue #2337: taken before the profile is read, so a "File transfer only"
+    // save either shows in that read or closes this latch.
+    let exec_latch = state.sessions.exec_latch(server_id);
     let server = if is_local {
         crate::local_server::synthetic_server(app)?
     } else {
@@ -325,6 +328,7 @@ async fn connect_session_steps<R: tauri::Runtime>(
             second_opinion_setup_failed,
             injection_check,
             red_risk_always_confirm,
+            exec_latch,
         },
     )
     .await?;
@@ -480,15 +484,27 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
         transport.set_task_spawner(crate::background_tasks::session_spawner(app, session_id));
         let (redactor, incomplete, sudo_password) =
             redaction_for_reconnect(state, &session, server_id, &lookup).await;
-        Ok::<_, CommandError>((transport, redactor, incomplete, sudo_password))
+        Ok::<_, CommandError>((
+            transport,
+            redactor,
+            incomplete,
+            sudo_password,
+            server.file_transfer_only,
+        ))
     }
     .await;
 
     match result {
-        Ok((transport, redactor, incomplete, sudo_password)) => {
+        Ok((transport, redactor, incomplete, sudo_password, file_transfer_only)) => {
             let loss_watch = transport.connection_loss_watch();
             claim
-                .succeed(transport, redactor, incomplete, sudo_password)
+                .succeed(
+                    transport,
+                    redactor,
+                    incomplete,
+                    sudo_password,
+                    file_transfer_only,
+                )
                 .await;
             // Issue #565: the new connection gets its own loss watch; the
             // one of the replaced transport no longer reports.
