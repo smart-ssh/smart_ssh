@@ -603,7 +603,8 @@ pub(crate) fn program_source(literal: &str) -> Option<ProgramSource> {
 /// an option value, the script word or the code word of `-c`, an option word
 /// has any expansion, quoted or not (its letters are unknown), or a Python
 /// module name has an expansion or pattern (see [`analyse_options`]). The
-/// arguments of a script or module do not count.
+/// arguments of a script or module do not count, except the words up to the
+/// script of a module that runs one (see [`module_operands`]).
 ///
 /// Command substitutions are read three times: as the expansion `$_`, in the
 /// quotes they stand in; as nothing, so that one in front of the program does

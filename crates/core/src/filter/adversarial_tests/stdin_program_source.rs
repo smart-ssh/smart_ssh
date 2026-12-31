@@ -250,6 +250,8 @@ const STDIN_CALLS: &[&str] = &[
     "$(x) bash $(y) deploy.sh",
     "`x` bash x`y`.sh",
     "$(x) sudo bash -e $(y) deploy.sh",
+    // A brace alternative is read as written, too.
+    "bash '/[d@(]ev/{x,[s)]tdin}'",
     // Every unquoted opening brace counts.
     "bash {x}.sh",
     "bash -e {x} deploy.sh",
@@ -257,6 +259,7 @@ const STDIN_CALLS: &[&str] = &[
     "bash {a'}'",
     // The script of a module that runs one is read like a script word.
     "python3 -m cProfile /dev/std*",
+    "python3 -m cProfile -o $OUT x.py",
     "python3 -m profile $X",
     "python3 -m cProfile -s time $D/x.py",
     "python3 -m cProfile -o out /dev/fd/?",
