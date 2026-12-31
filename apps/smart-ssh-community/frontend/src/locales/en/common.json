@@ -1518,6 +1518,8 @@
     "moreActions": "More actions",
     "thisDevice": "this device",
     "paneSwitch": "Pane switch",
+    "terminalClosed": "Terminal closed",
+    "newTerminal": "New terminal",
     "terminalOpenFailed": "Could not open terminal: {{error}}",
     "extraKeys": {
       "group": "Extra keys",

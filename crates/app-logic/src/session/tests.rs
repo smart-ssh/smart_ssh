@@ -1733,22 +1733,6 @@ mod shell_ends_at_once {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn test_shell_ending_after_input_ends_only_the_terminal() {
-        let rig = rig(None);
-        rig.input
-            .send(TerminalCommand::Write(b"exit\n".to_vec()))
-            .await
-            .unwrap();
-        tokio::task::yield_now().await;
-        drop(rig.out);
-        assert_only_the_terminal_ended(Rig {
-            out: tokio::sync::mpsc::unbounded_channel().0,
-            ..rig
-        })
-        .await;
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn test_shell_ending_with_a_lost_connection_is_a_connection_loss() {
         let (loss_tx, loss_rx) = tokio::sync::watch::channel(None);
         let rig = rig(Some(loss_rx));

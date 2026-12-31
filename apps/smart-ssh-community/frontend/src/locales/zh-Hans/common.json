@@ -1505,6 +1505,8 @@
     "moreActions": "更多操作",
     "thisDevice": "本设备",
     "paneSwitch": "面板切换",
+    "terminalClosed": "终端已关闭",
+    "newTerminal": "新建终端",
     "terminalOpenFailed": "无法打开终端：{{error}}",
     "extraKeys": {
       "group": "附加按键",

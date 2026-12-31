@@ -1505,6 +1505,8 @@
     "moreActions": "Thêm hành động",
     "thisDevice": "thiết bị này",
     "paneSwitch": "Chuyển đổi khung",
+    "terminalClosed": "Terminal đã đóng",
+    "newTerminal": "Terminal mới",
     "terminalOpenFailed": "Không thể mở terminal: {{error}}",
     "extraKeys": {
       "group": "Phím bổ sung",

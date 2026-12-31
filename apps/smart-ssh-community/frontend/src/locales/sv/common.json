@@ -1518,6 +1518,8 @@
     "moreActions": "Fler åtgärder",
     "thisDevice": "den här enheten",
     "paneSwitch": "Panelväxlare",
+    "terminalClosed": "Terminalen har stängts",
+    "newTerminal": "Ny terminal",
     "terminalOpenFailed": "Det gick inte att öppna terminalen: {{error}}",
     "extraKeys": {
       "group": "Extra tangenter",

@@ -1531,6 +1531,8 @@
     "moreActions": "Más acciones",
     "thisDevice": "este dispositivo",
     "paneSwitch": "Selector de panel",
+    "terminalClosed": "Terminal cerrado",
+    "newTerminal": "Nuevo terminal",
     "terminalOpenFailed": "No se pudo abrir el terminal: {{error}}",
     "extraKeys": {
       "group": "Teclas adicionales",

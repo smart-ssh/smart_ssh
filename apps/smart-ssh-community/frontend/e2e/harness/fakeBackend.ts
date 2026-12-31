@@ -457,6 +457,8 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     open_terminal: () => ({ missingDirectory: null }),
     terminal_resize: () => null,
     terminal_input: () => null,
+    close_terminal: () => null,
+    close_all_terminals: () => null,
     session_is_root: () => false,
     sftp_start_directory: () => ({ path: ".", missingDirectory: null }),
     sftp_list: () => [],

@@ -1544,6 +1544,8 @@
     "moreActions": "Další akce",
     "thisDevice": "toto zařízení",
     "paneSwitch": "Přepínač panelů",
+    "terminalClosed": "Terminál byl zavřen",
+    "newTerminal": "Nový terminál",
     "terminalOpenFailed": "Terminál se nepodařilo otevřít: {{error}}",
     "extraKeys": {
       "group": "Další klávesy",

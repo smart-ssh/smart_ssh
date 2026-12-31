@@ -55,6 +55,7 @@ vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 vi.mock("../api/events", () => ({
   base64ToBytes: () => new Uint8Array(),
   onTerminalOutput: () => Promise.resolve(() => {}),
+  onTerminalEnded: () => Promise.resolve(() => {}),
 }));
 const openTerminal = vi.fn(() => Promise.resolve(null));
 const terminalResize = vi.fn((..._a: unknown[]) => Promise.resolve());
@@ -133,7 +134,7 @@ describe("TerminalView resize reporting (#2020)", () => {
     fire();
     fire();
     expect(terminalResize).toHaveBeenCalledTimes(1);
-    expect(terminalResize).toHaveBeenCalledWith("s1", 100, 30);
+    expect(terminalResize).toHaveBeenCalledWith("s1", expect.any(String), 100, 30);
   });
 
   it("a rejected resize is sent again at the same size on the next tick (#2070)", async () => {
@@ -145,7 +146,7 @@ describe("TerminalView resize reporting (#2020)", () => {
     await act(async () => {});
     fire();
     await waitFor(() => expect(terminalResize).toHaveBeenCalledTimes(2));
-    expect(terminalResize).toHaveBeenLastCalledWith("s1", 100, 30);
+    expect(terminalResize).toHaveBeenLastCalledWith("s1", expect.any(String), 100, 30);
     await act(async () => {});
     fire();
     expect(terminalResize).toHaveBeenCalledTimes(2);
@@ -233,7 +234,7 @@ describe("TerminalView resize reporting (#2020)", () => {
     h.next = { cols: 80, rows: 24 };
     fire();
     expect(terminalResize).toHaveBeenCalledTimes(3);
-    expect(terminalResize).toHaveBeenLastCalledWith("s1", 80, 24);
+    expect(terminalResize).toHaveBeenLastCalledWith("s1", expect.any(String), 80, 24);
     terminalResize.mockImplementation((..._a: unknown[]) => Promise.resolve());
   });
 });

@@ -1518,6 +1518,8 @@
     "moreActions": "Flere handlinger",
     "thisDevice": "denne enhed",
     "paneSwitch": "Panelskift",
+    "terminalClosed": "Terminalen er lukket",
+    "newTerminal": "Ny terminal",
     "terminalOpenFailed": "Terminalen kunne ikke åbnes: {{error}}",
     "extraKeys": {
       "group": "Ekstra taster",

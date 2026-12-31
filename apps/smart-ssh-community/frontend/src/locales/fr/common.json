@@ -1531,6 +1531,8 @@
     "moreActions": "Plus d’actions",
     "thisDevice": "cet appareil",
     "paneSwitch": "Sélecteur de volet",
+    "terminalClosed": "Terminal fermé",
+    "newTerminal": "Nouveau terminal",
     "terminalOpenFailed": "Impossible d’ouvrir le terminal : {{error}}",
     "extraKeys": {
       "group": "Touches supplémentaires",
