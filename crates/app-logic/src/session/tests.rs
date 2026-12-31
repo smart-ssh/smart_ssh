@@ -240,15 +240,15 @@ fn test_replace_with_literals_is_atomic_for_known_values() {
         })
     };
     for _ in 0..100 {
-        red.replace_with_literals(
-            Box::new(DefaultOutputRedactor::new()),
-            &[keep.clone(), SecretString::from(String::new())],
+        red.install(
+            &RedactorParts::default(),
+            Literals::Replace(&[keep.clone(), SecretString::from(String::new())]),
         );
     }
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     assert_eq!(reader.join().unwrap(), 0);
     assert_eq!(red.redact_text("a keep-secret-9"), "a [REDACTED]");
-    red.replace_with_literals(Box::new(DefaultOutputRedactor::new()), &[]);
+    red.install(&RedactorParts::default(), Literals::Replace(&[]));
     assert_eq!(red.redact_text("a keep-secret-9"), "a keep-secret-9");
 }
 

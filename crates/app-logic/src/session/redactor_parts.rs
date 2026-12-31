@@ -1,6 +1,5 @@
 //! Construction of a session's pattern redactor (Spec 0038, issue #2105).
 
-use super::Session;
 use secrecy::{ExposeSecret, SecretString};
 use ssh_manager_core::ai::{DefaultOutputRedactor, OutputRedactor};
 
@@ -55,19 +54,20 @@ pub(crate) fn compiles_as_pattern(value: &SecretString) -> bool {
 }
 
 /// What the redactor of an open session is built from. It is built only when
-/// it is installed, under `REDACTOR_APPLY_LOCK`, so that it has every value the
-/// session has retained by then (issue #2105).
-#[derive(Default)]
+/// it is installed ([`super::SwappableRedactor::install`]), so that it has
+/// every value the session masks after its patterns by then (issue #2105).
+#[derive(Default, Clone)]
 pub struct RedactorParts {
     pub(crate) sudo: Option<SecretString>,
     pub(crate) secrets: Vec<SecretString>,
 }
 
 impl RedactorParts {
-    /// The redactor for `session` and whether every literal was compiled.
-    pub(crate) fn build(&self, session: &Session) -> (Box<dyn OutputRedactor>, bool) {
+    /// The redactor with `late` (the values that are also masked after the
+    /// patterns) added, and whether every literal was compiled.
+    pub(crate) fn build(&self, late: &[SecretString]) -> (Box<dyn OutputRedactor>, bool) {
         let mut patterns = self.secrets.clone();
-        patterns.extend(session.redactor.retained_secrets());
+        patterns.extend(late.iter().cloned());
         redactor_with_secrets_checked(self.sudo.as_ref(), &patterns)
     }
 }

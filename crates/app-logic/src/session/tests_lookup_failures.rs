@@ -344,7 +344,7 @@ fn test_reconnect_redactor_sets_live_flag_and_complete_does_not_clear() {
     };
     let sudo = (None, true);
     let reconnect = |inc| {
-        let (r, flag) = crate::session_extension::redactor_for_reconnect(
+        let (r, flag) = crate::session_extension::redactor_parts_for_reconnect(
             &session,
             &sudo,
             &incomplete(inc),
@@ -550,8 +550,13 @@ async fn test_reconnect_masks_retained_value_containing_new_sudo_whole() {
         incomplete: false,
     };
     let sudo = (Some(SecretString::from("INNER".to_string())), true);
-    let (redactor, incomplete) =
-        crate::session_extension::redactor_for_reconnect(&session, &sudo, &lookup, &[], false);
+    let (redactor, incomplete) = crate::session_extension::redactor_parts_for_reconnect(
+        &session,
+        &sudo,
+        &lookup,
+        &[],
+        false,
+    );
     crate::session::apply_reconnect_redactor(&session, &redactor, incomplete, || {});
     assert_no_part_visible(&session, "ab INNER cd");
 }
@@ -687,9 +692,134 @@ async fn test_reconnect_install_has_values_retained_after_the_lookup() {
         incomplete: false,
     };
     let sudo = (Some(SecretString::from("INNER".to_string())), true);
-    let (parts, incomplete) =
-        crate::session_extension::redactor_for_reconnect(&session, &sudo, &lookup, &[], false);
+    let (parts, incomplete) = crate::session_extension::redactor_parts_for_reconnect(
+        &session,
+        &sudo,
+        &lookup,
+        &[],
+        false,
+    );
     rebuild_without_row(&manager, &session, "lead ab INNER cd tail", None).await;
     crate::session::apply_reconnect_redactor(&session, &parts, incomplete, || {});
     assert_no_part_visible(&session, "ab INNER cd");
+}
+
+/// An extension that reports exactly one secret.
+struct Reports(&'static str);
+
+impl SessionExtension for Reports {
+    fn known_secrets(&self, _scope: &ServerScope) -> Vec<SecretString> {
+        vec![SecretString::from(self.0.to_string())]
+    }
+}
+
+/// The value inside the retained one in the tests below, and a text that holds
+/// only that value, at a place where a built-in rule matches its first word.
+const INNER_VALUE: &str = "lead42 tail99";
+const INNER_TEXT: &str = "sshpass -p lead42 tail99";
+const OUTER_VALUE: &str = "xx lead42 tail99 yy";
+
+/// A session that retains [`OUTER_VALUE`].
+async fn session_retaining_outer() -> (SessionManager, Arc<crate::session::Session>) {
+    let (manager, session) = deleted_server_session("session-pw");
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from(OUTER_VALUE.to_string())]);
+    rebuild_without_row(&manager, &session, OUTER_VALUE, None).await;
+    (manager, session)
+}
+
+fn assert_inner_gone(session: &crate::session::Session) {
+    let out = session.redactor.redact_text(INNER_TEXT);
+    assert!(!out.contains("tail99") && !out.contains("lead42"), "{out}");
+}
+
+/// Issue #2105: a value inside a retained one that is added after the rebuild
+/// (as the outgoing transform does) is in the patterns, so no other rule cuts
+/// it in pieces.
+#[tokio::test]
+async fn test_inner_value_added_after_rebuild_is_masked_whole() {
+    let (_manager, session) = session_retaining_outer().await;
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from(INNER_VALUE.to_string())]);
+    assert_inner_gone(&session);
+}
+
+/// Issue #2105: the same for a value an extension reported and then withdrew,
+/// after a further rebuild and after a reconnect.
+#[tokio::test]
+async fn test_withdrawn_inner_value_stays_masked_whole() {
+    for reconnect in [false, true] {
+        let (manager, session) = session_retaining_outer().await;
+        rebuild_without_row(&manager, &session, "other-pw", Some(&Reports(INNER_VALUE))).await;
+        if reconnect {
+            let lookup = crate::session_extension::ScopeLookup {
+                scope: None,
+                incomplete: false,
+            };
+            let sudo = (Some(SecretString::from("other-pw".to_string())), true);
+            let (parts, incomplete) = crate::session_extension::redactor_parts_for_reconnect(
+                &session,
+                &sudo,
+                &lookup,
+                &[],
+                false,
+            );
+            crate::session::apply_reconnect_redactor(&session, &parts, incomplete, || {});
+        } else {
+            rebuild_without_row(&manager, &session, "other-pw", None).await;
+        }
+        assert_inner_gone(&session);
+    }
+}
+
+fn assert_display_masked(session: &crate::session::Session, value: &str) {
+    let out = session
+        .redactor
+        .redact_display_text(&format!("v={value} end"), &Some, &[]);
+    assert_eq!(out, "v=[REDACTED] end");
+}
+
+/// Issue #2105: display texts mask a stored sudo password whole when it holds
+/// the session's password, which was also added as a value.
+#[tokio::test]
+async fn test_display_text_masks_stored_sudo_containing_session_sudo() {
+    let (manager, session) = deleted_server_session("abc123");
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from("abc123".to_string())]);
+    rebuild_without_row(&manager, &session, "lead gh abc123 ef tail", None).await;
+    assert_display_masked(&session, "lead gh abc123 ef tail");
+    assert_display_masked(&session, "abc123");
+    // Added again, it is a byte-wise value inside a retained one.
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from("abc123".to_string())]);
+    assert_display_masked(&session, "lead gh abc123 ef tail");
+}
+
+/// Issue #2105: the same for an extension secret that was withdrawn.
+#[tokio::test]
+async fn test_display_text_masks_stored_sudo_containing_withdrawn_secret() {
+    let (manager, session) = deleted_server_session("session-pw");
+    for extension in [Some(&Reports("abc123") as &dyn SessionExtension), None] {
+        rebuild_without_row(&manager, &session, "lead gh abc123 ef tail", extension).await;
+        assert_display_masked(&session, "lead gh abc123 ef tail");
+    }
+    assert_display_masked(&session, "abc123");
+}
+
+/// Issue #2105: a value too large for a pattern is not retained, so it stays in
+/// the byte-wise set, also when it lies inside the stored sudo password.
+#[tokio::test]
+async fn test_uncompilable_value_inside_stored_sudo_is_not_retained() {
+    let huge = "q7".repeat(600_000);
+    let (manager, session) = deleted_server_session("session-pw");
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from(huge.clone())]);
+    rebuild_without_row(&manager, &session, &format!("lead {huge} tail"), None).await;
+    assert!(session.redactor.retained_secrets().is_empty());
+    assert_masked(&session, &huge);
 }

@@ -38,6 +38,7 @@ use tokio::sync::{mpsc, Mutex as AsyncMutex};
 
 #[cfg(any(test, feature = "test-support"))]
 use ssh_manager_core::ai::AiProvider;
+#[cfg(any(test, feature = "test-support"))]
 use ssh_manager_core::ai::OutputRedactor;
 // Imports the test modules below reach through `use super::*`.
 #[cfg(test)]
@@ -79,6 +80,7 @@ pub use redactor_parts::{redactor_with_secrets_checked, RedactorParts};
 pub use require::{require_session, session_not_found};
 pub use safety_state::{CommandShellCell, SafetyState};
 pub(crate) use swappable::lies_within_any;
+pub(crate) use swappable::Literals;
 pub use swappable::{SwappableRedactor, SwappableSudoPassword};
 pub use terminal_output::{
     TERMINAL_COALESCE_INTERVAL, TERMINAL_COALESCE_MAX_BYTES, TERMINAL_COMMAND_CAPACITY,
@@ -171,10 +173,10 @@ impl NormalSftpGuard<'_> {
     }
 }
 
-/// Serialises "swap the redactor, then store the flag" across rebuilds, so
-/// the flag always mirrors the last applied swap (issue #1541). One lock for
-/// all sessions: it is held only around the swap and the store, never across
-/// an `.await`.
+/// Serialises "build and swap the redactor, then store the flag" across
+/// rebuilds and reconnects, so the flag always mirrors the last applied swap
+/// (issue #1541). One lock for all sessions: it is held only around those
+/// steps, never across an `.await`.
 pub(crate) static REDACTOR_APPLY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Builds and swaps in a reconnect redactor and, if its lookup was incomplete
@@ -189,8 +191,13 @@ pub(crate) fn apply_reconnect_redactor(
     between: impl FnOnce(),
 ) {
     let _guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
-    let (redactor, compiled) = parts.build(session);
-    session.swap_redactor(redactor);
+    let compiled = session.redactor.install(
+        parts,
+        Literals::Extend {
+            retain: &[],
+            add: &[],
+        },
+    );
     between();
     if incomplete || !compiled {
         session
@@ -217,12 +224,12 @@ impl ReconnectClaim<'_> {
     pub async fn succeed(
         mut self,
         transport: Box<dyn SshTransport>,
-        redactor: RedactorParts,
+        parts: RedactorParts,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
     ) {
         self.session
-            .replace_connection(transport, redactor, redaction_incomplete, sudo_password)
+            .replace_connection(transport, parts, redaction_incomplete, sudo_password)
             .await;
         *ssh_manager_core::sync::lock_tolerating_poison(&self.session.conn.status) =
             ConnectionStatus::Connected;
@@ -814,7 +821,7 @@ impl Session {
     async fn replace_connection(
         &self,
         mut transport: Box<dyn SshTransport>,
-        redactor: RedactorParts,
+        parts: RedactorParts,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
     ) {
@@ -827,34 +834,16 @@ impl Session {
         // redactor always agree.
         self.safety.sudo_password.replace(sudo_password);
         // Issue #1543: swap and flag under one lock, after the awaits above.
-        apply_reconnect_redactor(self, &redactor, redaction_incomplete, || {});
+        apply_reconnect_redactor(self, &parts, redaction_incomplete, || {});
         self.reopen_sftp_after_reconnect().await;
         self.forget_early_end_shell_verdict();
     }
 
-    /// Replaces the redactor of the open session (an extension's secret
-    /// values changed). History is re-redacted on the next send.
-    ///
-    /// Literal secret values (issue #464, added by placeholder substitution)
-    /// are **kept**: used on reconnect and by an extension rebuild whose scope
-    /// lookup is incomplete; only a complete extension rebuild uses
-    /// [`Self::swap_redactor_with_literals`].
+    /// Swaps in a ready-made redactor. Rebuild and reconnect go through
+    /// `SwappableRedactor::install` instead.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn swap_redactor(&self, redactor: Box<dyn OutputRedactor>) {
         self.redactor.replace(redactor);
-    }
-
-    /// Issue #635: like [`Self::swap_redactor`], but the session's literal
-    /// secret values are **replaced** by `literals` (the extension's
-    /// currently known secrets), so a withdrawn value is no longer masked —
-    /// unless the session retains it for the patterns (issue #2105).
-    /// Only the extension rebuild path uses this; reconnect keeps literals.
-    /// Already redacted stored text is not re-read.
-    pub fn swap_redactor_with_literals(
-        &self,
-        redactor: Box<dyn OutputRedactor>,
-        literals: &[secrecy::SecretString],
-    ) {
-        self.redactor.replace_with_literals(redactor, literals);
     }
 
     /// Der normale SFTP-Kanal dieser Sitzung, gesperrt — **zum Benutzen**.

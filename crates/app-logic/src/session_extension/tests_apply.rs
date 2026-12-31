@@ -102,3 +102,16 @@ fn test_rebuild_install_has_values_retained_after_the_parts() {
         assert!(!out.contains(part), "{out}");
     }
 }
+
+/// A reconnect whose lookup was complete still raises the flag when a literal
+/// does not compile.
+#[test]
+fn test_reconnect_with_an_uncompilable_literal_raises_the_flag() {
+    let session = test_session(vec![], MockSshTransport::default());
+    let parts = RedactorParts {
+        sudo: None,
+        secrets: vec![SecretString::from("q7".repeat(600_000))],
+    };
+    crate::session::apply_reconnect_redactor(&session, &parts, false, || {});
+    assert!(flag(&session));
+}

@@ -13,6 +13,7 @@
 //! sense as notes. It is redacted first and fenced afterwards (Spec 0039,
 //! ADR 0034 order). Known secrets only ever extend the redactor.
 
+use crate::session::Literals;
 pub(crate) use crate::session::REDACTOR_APPLY_LOCK;
 use crate::session::{compiles_as_pattern, lies_within_any};
 pub use crate::session::{redactor_with_secrets_checked, RedactorParts};
@@ -561,21 +562,21 @@ pub(crate) fn apply_rebuilt_redactor(
     between: impl FnOnce(),
 ) {
     let _guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
-    let (redactor, compiled) = parts.build(session);
-    let incomplete = !(lookup_complete && compiled);
-    if lookup_complete {
+    let literals = if lookup_complete {
         // The only path that replaces (not extends) the literal secret set.
-        session.swap_redactor_with_literals(redactor, secrets);
+        Literals::Replace(secrets)
     } else {
         // The scope is not fully known: extend, never shrink (issue #843).
-        // The literals in `pattern_covered` are already part of the new
-        // pattern redactor (installed first) and leave the raw-byte set, where
-        // they would split a longer value. The session retains them for every
-        // later redactor.
-        session.swap_redactor(redactor);
-        session.redactor.retain_as_patterns(pattern_covered);
-        session.redactor.add_secret_values(secrets);
-    }
+        // The literals in `pattern_covered` are part of the new pattern
+        // redactor and leave the raw-byte set, where they would split a longer
+        // value. The session retains them for every later redactor.
+        Literals::Extend {
+            retain: pattern_covered,
+            add: secrets,
+        }
+    };
+    let compiled = session.redactor.install(parts, literals);
+    let incomplete = !(lookup_complete && compiled);
     between();
     // Issue #1533: the flag on activity events mirrors this rebuild.
     session
@@ -648,7 +649,7 @@ pub fn notify_note_request_redaction_incomplete(
 /// Returns what the redactor is built from and whether the lookup was incomplete. The flag is
 /// raised by [`apply_reconnect_redactor`] at swap time, under
 /// `REDACTOR_APPLY_LOCK` (issue #1543).
-pub fn redactor_for_reconnect(
+pub fn redactor_parts_for_reconnect(
     session: &crate::session::Session,
     sudo: &(Option<SecretString>, bool),
     lookup: &ScopeLookup,
