@@ -195,7 +195,7 @@ pub(super) const ARCHIVE_COMMANDS: &[&str] = &["tar", "gtar", "zip", "cpio", "7z
 /// quoted placeholders after such a program as expanding.
 fn reshell_code_string_reason(
     words: &mut [ShellWord],
-    cd_prefixes: Option<&[String]>,
+    cd_prefixes: &[String],
     depth: usize,
     budget: &NestedBudget,
 ) -> Option<CommandCheckFinding> {
@@ -229,13 +229,9 @@ fn reshell_code_string_reason(
             if !budget.seen.borrow_mut().insert(word.text.clone()) {
                 continue;
             }
-            if let Some(reason) = extended_secret_read_reason_in(
-                &word.text,
-                cd_prefixes.unwrap_or(&[]),
-                depth + 1,
-                budget,
-            )
-            .or_else(|| first_version_secret_read_reason(&word.text))
+            if let Some(reason) =
+                extended_secret_read_reason_in(&word.text, cd_prefixes, depth + 1, budget)
+                    .or_else(|| first_version_secret_read_reason(&word.text))
             {
                 return Some(reason);
             }
@@ -269,12 +265,10 @@ fn extended_secret_read_reason_in(
     let resolved = resolved_forms(command, &segments);
     segments.extend(resolved);
 
-    let cd_prefixes = cd_prefixes(command).map(|mut prefixes| {
-        prefixes.extend(inherited_prefixes.iter().cloned());
-        prefixes.sort();
-        prefixes.dedup();
-        prefixes
-    });
+    let (mut cd_prefixes, cd_targets_known) = cd_prefixes_found(command);
+    cd_prefixes.extend(inherited_prefixes.iter().cloned());
+    cd_prefixes.sort();
+    cd_prefixes.dedup();
 
     for segment in &segments {
         let lower = segment.to_lowercase();
@@ -282,18 +276,13 @@ fn extended_secret_read_reason_in(
         let concrete =
             secret_path_match(&normalize_path(&stripped)).or_else(|| secret_path_match(&stripped));
         let mut words = shell_words(&lower);
-        if let Some(reason) =
-            reshell_code_string_reason(&mut words, cd_prefixes.as_deref(), depth, budget)
-        {
+        if let Some(reason) = reshell_code_string_reason(&mut words, &cd_prefixes, depth, budget) {
             return Some(reason);
         }
 
-        // Ohne bestimmbare `cd`-Präfixe trotzdem prüfen: mit
-        // den festen Stellvertreter-Verzeichnissen.
-        let prefixes_for_globs = cd_prefixes.as_deref().unwrap_or(&[]);
         let globbed = words.iter().find_map(|word| {
             word.unquoted_glob
-                .then(|| glob_may_hit_secret(word_value(&word.text), prefixes_for_globs))
+                .then(|| glob_may_hit_secret(word_value(&word.text), &cd_prefixes))
                 .flatten()
         });
         let outputs = lower.contains('<')
@@ -305,7 +294,7 @@ fn extended_secret_read_reason_in(
                 return Some(CommandCheckFinding::Match(reason));
             }
         }
-        if outputs && cd_prefixes.is_none() && words.iter().any(|word| word.unquoted_glob) {
+        if outputs && !cd_targets_known && words.iter().any(|word| word.unquoted_glob) {
             return Some(CommandCheckFinding::Match(
                 "Umleitung mit Platzhalter nach nicht prüfbarem Verzeichniswechsel",
             ));
@@ -333,13 +322,7 @@ fn extended_secret_read_reason_in(
         let reads_with_archiver = readers.iter().any(|&index| {
             ARCHIVE_COMMANDS.contains(&words[index].text.rsplit('/').next().unwrap_or(""))
         });
-        if reads_with_archiver
-            && archives_secret_directory(
-                &words,
-                cd_prefixes.as_deref().unwrap_or(&[]),
-                &budget.work,
-            )
-        {
+        if reads_with_archiver && archives_secret_directory(&words, &cd_prefixes, &budget.work) {
             return Some(CommandCheckFinding::Match(
                 "Packt oder überträgt ein Verzeichnis mit Zugangsdaten",
             ));
@@ -349,11 +332,11 @@ fn extended_secret_read_reason_in(
                 "Liest Dateien rekursiv bzw. per -exec/xargs – Inhalt nicht vorab prüfbar",
             ));
         }
-        let Some(cd_prefixes) = cd_prefixes.as_deref() else {
+        if !cd_targets_known {
             return Some(CommandCheckFinding::Match(
                 "Lesebefehl nach Verzeichniswechsel in ein nicht prüfbares Ziel",
             ));
-        };
+        }
         for (index, word) in words.iter().enumerate() {
             if index == reader {
                 continue;
@@ -371,12 +354,12 @@ fn extended_secret_read_reason_in(
                 continue;
             }
             if word.unquoted_glob {
-                if let Some(reason) = glob_may_hit_secret(arg, cd_prefixes) {
+                if let Some(reason) = glob_may_hit_secret(arg, &cd_prefixes) {
                     return Some(CommandCheckFinding::Match(reason));
                 }
             }
             if !arg.starts_with(['/', '~']) {
-                for prefix in cd_prefixes {
+                for prefix in &cd_prefixes {
                     let joined = normalize_path(&format!("{prefix}{arg}"));
                     if let Some(reason) = secret_path_match(&joined) {
                         return Some(CommandCheckFinding::Match(reason));
@@ -410,8 +393,9 @@ pub(super) struct ShellWord {
     /// Erstes Wort nach `|`, `;`, `&`, `(`, `)` bzw. am Anfang.
     pub(super) stage_start: bool,
     /// Teil einer Umleitung: das Ziel hinter `<`/`>` oder die unmittelbar
-    /// davor geklebte Dateideskriptor-Zahl (`2>`). Die Shell entfernt diese
-    /// Wörter vor dem Aufruf, sie sind keine Argumente des Programms.
+    /// davor geklebte Dateideskriptor-Zahl (`2>`). POSIX-Shells entfernen diese
+    /// Wörter vor dem Aufruf; tcsh reicht die Zahl an das Programm weiter,
+    /// Aufrufer lesen sie deshalb teils zusätzlich als Argument.
     pub(super) redirection: bool,
     /// A number or `{name}` right before `<`/`>` that only some shells read as
     /// a descriptor (a quoted number, a number of several digits, any
@@ -472,8 +456,9 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
 
 /// [`shell_words`] without joined redirection operators: the `&`, `|` or `;`
 /// of `>&`, `<&`, `>|`, `>;` ends the word and starts a new stage. A shell
-/// does not read it so; the `sftp-server` walk keeps this as one more reading,
-/// in which the word behind the operator may start a command.
+/// does not read it so; the `sftp-server` walk and [`cd_prefixes_found`] keep
+/// this as one more reading, in which the word behind the operator may start a
+/// command.
 pub(super) fn shell_words_split_at_operators(segment: &str) -> Vec<ShellWord> {
     split_words(segment, false)
 }
@@ -852,23 +837,36 @@ pub(super) fn glob_reads_private_key(segment: &str) -> bool {
 }
 
 /// Ziele von `cd`/`pushd` als Präfixe (`"/etc/"`), je Teilkommando; ohne
-/// Ziel bzw. `~` das Home-Verzeichnis. `None`, wenn ein Ziel nicht prüfbar
-/// ist (Variable, Platzhalter, Kommando-Substitution).
-pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
-    let (prefixes, complete) = cd_prefixes_found(command);
-    complete.then_some(prefixes)
+/// Ziel bzw. `~` das Home-Verzeichnis. The flag says whether every operand
+/// could be assessed (no variable, glob or command substitution); the prefixes
+/// hold what was found either way, so one unknown operand does not erase a hit.
+///
+/// The command is read twice and both results count: with the redirection
+/// operators joined, and as its text stands, where the segmentation cuts at the
+/// `&`, `|` or `;` of an operator. In the second reading the redirection target
+/// may be an assignment or wrapper in front of the `cd` (`>|x=1 cd dir`).
+pub(super) fn cd_prefixes_found(command: &str) -> (Vec<String>, bool) {
+    let (mut prefixes, joined_complete) = cd_prefixes_in(
+        &segment_command(&without_glued_redirection_operators(command)),
+        shell_words,
+    );
+    let (as_it_stands, stands_complete) =
+        cd_prefixes_in(&segment_command(command), shell_words_split_at_operators);
+    prefixes.extend(as_it_stands);
+    prefixes.sort();
+    prefixes.dedup();
+    (prefixes, joined_complete && stands_complete)
 }
 
-/// Everything [`cd_prefixes`] finds, and whether every operand could be
-/// assessed. A caller that only needs a hit (`cd_into_dev`) keeps what one
-/// reading finds even when another operand cannot be assessed.
-pub(super) fn cd_prefixes_found(command: &str) -> (Vec<String>, bool) {
+/// One reading of [`cd_prefixes_found`]: the `cd` targets of `segments`, split
+/// into words by `split`.
+fn cd_prefixes_in(segments: &[String], split: fn(&str) -> Vec<ShellWord>) -> (Vec<String>, bool) {
     let mut prefixes = Vec::new();
     let mut complete = true;
-    for segment in segment_command(&without_glued_redirection_operators(command)) {
+    for segment in segments {
         // Through the wrapper/assignment resolver, so `builtin cd x` and
         // `FOO=1 cd x` count like `cd x`.
-        let words = shell_words(&resolve_effective_command(&segment.to_lowercase()));
+        let words = split(&resolve_effective_command(&segment.to_lowercase()));
         let Some(first) = words.first() else { continue };
         if !matches!(first.text.as_str(), "cd" | "pushd") {
             continue;

@@ -336,7 +336,7 @@ fn walk_words(
 pub(super) fn sftp_server_word_check_for_tests(command: &str) -> &'static str {
     match sftp_server_word_check(command) {
         WordCheck::Found => "found",
-        WordCheck::NotAssessable => "too deep",
+        WordCheck::NotAssessable => "not assessable",
         WordCheck::Clean => "clean",
     }
 }

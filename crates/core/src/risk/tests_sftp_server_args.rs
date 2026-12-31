@@ -505,7 +505,7 @@ fn server_risk(command: &str) -> RiskLevel {
 #[test]
 fn word_walk_fails_safe_beyond_the_cap_of_doubtful_words() {
     let above_cap = format!("sudo -u {} sftp-server", braced_words(7));
-    assert_eq!(word_check(&above_cap), "too deep");
+    assert_eq!(word_check(&above_cap), "not assessable");
     assert_eq!(server_risk(&above_cap), RiskLevel::Red);
     assert!(matches!(
         sftp_server_invocation_reason(&above_cap),

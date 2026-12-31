@@ -699,6 +699,39 @@ fn credential_directory_behind_redirection_operators_with_ampersand_or_pipe() {
     }
 }
 
+// Issue #2263: the segmentation of the unchanged text cuts at the `&`, `|` or
+// `;` of an operator; the redirection target then stands as an assignment or
+// wrapper in front of `cd`. That reading still counts.
+#[test]
+fn a_redirection_target_in_front_of_cd_does_not_hide_it() {
+    for redirection in [
+        ">|x=1",
+        ">&x=1",
+        "&>|x=1",
+        ">;x=1",
+        ">|env",
+        ">&nohup",
+        "2>&1 >|x=1",
+    ] {
+        let dd = format!("{redirection} cd dev && dd if=x of=sdb");
+        assert_eq!(classify(&dd).server_risk, RiskLevel::Red, "{dd}");
+        let archive = format!("{redirection} cd /etc/ssl && tar c private");
+        assert!(secret_path_read_reason(&archive).is_some(), "{archive}");
+        // an unknown operand of another `cd` does not erase the hit
+        let unknown = format!("{redirection} cd dev; cd $x; dd if=x of=sdb");
+        assert_eq!(classify(&unknown).server_risk, RiskLevel::Red, "{unknown}");
+        let harmless = format!("{redirection} cd /tmp && tar c other");
+        assert!(secret_path_read_reason(&harmless).is_none(), "{harmless}");
+    }
+}
+
+// Issue #2263: a code string handed to another shell inherits the `cd` targets
+// found so far, also when another operand cannot be assessed.
+#[test]
+fn a_code_string_inherits_cd_targets_next_to_an_unknown_operand() {
+    assert!(secret_path_read_reason("cd /etc/ssl; cd $x; sh -c 'tar c private'").is_some());
+}
+
 #[test]
 fn every_read_command_of_a_segment_is_checked() {
     // The first read command of the segment is not the one that reads

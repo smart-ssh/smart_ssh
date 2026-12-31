@@ -121,9 +121,17 @@ shell (`sh <<< 'sftp-server'`); only its effect on the command position is skipp
 
 The `sftp-server` walk has one more reading in front of these: the words split at the `&`, `|` and `;`
 of redirection operators too, none of them skipped. The word behind such an operator may then start a
-command, also behind a shell keyword or a launcher the walk does not know, and a single digit is read
-as an argument (tcsh). This reading is how the check split words before redirections were read, so
-the check finds nothing less than it did then; it keeps some false alarms (`ls {fd}>&- sftp-server`).
+command, also behind a shell keyword or a launcher the walk does not know. A single digit is also read
+as an argument (tcsh), but only behind an operator with `&`, `|` or `;`: behind a plain `<` or `>` the
+target word is taken for the command. This reading is how the check split words before redirections
+were read, so its rating is nowhere lower than it was then; it keeps some false alarms
+(`ls {fd}>&- sftp-server`).
+
+The `cd` operand has the same kind of additional reading: the segments of the unchanged command text,
+cut at the `&`, `|` or `;` of an operator, are read next to the segments with the operators joined, and
+both results count. There the redirection target may stand as an assignment or wrapper in front of the
+`cd` (`>|x=1 cd dir`). An operand that cannot be assessed in one reading does not erase what the other
+finds.
 
 The `sftp-server` walk is bounded three ways: more than six distinct doubtful words, code strings
 nested too deep, or more work than one budget allows. The budget is shared by all readings and all
