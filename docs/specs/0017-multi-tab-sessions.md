@@ -23,8 +23,9 @@ Bestätigung wartet und — bei einer MCP-Sitzung — der Name des Clients
 **2.2 Status.** Eine Sitzung ist
 
 - *verbunden*,
-- *getrennt* — wenn die Verbindung abreißt (Terminal-Ende — außer ein Terminal, das sofort
-  endet, s. Spec 0057 §10 — oder Server antwortet
+- *getrennt* — wenn die Verbindung abreißt (Ende einer Shell, weil die
+  Verbindung weg ist — das Ende einer Shell auf bestehender Verbindung trennt
+  nicht, Spec 0007 — oder Server antwortet
   nicht mehr, s. „Verbindungsabriss wird aktiv erkannt“ bei den Grenzen) oder die Sitzung ausdrücklich getrennt wurde; der Tab bleibt dann stehen, bis der Nutzer ihn schließt, oder
 - *wartet auf Host-Key* — solange ein Verbindungsaufbau auf die Entscheidung
   zum Host-Key wartet (Spec 0005). Diesen Status sieht man nur in der
@@ -200,8 +201,8 @@ Schließen-Schaltfläche und `Cmd`/`Ctrl+W` trennen die Sitzung. Dabei:
   nie geöffnet wurde. Die Sitzung wechselt dann auf „getrennt" und das Ereignis
   `connection-status-changed` nennt als Grund, dass der Server nicht mehr
   antwortet. Das Ereignis kommt genau einmal je Sitzung, egal ob Keepalive,
-  Terminal-Ende oder ein gescheitertes Kommando den Abriss zuerst bemerkt. Die
-  Sitzung wird dabei nicht stärker verändert als bei einem Terminal-Ende. Die
+  das Ende einer Shell oder ein gescheitertes Kommando den Abriss zuerst bemerkt. Die
+  Sitzung wird dabei in beiden Fällen gleich behandelt. Die
   Keepalive-Werte sind nicht einstellbar; `ServerAliveInterval` aus der
   ssh_config wird weiter nicht importiert.
 - **Kein Zuordnungs-Hinweis nach Reload.** Nach einem Neuladen kennt die

@@ -43,6 +43,7 @@ Die Oberfläche kann:
   Spalten oder Zeilen gegenüber der zuletzt gemeldeten Größe geändert haben —
   beim Wechsel des Tabs, Verbergen oder Minimieren des Fensters bleibt der
   Inhalt unverändert;
+- ein Terminal **schließen** (Abschnitt „Terminals einer Sitzung“);
 - eine **Chat-Nachricht** senden;
 - auf eine wartende Aktion mit **Ausführen**, **Ablehnen** oder
   **Ausführen nach Bearbeiten** (mit geändertem Kommando) antworten;
@@ -67,7 +68,10 @@ Die Oberfläche erfährt:
   Versuch derselben Sitzung nur die passende Abfrage geschlossen wird. Das
   Ereignis ist rein informativ; Ablauf und Abbruch bleiben eine Ablehnung
   (ADR 0108).
-- **Terminal-Ausgabe** einer Sitzung.
+- **Terminal-Ausgabe** eines Terminals (mit Kennung der Sitzung und des
+  Terminals).
+- **Terminal beendet:** die Shell eines Terminals ist auf einer bestehenden
+  Verbindung zu Ende gegangen; das Ereignis kommt nach ihrer letzten Ausgabe.
 - **Chat-Text** der KI, in Teilen, sobald er eintrifft.
 - **Vorgeschlagene Aktion** mit der Entscheidung der Filter-Engine
   (automatisch ausführen, bestätigen lassen oder blockiert).
@@ -79,6 +83,24 @@ Nutzer sieht, dass die KI etwas vorgeschlagen hat, das blockiert wurde, samt
 Grund aus der Entscheidung (Spec 0002). Auch bei „automatisch ausführen"
 erscheint der Vorschlag (informativ); die Ausführung läuft dann sofort, ohne
 auf eine Antwort zu warten.
+
+**Terminals einer Sitzung.** Eine Sitzung kann mehrere voneinander unabhängige
+Shells halten; die Oberfläche zeigt derzeit eine. Jede hat eine eigene Kennung,
+die die Oberfläche beim Öffnen vergibt. Eingaben, Größe und Ausgabe gehören
+immer zu genau einem Terminal der genannten Sitzung; eine Kennung, die in der
+Sitzung schon offen ist, wird abgelehnt. Schließen beendet nur diese Shell und
+ist für eine unbekannte oder schon geschlossene Kennung folgenlos.
+
+- Endet eine Shell auf einer bestehenden Verbindung (etwa durch `exit`), endet
+  nur ihr Terminal: kein Statuswechsel, kein Neuverbinden, die anderen
+  Terminals, Dateibrowser und Chat laufen weiter. Die Terminalfläche zeigt
+  „Terminal geschlossen“ mit der Schaltfläche „Neues Terminal“, die eine neue
+  Shell öffnet.
+- Geht die Verbindung verloren, wird das genau einmal gemeldet, egal wie viele
+  Terminals offen sind (Spec 0107).
+- Wird die Sitzung geschlossen, die Verbindung für ein Neuverbinden ersetzt
+  oder die Oberfläche neu geladen, enden alle bisherigen Shells der Sitzung.
+- MCP-Sitzungen haben kein Terminal (Spec 0104).
 
 ## 6. Ablauf eines Kommando-Vorschlags (Kernschleife)
 

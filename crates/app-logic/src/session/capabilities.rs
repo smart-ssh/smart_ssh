@@ -57,8 +57,7 @@ impl SessionCapabilities {
 }
 
 /// Capability state of a session: the current value, its change channel and
-/// the input flag the terminal actor needs to tell "the shell ended at once"
-/// from "the user quit".
+/// where its verdicts came from.
 pub struct CapabilityState {
     tx: watch::Sender<SessionCapabilities>,
     /// The current `shell == Unavailable` came only from the "ends at once"

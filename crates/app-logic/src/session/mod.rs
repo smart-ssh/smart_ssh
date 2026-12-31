@@ -16,10 +16,10 @@
 //!    konsumieren) — eine `std::sync::MutexGuard` über einen Await-Punkt
 //!    hinweg zu halten ist nicht `Send` und lässt sich in einer async
 //!    Tauri-Command-Funktion nicht compilieren.
-//! 3. Der interaktive Terminal-Kanal (`InteractiveShell`) bekommt **keinen**
-//!    Mutex, sondern einen Aktor: ein einzelner Hintergrund-Task besitzt
-//!    die `Box<dyn InteractiveShell>` exklusiv und wählt per `tokio::select!`
-//!    zwischen "nächster Chunk vom Server" (`shell.read()`, kann beliebig
+//! 3. Ein interaktiver Terminal-Kanal (`InteractiveShell`) bekommt **keinen**
+//!    Mutex, sondern einen Aktor: je Terminal (s. [`Terminals`]) besitzt ein
+//!    Hintergrund-Task die `Box<dyn InteractiveShell>` exklusiv und wählt per
+//!    `tokio::select!` zwischen "nächster Chunk vom Server" (`shell.read()`, kann beliebig
 //!    lange blockieren) und "nächstes Kommando vom Frontend"
 //!    (`terminal_input`/`terminal_resize` über einen `mpsc`-Kanal). Ein
 //!    Mutex um die Shell hätte hier ein echtes Problem: `read()` "blockiert,

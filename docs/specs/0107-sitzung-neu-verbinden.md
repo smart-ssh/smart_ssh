@@ -61,6 +61,10 @@ konfiguriertes Startverzeichnis wird wieder angewendet (Spec 0102).
 Ausnahme: Gilt die Shell der Sitzung als nicht verfügbar (Spec 0057
 Abschnitt 10), öffnet sich keine neue Shell; ein Terminal schlägt sofort fehl.
 
+Alle Shells der alten Verbindung sind dann beendet (Spec 0007). Das Ende einer
+Shell auf bestehender Verbindung (etwa `exit`) ist kein Abbruch und löst kein
+Neuverbinden aus.
+
 **4.2** Der Dateibrowser lädt sein bisheriges Verzeichnis neu, im Home, wenn
 es nicht mehr existiert. Er startet im normalen Modus.
 
@@ -104,7 +108,7 @@ der ersetzten Verbindung meldet nichts für die neue.
 60 Sekunden. Sie bleibt über Neustarts erhalten und gilt ab dem nächsten
 Verbindungsabbruch. Ein unbekannter gespeicherter Wert gilt als Standard.
 
-**8.2 Auslöser.** Nach jedem unerwarteten Verbindungsabbruch (Terminal-Ende,
+**8.2 Auslöser.** Nach jedem unerwarteten Verbindungsabbruch (Ende einer Shell mit der Verbindung,
 Keepalive, andere Verlustmeldung des Transports) versucht die App von selbst
 neu zu verbinden, außer die Einstellung steht auf Aus; dann erscheint der
 Knopf sofort. Ein vom Nutzer ausgelöstes Trennen und das Schließen des Tabs
