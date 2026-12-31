@@ -1002,6 +1002,25 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
     }
 
+    /// Issue #2275: only the uploading user can read a temporary upload file,
+    /// from its creation on.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_2275_a_private_file_is_created_with_mode_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
+
+        let writer = session.create_private_file_writer("tmp").await.unwrap();
+
+        let mode = std::fs::metadata(home.path().join("tmp"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o7777, 0o600);
+        writer.finish().await.unwrap();
+    }
+
     /// Issue #10: absolute paths ignore the home directory entirely and
     /// come back unchanged.
     #[tokio::test]

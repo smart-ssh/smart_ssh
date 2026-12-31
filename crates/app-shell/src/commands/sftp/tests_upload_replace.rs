@@ -658,3 +658,143 @@ async fn test_2275_the_local_server_replaces_the_link_target() {
     assert_ne!(after.ino(), before.ino());
     assert_eq!(std::fs::read_dir(&base).unwrap().count(), 2);
 }
+
+/// AC 1: a stop after the last part still leaves the target as it is. With an
+/// empty source the only write is also the last one, so nothing but the check
+/// before the exchange sees the stop.
+#[tokio::test]
+async fn test_2275_a_stop_after_the_last_part_does_not_replace() {
+    let s = setup().await;
+    let transfer_id = uuid::Uuid::new_v4();
+    let ops = s.registry.ops().clone();
+    let session_id = s.session_id;
+    let remote = remote_with_target().with_on_write(move |_, _| {
+        ops.cancel(session_id, transfer_id);
+    });
+    connect(&s, &remote).await;
+    let channel = normal(&s);
+    let local = source(&s, b"");
+    let guard = channel.register_op(transfer_id, OpKind::Upload, TARGET);
+    let run = FileRun {
+        emitter: &s.emitter,
+        session: &s.session,
+        channel: &channel,
+        session_id,
+        op: guard.handle(),
+        folder: false,
+    };
+
+    transfer::upload_file(
+        &run,
+        transfer_id,
+        &local,
+        TARGET,
+        0,
+        Some(&ConfirmedOverwrite::default()),
+    )
+    .await
+    .expect_err("cancelled");
+
+    assert_untouched(&remote);
+    assert_eq!(end(&s)["state"], "cancelled", "{}", end(&s));
+}
+
+/// Elevated: the file is replaced as a whole.
+#[tokio::test]
+async fn test_2275_elevated_the_file_is_replaced() {
+    let s = setup().await;
+    let remote = remote_with_target()
+        .with_login(0, 0)
+        .with_owner(TARGET, 33, 34);
+    let channel = elevated(&s, &remote);
+
+    upload(
+        &s,
+        &channel,
+        &large(),
+        TARGET,
+        &ConfirmedOverwrite::default(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(remote.file_content(TARGET).unwrap(), large());
+    assert_eq!(remote.file_owner(TARGET), (Some(33), Some(34)));
+    assert_eq!(temp_files(&remote), Vec::<String>::new());
+    assert!(remote
+        .calls()
+        .iter()
+        .any(|c| c.starts_with("posix_rename /t/.smartssh-tmp-")));
+}
+
+/// Elevated: a failed or stopped overwrite removes its temporary file.
+#[tokio::test]
+async fn test_2275_elevated_an_unfinished_overwrite_leaves_nothing() {
+    for stop in [false, true] {
+        let s = setup().await;
+        let transfer_id = uuid::Uuid::new_v4();
+        let ops = s.registry.ops().clone();
+        let session_id = s.session_id;
+        let remote = if stop {
+            remote_with_target().with_on_write(move |_, _| {
+                ops.cancel(session_id, transfer_id);
+            })
+        } else {
+            remote_with_target().with_write_failure_containing(".smartssh-tmp-")
+        };
+        let channel = elevated(&s, &remote);
+        let local = source(&s, &large());
+        let guard = channel.register_op(transfer_id, OpKind::Upload, TARGET);
+        let run = FileRun {
+            emitter: &s.emitter,
+            session: &s.session,
+            channel: &channel,
+            session_id,
+            op: guard.handle(),
+            folder: false,
+        };
+
+        transfer::upload_file(
+            &run,
+            transfer_id,
+            &local,
+            TARGET,
+            0,
+            Some(&ConfirmedOverwrite::default()),
+        )
+        .await
+        .expect_err("unfinished");
+
+        assert_untouched(&remote);
+        let state = if stop { "cancelled" } else { "failed" };
+        assert_eq!(end(&s)["state"], state, "{}", end(&s));
+        assert!(end(&s)["incompleteRemotePath"].is_null(), "{}", end(&s));
+    }
+}
+
+/// After the elevated mode is revoked, the open writer sends nothing more:
+/// neither a question for the attributes nor a change of them.
+#[tokio::test]
+async fn test_2275_a_revoked_writer_changes_no_attributes() {
+    use ssh_manager_core::ssh::SftpSession;
+
+    let s = setup().await;
+    let remote = remote_with_target();
+    let channel = elevated(&s, &remote);
+    let mut guard = lock_browser_sftp(&s.session, &channel).await;
+    let mut sftp = guard.sftp().await.unwrap();
+    let mut writer = sftp.create_private_file_writer("/t/tmp").await.unwrap();
+    writer.attributes().await.expect("before the revocation");
+
+    assert!(s.registry.revoke_session(s.session_id));
+    let before = remote.calls();
+
+    writer.attributes().await.expect_err("attributes");
+    writer.set_owner(1, 1).await.expect_err("owner");
+    writer
+        .set_permissions(0o777)
+        .await
+        .expect_err("permissions");
+    assert_eq!(remote.calls(), before);
+    assert_eq!(remote.file_permissions("/t/tmp"), Some(0o600));
+}
