@@ -326,6 +326,30 @@ describe("command line", () => {
     write("src/lib.rs", `${source}\n`);
     expectViolation(rejected);
   }, TIMEOUT);
+  it("names every banned file method, the terminal query and dbg!", () => {
+    const methods = ["set_times", "set_modified", "set_permissions", "lock", "lock_shared", "try_lock", "try_lock_shared", "unlock"];
+    write(
+      "src/lib.rs",
+      `#[allow(clippy::disallowed_types)]
+pub fn f(f: &std::fs::File, t: std::fs::FileTimes, m: std::time::SystemTime, p: std::fs::Permissions) {
+    let _ = f.set_times(t);
+    let _ = f.set_modified(m);
+    let _ = f.set_permissions(p);
+    let _ = f.lock();
+    let _ = f.lock_shared();
+    let _ = f.try_lock();
+    let _ = f.try_lock_shared();
+    let _ = f.unlock();
+    let _ = std::io::IsTerminal::is_terminal(f);
+    dbg!();
+}\n`,
+    );
+    const r = run();
+    expect(r.status).toBe(1);
+    for (const method of methods) expect(r.stderr).toContain(`disallowed method \`std::fs::File::${method}\``);
+    expect(r.stderr).toContain("disallowed method `std::io::IsTerminal::is_terminal`");
+    expect(r.stderr).toContain("disallowed macro `std::dbg`");
+  }, TIMEOUT);
   it.each([
     ["inline assembly", "#[allow(unsafe_code)]\npub fn f() { unsafe { std::arch::asm!(\"\") } }\n"],
     ["global assembly", "#![allow(unsafe_code)]\nstd::arch::global_asm!(\"\");\n"],
@@ -381,7 +405,7 @@ describe("command line", () => {
     "RUSTFLAGS",
     "CARGO_ENCODED_RUSTFLAGS",
     "CARGO_BUILD_RUSTFLAGS",
-    `CARGO_TARGET_${SHIPPED_TARGETS[0].toUpperCase().replaceAll("-", "_")}_RUSTFLAGS`,
+    `CARGO_TARGET_${host.toUpperCase().replaceAll("-", "_")}_RUSTFLAGS`,
   ])("compiles with the rustflags of .cargo/config, not those of %s", (variable) => {
     write("../../.cargo/config.toml", '[build]\nrustflags = ["--cfg", "feature=\\"undeclared\\""]\n');
     write("src/lib.rs", `#[cfg(all(feature = "undeclared", not(hide_read)))]\npub const A: &str = ${read};\n`);

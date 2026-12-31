@@ -181,7 +181,7 @@ function readPackage(root, crateRealDir) {
   return { id: pkg.id, name: pkg.name, targets: pkg.targets, features, problems };
 }
 
-/** `cargo check` flags for every profile x debug assertions x feature combination. */
+/** `cargo check` / `cargo clippy` flags for every profile x debug assertions x feature combination. */
 function configurations({ name, features }) {
   const featureSets = features.reduce((sets, f) => [...sets, ...sets.map((set) => [...set, f])], [[]]);
   const result = [];
