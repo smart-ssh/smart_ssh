@@ -190,7 +190,7 @@ jobs:
           if-no-files-found: warn
 
       # Spec 0084, A3/T4 and ADR 0176 (details in `scripts/gate.sh`, stage `boundary`).
-      - name: Grenzprüfung app-logic ist Tauri-frei (Spec 0084, A3)
+      - name: Grenzprüfung app-logic Tauri-frei (Spec 0084, A3), shell-syntax ohne I/O (ADR 0176)
         shell: bash
         run: scripts/gate.sh --ci boundary
 

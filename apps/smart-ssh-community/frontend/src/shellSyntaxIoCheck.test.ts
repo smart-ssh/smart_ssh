@@ -71,7 +71,7 @@ function check(source: string): string[] {
 
 describe("check-shell-syntax-io", () => {
   it("accepts the crate's own modules", () => {
-    expect(check("mod own;\n")).toEqual([]);
+    expect(check("pub mod own;\n")).toEqual([]);
   });
   it("accepts a module that is not named like a source file", () => {
     expect(check('#[path = "own.rs"]\nmod renamed;\n')).toEqual([]);
@@ -258,13 +258,13 @@ describe("command line", () => {
     expect(r.status).toBe(1);
   };
   beforeAll(() => {
-    fs.writeFileSync(src("src", "lib.rs"), "mod own;\n");
+    fs.writeFileSync(src("src", "lib.rs"), "pub mod own;\n");
     lockfile();
   }, TIMEOUT);
   afterEach(() => {
     for (const f of add.splice(0)) fs.rmSync(f, { force: true });
     fs.writeFileSync(src("Cargo.toml"), manifest);
-    fs.writeFileSync(src("src", "lib.rs"), "mod own;\n");
+    fs.writeFileSync(src("src", "lib.rs"), "pub mod own;\n");
     lockfile();
   }, TIMEOUT);
 
@@ -311,10 +311,38 @@ describe("command line", () => {
     write("src/lib.rs", source());
     expectViolation(rejected);
   }, TIMEOUT);
-  it("exits 1 for a banned call that exists only for another target", () => {
+  // Needs the standard library of a second target (CI has all).
+  it.skipIf(!installed.some((t) => t !== host))("exits 1 for a banned call that exists only for another target", () => {
     const other = installed.filter((t) => t !== host).at(-1)!;
     write("src/lib.rs", `#[cfg(${onlyFor(other)})]\n${call}\n`);
     expectViolation(rejected, [host, other]);
+  }, TIMEOUT);
+  // A lint attribute in the source sets the level over the command line's `-D`.
+  it.each([
+    ["the crate", `#![warn(clippy::disallowed_methods)]\n${call}\n`],
+    ["the crate, by lint group", `#![warn(clippy::style)]\n#![warn(clippy::all)]\n${call}\n`],
+    ["the item", `#[warn(clippy::disallowed_methods)]\n${call}\n`],
+  ])("exits 1 for a banned call that the source lowers to a warning on %s", (_name, source) => {
+    write("src/lib.rs", source);
+    const r = run();
+    expect(r.stderr).toContain("disallowed method `std::fs::read`");
+    expect(r.stderr).toContain(rejected);
+    expect(r.status).toBe(1);
+  }, TIMEOUT);
+  it.skipIf(!installed.includes("x86_64-pc-windows-msvc"))("names the banned Windows symlink functions", () => {
+    write(
+      "src/lib.rs",
+      `#[cfg(windows)]
+pub fn f() {
+    let _ = std::os::windows::fs::symlink_file("a", "b");
+    let _ = std::os::windows::fs::symlink_dir("a", "b");
+}\n`,
+    );
+    const r = run([host, "x86_64-pc-windows-msvc"]);
+    expect(r.status).toBe(1);
+    for (const name of ["symlink_file", "symlink_dir"]) {
+      expect(r.stderr).toContain(`disallowed method \`std::os::windows::fs::${name}\``);
+    }
   }, TIMEOUT);
   it.each([
     ["std::fs::set_times", 'pub fn f(t: std::fs::FileTimes) { let _ = std::fs::set_times("x", t); }'],
@@ -356,6 +384,22 @@ pub fn f(f: &std::fs::File, t: std::fs::FileTimes, m: std::time::SystemTime, p: 
   ])("exits 1 for %s although the source allows unsafe code", (_name, source) => {
     write("src/lib.rs", source);
     expectViolation(rejected);
+  }, TIMEOUT);
+  // Without `unsafe` on the block, `unsafe_code` does not report it in this edition.
+  const unmarked = "extern blocks should be unsafe";
+  const overruled = "incompatible with previous forbid";
+  it.each([
+    ["a foreign block", 'extern "C" {}\n', unmarked],
+    ["a foreign block that links a library", '#[link(name = "m")]\nextern "C" {}\n', unmarked],
+    ["a foreign block from a macro", 'macro_rules! m { () => { extern "C" {} }; }\nm!();\n', unmarked],
+    ["an unsafe foreign block that the source allows", '#[allow(unsafe_code)]\n#[link(name = "m")]\nunsafe extern "C" {}\n', overruled],
+    ["a foreign block that the source allows", '#[allow(missing_unsafe_on_extern)]\nextern "C" {}\n', overruled],
+  ])("exits 1 for %s", (_name, source, message) => {
+    write("src/lib.rs", source);
+    const r = run();
+    expect(r.stderr).toContain(message);
+    expect(r.stderr).toContain(rejected);
+    expect(r.status).toBe(1);
   }, TIMEOUT);
   it.each([
     // The override leaves both profiles with the same value; the other one is checked too.

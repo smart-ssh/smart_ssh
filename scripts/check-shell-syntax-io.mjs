@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // ADR 0176 / issue #2055: "shell-syntax does no I/O", checked for every shipped build.
-// Run-time calls: `cargo clippy` with the lints of `crates/shell-syntax/clippy.toml`,
-// and `-F unsafe_code` (inline assembly can embed a file that dep-info does not list).
+// Run-time calls: `cargo clippy` with the lints of `crates/shell-syntax/clippy.toml`.
+// Inline assembly can embed a file and a foreign block can link a native library,
+// neither of which dep-info lists, so unsafe code and unmarked foreign blocks are forbidden.
 // Compile-time access: the lints cannot see every spelling of `include_str!` / `env!`
 // and friends, so this check asks the compiler instead: it runs `cargo check` and reads
 // rustc's dep-info of every target of the crate. It fails on an
@@ -36,7 +37,11 @@ export const SHIPPED_TARGETS = [
 /** The app is built from here, and Cargo reads the configs of it and of its parents. */
 const APP_BUILD_DIRS = ["apps", "apps/smart-ssh-community"];
 
-/** The I/O bans of the crate's `clippy.toml`, and no unsafe code in any cargo target. */
+/**
+ * The I/O bans of the crate's `clippy.toml`, and no unsafe code in any cargo target.
+ * `-D warnings` keeps a ban that the source lowers to `warn` an error. Edition 2021
+ * accepts a foreign block without `unsafe`, which `unsafe_code` does not report.
+ */
 const CLIPPY_LEVELS = [
   "-D",
   "clippy::disallowed_methods",
@@ -44,8 +49,12 @@ const CLIPPY_LEVELS = [
   "clippy::disallowed_types",
   "-D",
   "clippy::disallowed_macros",
+  "-D",
+  "warnings",
   "-F",
   "unsafe_code",
+  "-F",
+  "missing_unsafe_on_extern",
 ];
 
 /** Above this the feature power set gets too large; the check then fails. */
