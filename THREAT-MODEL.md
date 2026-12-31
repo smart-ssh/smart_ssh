@@ -841,8 +841,9 @@ the end followed, `lstat`/`readlink` per component) is recorded when the write
 is proposed and compared again right before writing and before every step that
 writes (backup copy, replacement or creation, on the SFTP and the sudo path);
 the same content at another location is refused. A file reviewed as absent is
-created exclusively at the reviewed location (SFTP `CREATE|EXCL`, with sudo a
-`set -C` redirection), so whatever appeared there is not overwritten.
+created exclusively, so whatever appeared at the name is not overwritten: over
+SFTP (`CREATE|EXCL`) at the reviewed location, with sudo (a `set -C`
+redirection) under the approved name, see below.
 For the content, the target's content hash (where the file was readable and within the preview
 cap), or else its size and modification time, is recorded when the preview is
 built and compared again right before writing. If the target changed or

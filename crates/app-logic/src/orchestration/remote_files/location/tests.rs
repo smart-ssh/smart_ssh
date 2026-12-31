@@ -180,8 +180,12 @@ async fn test_sftp_path_creates_at_the_reviewed_location() {
 const SUDO: &str = "/bin/sh -c 'smart_ssh_run() { sudo -S ";
 
 fn sudo_transport(create: CommandOutput) -> MockSshTransport {
-    let mut transport = MockSshTransport::default()
-        .with_prefix_response(format!("{SUDO}sh -c '\\''umask "), create);
+    sudo_transport_on(MockSshTransport::default(), create)
+}
+
+/// Like [`sudo_transport`]; responses `base` already has take precedence.
+fn sudo_transport_on(base: MockSshTransport, create: CommandOutput) -> MockSshTransport {
+    let mut transport = base.with_prefix_response(format!("{SUDO}sh -c '\\''umask "), create);
     for command in [
         "sh -c '\\''ulimit -f ",
         "ln -n -- ",
@@ -232,6 +236,7 @@ async fn test_sudo_path_checks_the_location_before_copying() {
     assert!(executed.is_empty(), "{executed:?}");
 }
 
+#[expect(clippy::expect_used, reason = "test code")]
 #[tokio::test]
 async fn test_sudo_path_checks_the_location_before_installing() {
     let sftp = swapped_after(MockSftpSession::new(), 1).with_file("/f", b"old".to_vec());
@@ -247,10 +252,7 @@ async fn test_sudo_path_checks_the_location_before_installing() {
     );
     assert!(ran(&executed, "cp -p"), "{executed:?}");
     assert!(!ran(&executed, "install -m"), "{executed:?}");
-    assert!(
-        executed.last().unwrap().contains("rm -f"),
-        "the backup is removed: {executed:?}"
-    );
+    assert!(removes_backup(&sftp, &executed), "{executed:?}");
     // The upload of the new content does not sit between the comparison of
     // the copy and the write, and a refusal leaves no temp file behind.
     let calls = sftp.calls();
@@ -263,6 +265,84 @@ async fn test_sudo_path_checks_the_location_before_installing() {
         "{:?}",
         sftp.paths()
     );
+}
+
+/// Whether the backup copy the run looked at was removed as root (the copy
+/// itself also removes its intermediate file, under a longer name).
+#[expect(clippy::expect_used, reason = "test code")]
+fn removes_backup(sftp: &MockSftpSession, executed: &[String]) -> bool {
+    let calls = sftp.calls();
+    let backup = calls
+        .iter()
+        .find_map(|c| c.strip_prefix("stat "))
+        .filter(|path| path.starts_with("/f.smartssh-backup-"))
+        .expect("the backup copy was looked at");
+    executed.contains(&sh_command_with_data_args(
+        "sudo -S rm -f -- \"$1\"",
+        &[backup],
+    ))
+}
+
+fn without_temp_file(sftp: &MockSftpSession) -> bool {
+    !sftp.paths().iter().any(|p| p.contains("smartssh-tmp"))
+}
+
+/// `/f` with `copy` as what the privileged `cp` produces.
+fn with_copy(copy: &[u8]) -> MockSftpSession {
+    MockSftpSession::new()
+        .with_file("/f", b"old".to_vec())
+        .with_lstat_prefix("/f.smartssh-backup-".to_string(), false, false)
+        .with_file_created_at_first_lstat("/f.smartssh-backup-", copy.to_vec(), None)
+}
+
+#[tokio::test]
+async fn test_sudo_path_removes_the_backup_of_a_copy_that_differs() {
+    let sftp = with_copy(b"xyz");
+    let (step, executed) = sudo_write(&sftp, true, &existing("/f"), output("")).await;
+    assert!(matches!(step, Ok(WriteStep::BaseChanged)));
+    assert!(!ran(&executed, "install -m"), "{executed:?}");
+    assert!(removes_backup(&sftp, &executed), "{executed:?}");
+    assert!(without_temp_file(&sftp), "{:?}", sftp.paths());
+}
+
+/// The new content does not stay in the home folder when a privileged step
+/// fails.
+#[tokio::test]
+async fn test_sudo_path_removes_the_temp_file_when_a_privileged_step_fails() {
+    for failing in ["sh -c '\\''ulimit -f ", "install -m "] {
+        let sftp = with_copy(b"old");
+        let failure = CommandOutput {
+            exit_code: Some(1),
+            ..output("")
+        };
+        let base =
+            MockSshTransport::default().with_prefix_response(format!("{SUDO}{failing}"), failure);
+        let transport = sudo_transport_on(base, output(""));
+        let session = session_with(&sftp, transport).await;
+        let approval =
+            ApprovedFileWrite::new("/f".into(), "new".into(), EvaluatedOutgoing::default());
+        let step = write_via_sudo_fallback(
+            &approval,
+            &session,
+            "/f",
+            "new",
+            true,
+            Some(0o644),
+            Some(3),
+            &SecretString::from("pw".to_string()),
+            (Some(3), None),
+            &existing("/f"),
+        )
+        .await;
+        assert!(step.is_err(), "{failing}");
+        assert!(
+            sftp.calls()
+                .iter()
+                .any(|c| c.starts_with("write_file .smartssh-tmp-")),
+            "{failing}"
+        );
+        assert!(without_temp_file(&sftp), "{failing}: {:?}", sftp.paths());
+    }
 }
 
 #[tokio::test]
