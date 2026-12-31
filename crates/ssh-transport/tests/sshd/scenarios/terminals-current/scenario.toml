@@ -1,0 +1,4 @@
+image = "openssh-current"
+hostname = "terminals-current"
+networks = ["terminals-net"]
+publish = true
