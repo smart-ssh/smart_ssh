@@ -1,8 +1,9 @@
 //! The interactive PTY shell of the local pseudo-server, and how it ends.
 //!
-//! Issue #2241: closing a terminal hangs up its PTY. That needs every handle
-//! on the master side to close, so no read may keep one busy, and nothing may
-//! be typed into the terminal on the way out.
+//! Issue #2241: closing a terminal hangs up its PTY by closing the master,
+//! and nothing may be typed into the terminal on the way out. On Unix the
+//! hangup needs every handle on the master side to close, so no read may keep
+//! one busy.
 
 use std::time::{Duration, Instant};
 

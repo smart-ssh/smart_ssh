@@ -438,10 +438,11 @@ async fn test_close_ends_one_shell_and_ignores_unknown_ids() {
     let (a, shell_a) = rig.opened().await;
     let (b, shell_b) = rig.opened().await;
 
-    rig.session.conn.terminals.close(a).await;
+    let close = |terminal| close_terminal(&rig.sessions, rig.id, terminal);
+    close(a).await.unwrap();
     assert!(shell_a.ended());
-    rig.session.conn.terminals.close(a).await;
-    rig.session.conn.terminals.close(Uuid::new_v4()).await;
+    close(a).await.unwrap();
+    close(Uuid::new_v4()).await.unwrap();
     settle().await;
 
     assert!(!shell_b.ended());
@@ -458,7 +459,7 @@ async fn test_close_all_ends_every_shell() {
     let (_a, shell_a) = rig.opened().await;
     let (_b, shell_b) = rig.opened().await;
 
-    rig.session.conn.terminals.close_all().await;
+    close_all_terminals(&rig.sessions, rig.id).await.unwrap();
 
     assert!(shell_a.ended() && shell_b.ended());
     assert!(rig.session.conn.terminals.ids().is_empty());

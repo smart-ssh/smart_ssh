@@ -105,7 +105,7 @@ Meldung (Fix nur, falls klein und derselben Klasse).
   nicht: jede `ChannelMsg::Data`/`ExtendedData` wird als eigener Chunk
   sofort zurückgegeben (`return Ok(data.to_vec())`), es gibt keinen
   Zwischenspeicher, der über mehrere `read()`-Aufrufe hinweg wächst.
-- `LocalShell::read()` (`crates/ssh-transport/src/local.rs`, lokaler
+- `LocalShell::read()` (`crates/ssh-transport/src/local/shell.rs`, lokaler
   Pseudo-Server) liest in einen festen `8192`-Byte-Stack-Puffer pro
   Aufruf, ebenfalls kein wachsender Zwischenspeicher.
 - Die einzige tatsächliche Pufferung liegt im Frontend: `xterm.js`
