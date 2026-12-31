@@ -76,6 +76,7 @@ pub(super) async fn disconnect_request_allowed(
             server_name,
             notes: Some(notes),
         }) => Some(crate::connect::session_builder::local_note_sections(
+            session.server_id,
             server_name,
             notes,
         )),

@@ -247,8 +247,21 @@ into the chat, minus what the redactor recognises (section 2). Examples:
 - a secret in a configuration file the AI reads, if its format is not one the
   redactor knows;
 - a password you paste into a chat message;
-- a secret you wrote into a server or group note (notes are sent as written,
-  fenced but not redacted, because you authored them).
+- a secret you wrote into a server or group note (notes in the system prompt are
+  sent as written, fenced but not redacted, because you authored them).
+
+A changed note reaches the model as a history entry (Spec 0064 Part 8, ADR 0185):
+the text of the note update you confirmed, or the current effective notes after
+a change made elsewhere. Unlike the notes in the system prompt, both are redacted
+before they are fenced; both set the untrusted-content flag. A note changed before
+the provider first answered in a session or chat goes into the system prompt
+instead, as written, and note entries already in the history are then sent without
+their note text. These entries are
+part of the chat, so the redacted, fenced note text is also stored in the
+encrypted chat history like other action results; only an entry inserted in front of the
+last user text (retry, or the follow-up for a message not yet sent) is kept in memory. When a chat is resumed, the note text of
+stored entries is left out of the requests to the provider, so that an older note cannot
+override the current one.
 
 ---
 
@@ -799,6 +812,10 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **Commands too long, too nested or too opaque to check**, including line continuations, shell comments, backslashes inside backticks and control characters other than tab and newline, such as a carriage return (plain backslash escapes are resolved and checked against the rules; the confirmation card and its edit field show control and invisible characters as visible escapes like `\r`) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
 | **Commands in which the shell may evaluate a variable's content as code**: any parameter expansion other than `$name`, `${name}` and special parameters, `$[...]` (also when brace expansion assembles them), builtins that run an argument as shell code (`compgen`/`complete -W/-C/-F`, `mapfile -C`), and builtins that evaluate an argument arithmetically or as a variable name with a subscript (`let`, `declare -i`/`-n`, `printf -v`, `read`, `test -v`, …, also when an option word only appears at run time), assignments to such names or to bash's integer variables, and turning on tracing (`set -x`). Variables a login profile on the server makes integer are not visible to the filter | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.5 |
 | **Commands another program runs whose command line cannot be read for sure**: read from stdin or a file (`… \| ssh host`, `… \| sudo -i`, `at`), keys sent to a session (`tmux send-keys`), `cmd`/PowerShell command lines, encoded PowerShell, code of another language that starts commands. Where it can be read (`watch`, `su -c`, `find -exec`, `ssh host …`, …), deny rules, the hard blacklist and the risk rating apply to it as to the bare command | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **Programs that git starts** because of an option (`--upload-pack`, `rebase --exec`), a setting (`-c core.sshCommand=…`), an environment variable or a remote helper (`ext::…`), and the commands of `git submodule foreach` and `git bisect run`: an allow rule such as `git pull *` does not cover them | Unless an allow rule matches the started program itself | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **Programs that `find -exec`** (`-execdir`, `-ok`, `-okdir`) **and options of `ssh`** (`ProxyCommand`, `LocalCommand`, `KnownHostsCommand`, `XAuthLocation`) **and `mosh`** (`--ssh`, `--client`) start: an allow rule such as `find /srv *` or `ssh host *` does not cover them. The command `ssh` or `mosh` runs on the remote host stays covered by the rule for the call | Unless an allow rule matches the started program itself | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **`ssh` with settings or code from a file the filter cannot check**: another configuration file (`-F`), a library (`-I`, `PKCS11Provider`, `SecurityKeyProvider`) | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6 |
+| **Commands with further words behind `&>target`**, which some POSIX shells read as a command of their own: deny rules, the hard blacklist and the risk rating apply to both readings | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.1 |
 | **Commands on a server whose shell is not `sh`, `bash`, `dash`, `ksh`, `ash` (also BusyBox), `mksh` or `posh`** (zsh, fish, csh, Windows `cmd.exe` or PowerShell, also the local pseudo-server on Windows), or whose shell could not be determined at connect: the filter reads commands as a POSIX shell does, another shell may read them differently | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §5 and §8 |
 | **Filter rules that cannot be loaded** (unreadable rule store or failing rule source): all allow rules are ignored | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §3.4 |
 | **Hard-blacklisted commands** (e.g. `rm -rf /`) | Always | [`engine.rs`](crates/core/src/filter/engine.rs) |
@@ -821,12 +838,21 @@ again, but not the red-risk check
 
 An AI provider contributed by the embedding application can show activity
 notices in the chat and ask the user a question while its answer streams.
-Both are untrusted display text: control characters are stripped and the text is
-redacted; then bidirectional formatting characters are removed, the line and
-paragraph separators U+2028/U+2029 become a line break (details) or a space
-(titles and option labels), and the result is redacted again. Lengths are capped
-last, so the text is redacted before it is shown or stored, and it is only
-rendered as plain text. Stored notices are never sent back to a model. A
+Both are untrusted display text: control characters (all but line break and tab)
+are dropped and the text is redacted; then bidirectional formatting characters
+are removed, the line and paragraph separators U+2028/U+2029 become a line break
+(details) or a space (titles and option labels), and the result is redacted
+again. Only control characters are cut, so the printable rest of an escape
+sequence stays visible. What the redaction finds on the text as received and with
+recognised escape sequences read as absent or as a space is masked on top of these
+two passes, so such a sequence inside a secret does not hide it, unless several sequences in
+it need different readings. These further
+views only add masking. A secret split by something that is not recognised as an
+escape sequence, or by a sequence whose printable rest no view removes, can stay
+visible. Lengths are capped last, so the text
+is redacted before it is shown or stored, and it is only rendered as plain text.
+A confirmation counts as not fully visible when redaction or a length limit
+changed what the user sees. Stored notices are never sent back to a model. A
 provider confirmation is not an action proposal: it never reaches the filter
 engine and cannot run anything on a server. Its answer (`answer_provider_confirmation`)
 goes only to the provider that asked; unanswered, malformed, side-call or
@@ -1027,18 +1053,6 @@ Risks we know about and accept, with the reason.
   risk. Re-evaluated whenever `russh` or `rsa` update
   ([ADR 0028](docs/adr/0028-rsa-marvin-attack-risk-acceptance.md),
   [`.cargo/audit.toml`](.cargo/audit.toml)).
-- **D-Bus denial of service (RUSTSEC-2026-0724, Linux).** The `zbus` library
-  stops reading from its connection when a message header carries a field or
-  a flag it does not know, if the bus passes it on; current `dbus-daemon`
-  versions pass unknown flags on. A single message from a program that may
-  send to the app can cut it off from D-Bus: calls over that
-  connection then fail, which can affect the system keyring (saved
-  credentials), desktop notifications and the single-instance check. The
-  advisory is about availability only, not disclosure or change of data.
-  Accepted for now because there is no compatible upgrade while the Tauri
-  plugins require `zbus` 5; the exemption is removed once the dependencies
-  move to `zbus` 6.9.0 or later
-  ([`.cargo/audit.toml`](.cargo/audit.toml)).
 - **The risk classifier is pattern-based.** Its pattern lists are starting
   points without a claim to completeness. A dangerous command that matches
   no pattern is not rated red and, with an allow rule, runs automatically.

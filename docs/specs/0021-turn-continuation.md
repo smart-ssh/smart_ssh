@@ -45,7 +45,8 @@ Servergruppe) mit seinem Namen und gibt den gespeicherten (bereits
 geschwärzten) Notiztext wieder, in der Sprache der Sitzung. Er wird nie mit
 Text des Nutzers zu einer Nachricht verschmolzen (etwa einer Frage, die der
 Nutzer bei offener Karte getippt hat). Die automatische Fortsetzung sieht
-die neue Notiz im System-Prompt.
+die neue Notiz (geschwärzt und gefenct) in diesem Ergebnis-Eintrag; der
+System-Prompt bleibt unverändert (Spec 0064, Teil 8).
 
 Abgelehnte Notiz-Änderungen folgen demselben Muster (Ergebnis-Eintrag und
 automatische Fortsetzung); für die KI ist das dieselbe Art Rückmeldung wie

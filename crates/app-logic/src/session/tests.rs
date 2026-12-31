@@ -1,9 +1,8 @@
 //! Unit tests for `session`.
 
+use futures::Stream;
 use ssh_manager_core::testing::ServerBuilder;
 use std::pin::Pin;
-
-use futures::Stream;
 use uuid::Uuid;
 
 use ssh_manager_core::ai::{
@@ -97,13 +96,15 @@ pub(super) fn dummy_session(server_id: ServerId) -> Session {
             label: "test-provider".to_string(),
             model: "test-model".to_string(),
             system_context_parts: AsyncMutex::new(crate::compaction::SystemContextParts::default()),
-            // Absichtlich riesig: Tests sollen nie versehentlich in die
-            // Etappe-2-Kompaktierung laufen, außer sie setzen diesen Wert
-            // explizit klein (s. `orchestration::tests`, `compaction`-Modul
-            // für die dedizierten Kompaktierungs-Tests).
+            // Absichtlich riesig: Tests sollen nie versehentlich in die Etappe-2-Kompaktierung
+            // laufen, außer sie setzen diesen Wert explizit klein (s. `orchestration::tests`,
+            // `compaction`-Modul für die dedizierten Kompaktierungs-Tests).
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            announced_notes: Default::default(),
+            note_snapshot_open: Default::default(),
+            outdated_note_prefix: Default::default(),
             commands_since_note_update: Default::default(),
             request_paced_at: AsyncMutex::new(None),
         },

@@ -25,7 +25,7 @@ another. The maintainer decided on a structure that rules loosening out.
    list (`built_in_patterns`) is unchanged: the keyword-line rule is the old
    single rule, the session literals are appended as before. A second pass
    (`redactor_key_names::secret_spans`) runs on the original text and returns
-   byte ranges; `terminal_escapes::redact_decoded` tracks where every output
+   byte ranges; `redactor_apply::redact_plain` (with escape sequences, `terminal_escapes::redact_escaped`) tracks where every output
    byte of the list comes from and masks a range that the list left readable.
    What the list masks stays masked, whatever the second pass finds, and a
    second-pass rule cannot take an anchor from a list rule. A run of masked
