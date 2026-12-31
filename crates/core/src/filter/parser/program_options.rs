@@ -2,6 +2,7 @@
 //! comes from (code argument, stdin or a script operand), read from each
 //! program's own option syntax.
 
+use super::python_modules::{is_stdin_module, module_operands, module_reads_stdin};
 use super::shell_option_names::{letter_option, LetterOption};
 use super::stdin_path::{
     arguments_name_stdin, can_split, has_expansion, is_stdin_path, mark_expansions,
@@ -141,7 +142,7 @@ pub(super) struct OptionSpec {
     /// `-m pdb script.py`), with their submodules (`-m asyncio.__main__`).
     /// Where the list is not empty, a module name with an expansion or a
     /// pattern counts as one of them.
-    stdin_modules: &'static [&'static str],
+    pub(super) stdin_modules: &'static [&'static str],
     /// Whether `+x`-style options exist (`sh +x`, `bash +o history`).
     plus_options: bool,
     long_code: &'static [&'static str],
@@ -604,14 +605,39 @@ pub(crate) fn program_source(literal: &str) -> Option<ProgramSource> {
 /// module name has an expansion or pattern (see [`analyse_options`]). The
 /// arguments of a script or module do not count.
 ///
-/// Command substitutions are read twice: as the expansion `$_`, in the quotes
-/// they stand in, and as nothing, so that one in front of the program does not
-/// hide it.
+/// Command substitutions are read three times: as the expansion `$_`, in the
+/// quotes they stand in; as nothing, so that one in front of the program does
+/// not hide it; and as nothing in front of the program word only, so that the
+/// later ones still count.
 fn expansion_reads_stdin(command: &str) -> bool {
-    ["$_", ""].iter().any(|filler| {
-        let (text, _) = strip_substitutions_with(command, filler);
-        marked_text_reads_stdin(&resolve_effective_command(&normalize_blanks(&text)))
-    })
+    let expanded = strip_substitutions_with(command, "$_").0;
+    let dropped = strip_substitutions_with(command, "").0;
+    [expanded, dropped, drop_leading_substitutions(command)]
+        .iter()
+        .any(|text| marked_text_reads_stdin(&resolve_effective_command(&normalize_blanks(text))))
+}
+
+/// Stands for a substitution until its reading is chosen.
+const SUBSTITUTION: char = '\u{e004}';
+
+/// `command` with nothing in place of the substitutions in front of the first
+/// word that names a program, and `$_` in place of the later ones.
+fn drop_leading_substitutions(command: &str) -> String {
+    let (text, _) = strip_substitutions_with(command, &SUBSTITUTION.to_string());
+    let mut out = String::with_capacity(text.len());
+    let mut behind_program = false;
+    for (index, chunk) in text.split(SUBSTITUTION).enumerate() {
+        if index > 0 && behind_program {
+            out.push_str("$_");
+        }
+        behind_program = behind_program
+            || chunk.split_whitespace().any(|word| {
+                // An assignment is no program word, whatever its value.
+                !word.contains('=') && program_kind(word.trim_matches(['"', '\''])).is_some()
+            });
+        out.push_str(chunk);
+    }
+    out
 }
 
 /// [`expansion_reads_stdin`] for one reading of the substitutions.
@@ -625,15 +651,31 @@ fn marked_text_reads_stdin(resolved: &str) -> bool {
     let marked = marked.get(1..).unwrap_or_default();
     let words: Vec<String> = marked.iter().map(|word| unmarked(word)).collect();
     let analysis = analyse_program(&kind, &words);
-    matches!(
-        analysis.source,
-        ProgramSource::Stdin | ProgramSource::CodeAndStdin(_)
-    ) || marked.iter().enumerate().any(|(index, word)| {
-        let is_option_word = words[index].starts_with(['-', '+']);
-        (index < analysis.options_end
-            && (can_split(word, true) || (is_option_word && has_expansion(word))))
-            || (Some(index) == analysis.script_word && can_split(word, false))
-    })
+    // The words behind a Python module are its arguments, unless the module
+    // runs a script file: then the words up to the script can become it.
+    let options_end = analysis
+        .module
+        .as_ref()
+        .map_or(analysis.options_end, |module| {
+            module.end.min(analysis.options_end)
+        });
+    let module_splits = analysis.module.as_ref().is_some_and(|module| {
+        module_operands(&module.name, &words[module.end..])
+            .iter()
+            .zip(&marked[module.end..])
+            .any(|(_, word)| can_split(word, false))
+    });
+    module_splits
+        || matches!(
+            analysis.source,
+            ProgramSource::Stdin | ProgramSource::CodeAndStdin(_)
+        )
+        || marked.iter().enumerate().any(|(index, word)| {
+            let is_option_word = words[index].starts_with(['-', '+']);
+            (index < options_end
+                && (can_split(word, true) || (is_option_word && has_expansion(word))))
+                || (Some(index) == analysis.script_word && can_split(word, false))
+        })
 }
 
 /// What [`analyse_program`] reads from the words behind a program name.
@@ -644,6 +686,15 @@ struct Analysis {
     /// The word that is the script, the file to read or the code behind
     /// `-c`, if there is one.
     script_word: Option<usize>,
+    /// The Python module behind `-m`, if there is one.
+    module: Option<Module>,
+}
+
+/// The module of `-m`.
+struct Module {
+    name: String,
+    /// The index of the first word behind the name.
+    end: usize,
 }
 
 impl Analysis {
@@ -653,6 +704,7 @@ impl Analysis {
             source: ProgramSource::Opaque,
             options_end: words,
             script_word: None,
+            module: None,
         }
     }
 }
@@ -672,6 +724,7 @@ fn analyse_program(kind: &ProgramKind, args: &[String]) -> Analysis {
                 source,
                 options_end,
                 script_word: (!operands.is_empty()).then_some(options_end),
+                module: None,
             }
         }
         ProgramKind::WithOptions(spec, is_shell) => analyse_options(spec, is_shell, args),
@@ -682,6 +735,7 @@ fn analyse_program(kind: &ProgramKind, args: &[String]) -> Analysis {
                 source: merge_program_sources(a.source, b.source),
                 options_end: a.options_end.max(b.options_end),
                 script_word: a.script_word.max(b.script_word),
+                module: a.module.or(b.module),
             }
         }
     }
@@ -787,6 +841,21 @@ fn merge_program_sources(a: ProgramSource, b: ProgramSource) -> ProgramSource {
 }
 
 fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Analysis {
+    let mut analysis = analyse_words(spec, is_shell, args);
+    if let Some(module) = &analysis.module {
+        if module_reads_stdin(spec, &module.name, &args[module.end..]) {
+            analysis.source = analysis.source.also_reading_stdin();
+        }
+    }
+    analysis
+}
+
+/// [`analyse_options`] without what a module does with its arguments. The
+/// words behind a module are still read as options, so that they never ask
+/// less than an option would; but only a written name of stdin among them
+/// counts as reading it.
+fn analyse_words(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Analysis {
+    let mut module: Option<Module> = None;
     let mut codes: Vec<String> = Vec::new();
     let mut code_operand = false;
     let mut stdin = false;
@@ -831,14 +900,14 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Analys
             } else if in_list(spec.long_code) {
                 match inline.or_else(|| take_value("", &mut i)) {
                     Some(code) => codes.push(code),
-                    None => return Analysis::opaque(args.len()),
+                    None => return opaque_behind(module, args),
                 }
             } else if in_list(spec.long_script) || in_list(spec.long_value) {
                 script |= in_list(spec.long_script);
                 let value = inline.or_else(|| take_value("", &mut i));
-                stdin |= value.is_some_and(|v| is_stdin_path(&v));
+                stdin |= value.is_some_and(|v| value_names_stdin(&module, &v));
             } else if !in_list(spec.long_flag) {
-                return Analysis::opaque(args.len());
+                return opaque_behind(module, args);
             }
             continue;
         }
@@ -865,31 +934,30 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Analys
             if spec.code_operand.contains(c) {
                 code_operand = true;
             } else if spec.stdin_flag.contains(c) {
-                stdin = true;
+                stdin |= module.is_none();
             } else if spec.code_value.contains(c) {
                 match take_value(attached, &mut i) {
                     Some(code) => codes.push(code),
-                    None => return Analysis::opaque(args.len()),
+                    None => return opaque_behind(module, args),
                 }
                 break;
             } else if spec.script_value.contains(c) || spec.value.contains(c) {
                 script |= spec.script_value.contains(c);
                 let value = take_value(attached, &mut i);
-                stdin |= value.as_deref().is_some_and(is_stdin_path);
-                if c == 'm' {
-                    // A name with an expansion can stand for any module.
-                    stdin |= value.as_deref().is_some_and(|module| {
-                        let package = module.split('.').next().unwrap_or(module);
-                        spec.stdin_modules.contains(&package)
-                            || (!spec.stdin_modules.is_empty()
-                                && module.contains(['$', '`', '{', '*', '?', '[']))
-                    });
+                stdin |= value
+                    .as_deref()
+                    .is_some_and(|v| value_names_stdin(&module, v));
+                if c == 'm' && module.is_none() {
+                    stdin |= value
+                        .as_deref()
+                        .is_some_and(|name| is_stdin_module(spec, name));
+                    module = value.clone().map(|name| Module { name, end: i });
                 }
                 if spec.letter_name_value.contains(c) {
                     match value.as_deref().and_then(|v| letter_option(spec, v, minus)) {
                         Some(LetterOption::CodeOperand) => code_operand = true,
                         Some(LetterOption::Stdin) => stdin = true,
-                        Some(LetterOption::Opaque) => return Analysis::opaque(args.len()),
+                        Some(LetterOption::Opaque) => return opaque_behind(module, args),
                         None => {}
                     }
                 }
@@ -898,7 +966,7 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Analys
                 stdin |= take_value("", &mut i).is_some_and(|v| is_stdin_path(&v));
             } else if spec.digit_value.contains(c) {
                 if c == '0' && attached.starts_with(['x', 'X']) {
-                    return Analysis::opaque(args.len());
+                    return opaque_behind(module, args);
                 }
                 let digits = attached.len()
                     - attached
@@ -906,17 +974,10 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Analys
                         .len();
                 skip = digits;
             } else if spec.attached_value.contains(c) {
-                let dangerous = |d: char| {
-                    spec.code_operand.contains(d)
-                        || spec.code_value.contains(d)
-                        || spec.stdin_flag.contains(d)
-                        || spec.script_value.contains(d)
-                };
-                stdin |= spec.attached_stdin.contains(c);
-                if attached.contains(dangerous) {
-                    return Analysis::opaque(args.len());
+                match attached_value_reads_stdin(spec, c, attached) {
+                    Some(reads) => stdin |= reads,
+                    None => return opaque_behind(module, args),
                 }
-                stdin |= is_stdin_path(attached);
                 break;
             }
         }
@@ -930,7 +991,40 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Analys
     Analysis {
         script_word: (has_script_word && !rest.is_empty()).then_some(options_end),
         options_end,
+        module,
         source: source_of_rest(codes, code_operand, stdin, script, rest),
+    }
+}
+
+/// [`Analysis::opaque`] for a call whose module is known already.
+fn opaque_behind(module: Option<Module>, args: &[String]) -> Analysis {
+    Analysis {
+        module,
+        ..Analysis::opaque(args.len())
+    }
+}
+
+/// Whether the short option `c` with its `attached` value makes the program
+/// read stdin; `None` if the value holds letters that would run code.
+fn attached_value_reads_stdin(spec: &OptionSpec, c: char, attached: &str) -> Option<bool> {
+    let dangerous = |d: char| {
+        spec.code_operand.contains(d)
+            || spec.code_value.contains(d)
+            || spec.stdin_flag.contains(d)
+            || spec.script_value.contains(d)
+    };
+    if attached.contains(dangerous) {
+        return None;
+    }
+    Some(spec.attached_stdin.contains(c) || is_stdin_path(attached))
+}
+
+/// Whether an option value names stdin. Behind a module it is one of the
+/// module's arguments.
+fn value_names_stdin(module: &Option<Module>, value: &str) -> bool {
+    match module {
+        None => is_stdin_path(value),
+        Some(_) => arguments_name_stdin(&[value.to_string()]),
     }
 }
 

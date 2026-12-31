@@ -114,18 +114,15 @@ pub(super) fn unmarked(word: &str) -> String {
 
 /// Whether the shell can turn this word of a marked command into several:
 /// it has an unquoted expansion, a quoted one that yields several words (see
-/// [`mark_expansions`]) or what can be a brace list: an unquoted `{` in a
-/// word with a `,` or `..`. Which of those are quoted is not known any more,
-/// so all count; `{}` stays one word. A wildcard counts only with
+/// [`mark_expansions`]) or an unquoted `{`, which can open a brace list.
+/// Which other characters of the list are quoted is not known any more, so
+/// every such `{` counts; only the bare word `{}` stays one word. A wildcard counts only with
 /// `wildcards`: in a script word the first name it stands for has to match
 /// the pattern, which [`is_stdin_path`] checks.
 pub(super) fn can_split(marked: &str, wildcards: bool) -> bool {
     marked.contains(SPLITS)
         || (wildcards && marked.contains(GLOB))
-        || (marked.contains(BRACE) && {
-            let word = unmarked(marked);
-            word.contains(',') || word.contains("..")
-        })
+        || (marked.contains(BRACE) && unmarked(marked) != "{}")
 }
 
 /// Whether this word of a marked command has an expansion, quoted or not.
@@ -248,13 +245,19 @@ impl Budget {
         } else {
             vec![word.to_string()]
         };
-        let found = alternatives.iter().any(|alternative| {
-            let path = Path::parse(&extglob_as_star(alternative), patterns);
+        let names = |text: &str| {
+            let path = Path::parse(text, patterns);
             let resolved = path.resolved();
             path.names_stdin()
                 || resolved.names_stdin()
                 || (patterns && (path.is_home() || resolved.is_home()))
-        });
+        };
+        // The rewrites do not know about bracket expressions, so the word and
+        // each alternative are also read as written.
+        let found = (has_glob && names(word))
+            || alternatives
+                .iter()
+                .any(|alternative| names(alternative) || names(&extglob_as_star(alternative)));
         self.known.insert(key, found);
         found
     }
@@ -322,6 +325,19 @@ impl Component {
     }
 }
 
+/// Whether `component` is a pattern that can match `..`: it starts with the
+/// dot, or with an extended group that has an alternative starting with one.
+fn can_be_parent(component: &str) -> bool {
+    let group_with_dot = component
+        .strip_prefix(['?', '*', '+', '@', '!'])
+        .and_then(|rest| rest.strip_prefix('('))
+        .is_some_and(|alternatives| alternatives.split('|').any(|a| a.starts_with('.')));
+    group_with_dot
+        || (component.starts_with('.')
+            && component.contains(['*', '?', '['])
+            && glob_matches(&tokens(component), ".."))
+}
+
 /// One component of a path.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
@@ -333,6 +349,9 @@ enum Part {
     /// Zero or more components of unknown name (an expansion in a pattern,
     /// `**`).
     Any,
+    /// A wildcard that can stand for `..` (`.*`): an unknown directory,
+    /// which may also lead up from the ones before it.
+    Up,
 }
 
 impl Part {
@@ -341,7 +360,7 @@ impl Part {
     fn can_be(self, name: &str) -> Option<bool> {
         match self {
             Part::Name(c) => c.is(name).then_some(!c.wildcard),
-            Part::Home | Part::Any => Some(false),
+            Part::Home | Part::Any | Part::Up => Some(false),
         }
     }
 }
@@ -369,6 +388,8 @@ impl Path {
                     // Unknown directories, then a name that is none of
                     // `NAMES` and no number.
                     [Some(Part::Any), Some(Part::Name(Component::OTHER))]
+                } else if patterns && can_be_parent(c) {
+                    [Some(Part::Up), None]
                 } else if expansion || (patterns && c.len() > 1 && c.bytes().all(|b| b == b'*')) {
                     [Some(Part::Any), None]
                 } else {
@@ -378,7 +399,7 @@ impl Path {
             .flatten()
             .collect();
         Path {
-            rooted: word.starts_with('/') || parts.first() == Some(&Part::Any),
+            rooted: word.starts_with('/') || matches!(parts.first(), Some(Part::Any | Part::Up)),
             parts,
         }
     }
@@ -393,6 +414,12 @@ impl Path {
         let mut rooted = self.rooted;
         let mut out: Vec<Part> = Vec::new();
         for &part in &self.parts {
+            if part == Part::Up {
+                out.clear();
+                out.push(Part::Any);
+                rooted = true;
+                continue;
+            }
             if !matches!(part, Part::Name(c) if c.parent) {
                 out.push(part);
                 if let Some(exact) = starts_over(&out) {
@@ -409,7 +436,7 @@ impl Path {
                     *last = Part::Any;
                     rooted = true;
                 }
-                Some(Part::Any) => {}
+                Some(Part::Any | Part::Up) => {}
                 Some(Part::Name(_)) => {
                     out.pop();
                 }
@@ -427,7 +454,10 @@ impl Path {
     fn names_stdin(&self) -> bool {
         let (unknown_start, parts) = match self.parts.split_first() {
             Some((Part::Home, tail)) => (true, tail),
-            first => (matches!(first, Some((Part::Any, _))), &self.parts[..]),
+            first => (
+                matches!(first, Some((Part::Any | Part::Up, _))),
+                &self.parts[..],
+            ),
         };
         // Behind an unknown directory, a `root` or `cwd` component can be
         // the one of `/proc/<pid>`: what follows is read from the root.
@@ -531,7 +561,7 @@ fn intersects(
         if i == parts.len() && shape[j..].iter().all(|item| matches!(item, Item::Star)) {
             return true;
         }
-        if matches!(parts.get(i), Some(Part::Any)) {
+        if matches!(parts.get(i), Some(Part::Any | Part::Up)) {
             todo.push((i + 1, j));
         }
         if matches!(shape.get(j), Some(Item::Star)) {
@@ -545,7 +575,7 @@ fn intersects(
                 todo.push((i + 1, j + 1));
             }
             (Some(Part::Name(_)), Some(Item::Star)) => todo.push((i + 1, j)),
-            (Some(Part::Any), Some(Item::Name(_) | Item::One)) => todo.push((i, j + 1)),
+            (Some(Part::Any | Part::Up), Some(Item::Name(_) | Item::One)) => todo.push((i, j + 1)),
             _ => {}
         }
     }

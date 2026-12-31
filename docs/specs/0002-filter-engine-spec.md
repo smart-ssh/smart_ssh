@@ -466,11 +466,14 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Optionswert, das Skriptwort oder das Code-Wort hinter `-c` etwas enthält, das die Shell in mehrere
    Wörter zerlegen kann, gleich an welcher Stelle im Wort: eine Expansion oder
    Substitution ohne doppelte Anführungszeichen (auch `$HOME`), `$@`,
-   `${a[@]}` und `${!name}` auch darin, und eine Klammerliste (eine `{` ohne
-   Anführungszeichen in einem Wort mit `,` oder `..`, etwa `{a,b}`; `{}` zählt
-   nicht). Ein Optionswort (beginnt mit `-` oder `+`) zählt mit jeder
+   `${a[@]}` und `${!name}` auch darin, und jede `{` ohne
+   Anführungszeichen, weil sie eine Klammerliste wie `{a,b}` öffnen kann (nur
+   das Wort `{}` allein zählt nicht). Ein Optionswort (beginnt mit `-` oder `+`) zählt mit jeder
    Expansion, auch in Anführungszeichen (`"-$X"`), und eine vorangestellte
-   Substitution ändert daran nichts. So
+   Substitution ändert daran nichts, auch nicht für die Substitutionen hinter
+   dem Programmnamen. Ebenso zählt ein Optionswert, der nur aus einer
+   Expansion in Anführungszeichen besteht (`python3 -W "$X" x.py`,
+   `bash -o "$X" x.sh`), da sein Wert die Standardeingabe benennen kann. So
    fragen `bash $HOME/deploy.sh`, `bash scripts/$NAME`, `. $NVM_DIR/nvm.sh`
    und `bash --rcfile=$F x.sh`. In Optionen und Optionswerten zählt auch ein
    Platzhalter ohne Anführungszeichen; im Skriptwort gilt für Platzhalter die
@@ -478,7 +481,14 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Expansion oder einen Platzhalter enthält, auch in Anführungszeichen. Die
    Argumente eines Skripts oder Moduls zählen dabei nicht (`bash x.sh
    $DIR/file`, `python3 -m venv "$DIR"`); ein ausgeschriebener Name der
-   Standardeingabe unter ihnen zählt wie bisher.
+   Standardeingabe unter ihnen zählt wie bisher. Hinter einem Python-Modul
+   sind auch die Optionen dessen Argumente (`python3 -m pytest -i`,
+   `-W "$X"`); was dort schon als Option gefragt hat (eine unbekannte lange
+   Option, `-c`), fragt weiterhin. Ausnahme sind die Module, die eine
+   Skriptdatei ausführen (`cProfile`, `profile`, `trace`): Ihre Wörter bis
+   einschließlich des Skripts werden wie ein Skriptwort gelesen
+   (`python3 -m cProfile /dev/std*`), der Wert einer bekannten Option nur
+   darauf, ob die Shell ihn zerlegen kann.
    Bekannte Grenze: Hinter einem festen Verzeichnisnamen in Anführungszeichen
    (`"scripts/$NAME"`) zählt das Wort nicht, obwohl der Filter den Wert nicht
    kennt und er mit `..` aus dem Verzeichnis herausführen kann; `/dev/"$NAME"`
@@ -487,7 +497,10 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Skriptpfad mit Platzhaltern (`*`, `?`, `[…]`, `{a,b}`, erweiterte Muster
    wie `@(a|b)`), der für einen dieser Namen stehen kann (`/dev/std*`,
    `/dev/fd/[0-9]`, `/proc/*/task/*/fd/0`, `[[:digit:]]`, ein Ausdruck
-   wie `$x` im Muster), zählt ebenfalls als Standardeingabe; ein Muster, dessen
+   wie `$x` im Muster), zählt ebenfalls als Standardeingabe. Eine Komponente
+   mit Platzhalter, die für `..` stehen kann (`.*`, `.?`, `.[.]`, `@(..)`),
+   gilt als unbekanntes Verzeichnis, das auch aus den davorliegenden
+   herausführen kann (`/tmp/.*/dev/stdin`). Ein Muster, dessen
    Klammer-Expansion zu groß wäre, und ein überlanges Wort zählen ebenfalls,
    eine `[…]`-Klammer steht für beliebige Zeichen (welche davon in
    Anführungszeichen stehen, wird nicht unterschieden), und eine Komponente mit

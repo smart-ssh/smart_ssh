@@ -28,6 +28,10 @@ length limit.
   gone, so a quoted `]`, `!` or `-` in a bracket expression cannot be told from
   an operator: everything from a `[` to the last `]` of a component is read as
   `*`, and a component with an unfinished bracket expression matches any name.
+  Neither rewrite knows about brackets, so the word as written and each brace
+  alternative without the `@(…)` rewrite are matched as well.
+- A wildcard component that can match `..` is an unknown directory that can
+  also lead up.
 - Wildcards are only expanded for the script word and option values, not for
   the arguments of a script.
 - A script word or option value that is only a home directory (`~`,
@@ -41,14 +45,18 @@ length limit.
   (`"$DIR/$name.sh"`) is none of the names of stdin, so it does not count.
 - What the shell can turn into several words is not read as a path. An option,
   an option value, the script word or the code word of `-c` with an unquoted
-  expansion or substitution, `"$@"`-like expansion or brace list (an unquoted
-  `{` in a word with `,` or `..`) asks, wherever that stands
+  expansion or substitution, `"$@"`-like expansion or unquoted `{` (other than
+  the bare word `{}`) asks, wherever that stands
   in the word; in options and option values an unquoted wildcard does too. A
   Python module name with an expansion or pattern asks, and so does an option
   word with any expansion, quoted or not, as its letters are unknown. One broad rule instead
   of exceptions by position (an unknown beginning, `$HOME`): each exception
   left notations that split after all. The price is a confirmation for
   ordinary calls such as `bash $HOME/deploy.sh`.
+- The words behind a Python module are its arguments. They are still read as
+  options, so that nothing that asked before stops asking, but the rules above
+  do not apply to them. For `cProfile`, `profile` and `trace` the words up to
+  the script are read like a script word.
 - Known limit: behind a fixed directory name in quotes (`"scripts/$NAME"`) the word
   does not count, although the filter does not know the value and it could
   lead out of the directory with `..`.

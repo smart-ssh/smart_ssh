@@ -118,6 +118,17 @@ const STDIN_PATHS: &[&str] = &[
     "/dev/[s]td[i]n",
     // An unfinished bracket expression can stand for anything.
     "/dev/[",
+    // What looks like an extended group or a sequence inside brackets does
+    // not take the word apart.
+    "'/[d@(]ev/[s)]tdin'",
+    "'/[d{]ev/std[i..}]n'",
+    // A pattern that can match `..` is an unknown directory.
+    ".*/dev/stdin",
+    "x/.*/.*/dev/stdin",
+    "/tmp/.*/dev/stdin",
+    "/dev/.[.]/dev/stdin",
+    "/tmp/.?/dev/fd/0",
+    "'/tmp/@(..)/dev/stdin'",
 ];
 
 /// Programs that run the code of the file they are given.
@@ -234,6 +245,31 @@ const STDIN_CALLS: &[&str] = &[
     "python3 -mpd$X.py script.py",
     "python3 -m {pdb,x}",
     "python3 -m \"pk$(x).sh\"",
+    // A substitution behind the program counts also with one in front.
+    "$(x) bash $(y)",
+    "$(x) bash $(y) deploy.sh",
+    "`x` bash x`y`.sh",
+    "$(x) sudo bash -e $(y) deploy.sh",
+    // Every unquoted opening brace counts.
+    "bash {x}.sh",
+    "bash -e {x} deploy.sh",
+    "bash --rcfile {x} deploy.sh",
+    "bash {a'}'",
+    // The script of a module that runs one is read like a script word.
+    "python3 -m cProfile /dev/std*",
+    "python3 -m profile $X",
+    "python3 -m cProfile -s time $D/x.py",
+    "python3 -m cProfile -o out /dev/fd/?",
+    "python3 -mcProfile --sort=time ~",
+    "python3 -m cProfile -m pdb script.py",
+    "python3 -m cProfile -mpdb script.py",
+    "python3 -m trace --trace /dev/std*",
+    "python3 -m trace -t ~",
+    "python3 -m trace -g -C dir $X",
+    "python3 -m trace --unknown value $X",
+    // An option value that is only a quoted expansion.
+    "python3 -W \"$X\" deploy.py",
+    "bash -o \"$X\" deploy.sh",
     // fish reads stdin without a script or code.
     "fish",
     "fish /dev/./stdin",
@@ -484,6 +520,17 @@ fn test_ordinary_calls_keep_their_source() {
         "python3 -m venv ~",
         "bash x.sh \"$HOME\"",
         "bash find.sh {}",
+        // Behind a module, options are its arguments.
+        "python3 -m pytest -i",
+        "python3 -m pytest -m pdb",
+        "python3 -m pytest -W \"$X\"",
+        "python3 -m pytest -W $X",
+        "python3 -m pytest -W /dev/std*",
+        // Behind the script of a module that runs one, too.
+        "python3 -m cProfile x.py $ARGS",
+        "python3 -m cProfile -o \"$OUT\" x.py",
+        "python3 -m trace -t x.py $ARGS",
+        "python3 -m trace -g -C dir x.py -i",
     ] {
         assert_eq!(program_source(cmd), Some(ProgramSource::Operand), "{cmd}");
     }
@@ -543,6 +590,16 @@ async fn test_here_string_to_stdin_notations_is_denied() {
         // A substitution can become any words, too.
         "bash dir/$(x).sh",
         "bash -e `x` deploy.sh",
+        "bash '/[d@(]ev/[s)]tdin'",
+        "bash '/[d{]ev/std[i..}]n'",
+        "bash .*/dev/stdin",
+        "bash x/.*/.*/dev/stdin",
+        "$(x) bash $(y)",
+        "$(x) bash $(y) deploy.sh",
+        "`x` bash x`y`.sh",
+        "$(x) sudo bash -e $(y) deploy.sh",
+        "bash {x}.sh",
+        "bash -e {x} deploy.sh",
     ] {
         let cmd = format!("{shell} <<< 'rm -rf /'");
         let decision = engine(vec![allow_all(), deny_rm()])
@@ -666,6 +723,17 @@ async fn test_ordinary_script_calls_keep_their_decision() {
         "python3 -m venv ~",
         "bash x.sh \"$HOME\"",
         "bash find.sh {}",
+        // Behind a module, options are its arguments.
+        "python3 -m pytest -i",
+        "python3 -m pytest -m pdb",
+        "python3 -m pytest -W \"$X\"",
+        "python3 -m pytest -W $X",
+        "python3 -m pytest -W /dev/std*",
+        // Behind the script of a module that runs one, too.
+        "python3 -m cProfile x.py $ARGS",
+        "python3 -m cProfile -o \"$OUT\" x.py",
+        "python3 -m trace -t x.py $ARGS",
+        "python3 -m trace -g -C dir x.py -i",
     ] {
         let decision = engine(vec![allow_all()]).evaluate(cmd, &ctx()).await;
         assert!(
@@ -673,6 +741,28 @@ async fn test_ordinary_script_calls_keep_their_decision() {
             "{cmd:?} is a script call and keeps its own decision, got {decision:?}"
         );
     }
+}
+
+/// Behind a Python module, what asked or was denied as an option still does.
+#[tokio::test]
+async fn test_words_behind_a_module_keep_their_earlier_decision() {
+    for cmd in [
+        "python3 -m pytest --bind $H",
+        "python3 -m pytest -c 'print(1)'",
+        "python3 -m json.tool -",
+        "python3 -m pytest -W /dev/stdin",
+    ] {
+        let decision = engine(vec![allow_all()]).evaluate(cmd, &ctx()).await;
+        assert!(
+            matches!(decision, Decision::Confirm { .. }),
+            "{cmd:?}: expected Confirm, got {decision:?}"
+        );
+    }
+    let cmd = "python3 -m pytest -c 'import os; os.system(\"rm -rf /\")'";
+    let decision = engine(vec![allow_all(), deny_rm()])
+        .evaluate(cmd, &ctx())
+        .await;
+    assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
 }
 
 /// The reason for a confirmation says that stdin is read only when it is.

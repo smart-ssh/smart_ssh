@@ -10,6 +10,7 @@ use super::wrapper_options::PASSTHROUGH_WRAPPERS;
 
 mod builtin_code;
 mod program_options;
+mod python_modules;
 mod shell_option_names;
 mod stdin_path;
 
