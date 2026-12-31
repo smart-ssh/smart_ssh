@@ -267,7 +267,8 @@ impl Fixture {
     fn commands(&self) -> Seen {
         self.exec.seen.lock().unwrap().clone()
     }
-    /// Replaces the file system behind the elevated channel.
+    /// Registers a new password-less elevated channel over the given file
+    /// system.
     fn use_elevated(&mut self, elevated: MockSftpSession) {
         self.registry.insert_for_tests(
             self.session_id,

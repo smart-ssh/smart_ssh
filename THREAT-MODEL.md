@@ -1120,9 +1120,9 @@ Risks we know about and accept, with the reason.
   physical-path comparison of the server command) ends it as tree-changed.
   The check in the app assumes that the server's canonical-path answer
   resolves links or is missing: a server that reports the path with the link
-  as canonical passes it. The path bar and the operation row keep showing the
-  selected entry, and the translated tree-changed message names no resolved
-  path; other errors of the checked steps may name the resolved path. A
+  as canonical passes it. The path bar keeps showing the open folder and the
+  operation row the selected entry, and the translated tree-changed message
+  names no resolved path; other errors of the checked steps may name the resolved path. A
   chmod or chown on a single entry stops when the entry is a link now (the
   change would land on its target); a delete of a single entry only unlinks
   and follows nothing. The normal channel keeps its checks (the root's own

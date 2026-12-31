@@ -189,8 +189,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Standardansicht (Home-Ordner), deren Einträge relative Pfade haben: rekursives
   Löschen, chmod und chown können dort ebenso als Befehl auf dem Server laufen
   (Bedingungen unten).
-  Pfadleiste und Vorgangszeile zeigen weiter den gewählten Eintrag, und die
-  übersetzte Meldung zu `SSH_SFTP_TREE_CHANGED` nennt keinen aufgelösten
+  Die Pfadleiste zeigt weiter den geöffneten Ordner und die Vorgangszeile den
+  gewählten Eintrag, und die übersetzte Meldung zu `SSH_SFTP_TREE_CHANGED` nennt keinen aufgelösten
   Pfad; andere Fehler der Einzelschritte (zum Beispiel „nicht gefunden“)
   können den aufgelösten absoluten Pfad nennen. Antwortet der Server auf die
   Abfrage von `.` gar nicht oder nicht mit einem absoluten Pfad, endet die Aktion mit
