@@ -5,9 +5,9 @@
 //! async runtime, no UI or SSH library, nothing that does I/O. `scripts/gate.sh
 //! boundary` enforces the dependency and build-script part; `clippy.toml` in the
 //! crate forbids the `std` I/O, process, environment and thread APIs;
-//! `scripts/check-shell-syntax-io.mjs` (run by the same stage) reads the compiler's dep-info and
-//! fails, for every shipped target, on any environment dependency or input file other than
-//! the crate's own `.rs` sources.
+//! `scripts/check-shell-syntax-io.mjs` (run by the same stage) runs these lints and reads the
+//! compiler's dep-info for every shipped target, and fails on any environment dependency or
+//! input file other than the crate's own `.rs` sources.
 //!
 //! # Tests, benchmark, fuzzing
 //!
@@ -16,6 +16,10 @@
 //! - `fuzz/` is a cargo-fuzz project with its own `[workspace]` table; the main
 //!   workspace excludes it. Build it with
 //!   `cd crates/shell-syntax/fuzz && cargo +nightly fuzz build`.
+
+// Inline and global assembly can embed a file that the dep-info check does not see
+// (ADR 0176); `forbid` cannot be allowed again further down.
+#![forbid(unsafe_code)]
 
 pub mod ast;
 pub mod dialect;

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// ADR 0176 / issue #2055: the compile-time half of "shell-syntax does no I/O".
-// The clippy lints in `crates/shell-syntax/clippy.toml` cannot see every spelling of
-// `include_str!` / `env!` and friends, so this check asks the compiler instead: it runs
-// `cargo check` and reads rustc's dep-info of every target of the crate. It fails on an
+// ADR 0176 / issue #2055: "shell-syntax does no I/O", checked for every shipped build.
+// Run-time calls: `cargo clippy` with the lints of `crates/shell-syntax/clippy.toml`,
+// and `-F unsafe_code` (inline assembly can embed a file that dep-info does not list).
+// Compile-time access: the lints cannot see every spelling of `include_str!` / `env!`
+// and friends, so this check asks the compiler instead: it runs `cargo check` and reads
+// rustc's dep-info of every target of the crate. It fails on an
 // environment dependency (`# env-dep:` line: `env!`, `option_env!`) and on any input
 // that is not a regular `.rs` file of the crate (tracked, or untracked and not ignored)
 // (`include_str!`, `include_bytes!`, `include!`, `#[doc = include_str!(..)]`, whatever
 // the spelling).
-// Dep-info only describes the configuration that was compiled, so the check compiles
+// Lints and dep-info only describe the configuration that was compiled, so both run for
 // every shipped target triple, with dev and release profile, debug assertions on and
 // off, every combination of the crate's features and all cargo targets. A missing
 // `rust-std` fails the check (`rustup target add <triple>`); no linker is needed.
@@ -29,6 +31,21 @@ export const SHIPPED_TARGETS = [
   "x86_64-apple-darwin",
   "aarch64-linux-android",
   "x86_64-linux-android",
+];
+
+/** The app is built from here, and Cargo reads the configs of it and of its parents. */
+const APP_BUILD_DIRS = ["apps", "apps/smart-ssh-community"];
+
+/** The I/O bans of the crate's `clippy.toml`, and no unsafe code in any cargo target. */
+const CLIPPY_LEVELS = [
+  "-D",
+  "clippy::disallowed_methods",
+  "-D",
+  "clippy::disallowed_types",
+  "-D",
+  "clippy::disallowed_macros",
+  "-F",
+  "unsafe_code",
 ];
 
 /** Above this the feature power set gets too large; the check then fails. */
@@ -74,7 +91,7 @@ export function listCrateFiles(root = REPO_ROOT, crateDir = CRATE_DIR) {
 
 /**
  * Splits dep-info into the inputs, one per `<path>:` line rustc writes for each of them
- * (every space in such a path is escaped as `\\ `, so nothing has to be tokenized), the
+ * (every space in such a path is escaped as `\ `, so nothing has to be tokenized), the
  * names of the environment dependencies and the problems with the format. Each rule
  * line (`<output>: <inputs>`) must end with exactly those inputs, so a line break inside
  * a file name cannot turn one path into several.
@@ -225,10 +242,39 @@ function depInfoFiles(cargoJson, pkg, targets) {
   return depFiles;
 }
 
+/**
+ * Fails on a cargo config that could apply to a shipped build but not to the builds
+ * checked here, which run from the repository root: the app is built from a directory
+ * below it, and Cargo also reads the configs of that directory and its parents.
+ */
+export function nestedCargoConfigs(root = REPO_ROOT) {
+  const names = ["**/.cargo", "**/.cargo/config", "**/.cargo/config.toml"];
+  const listed = execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...names.map((n) => `:(icase,glob)${n}`)],
+    { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 },
+  ).split("\0");
+  // The directories of the app build are also looked at on disk, ignored files included.
+  const onDisk = APP_BUILD_DIRS.flatMap((dir) => [`${dir}/.cargo/config`, `${dir}/.cargo/config.toml`]).filter((rel) =>
+    fs.existsSync(path.join(root, rel)),
+  );
+  // `**/` also matches the repository root, whose config every checked build reads.
+  return [...new Set([...listed, ...onDisk])].filter((rel) => rel && !/^\.cargo(\/|$)/i.test(rel));
+}
+
+/** The environment of the checked builds: nothing that replaces the configured rustflags or lint settings. */
+function buildEnv(env) {
+  const replaced = /^(RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|CARGO_BUILD_RUSTFLAGS|CARGO_TARGET_.+_RUSTFLAGS|CLIPPY_CONF_DIR)$/i;
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !replaced.test(name)));
+}
+
 /** Runs the whole check; returns `{ problems, depInfoCount }`. Throws when it cannot run. */
 export function runCheck(root = REPO_ROOT, { targets = SHIPPED_TARGETS } = {}) {
   const crateRealDir = fs.realpathSync.native(path.resolve(root, CRATE_DIR));
   const { files, problems } = listCrateFiles(root);
+  for (const rel of nestedCargoConfigs(root)) {
+    problems.push(`cargo config below the repository root, which the checked builds would not read: ${rel}`);
+  }
   const pkg = readPackage(root, crateRealDir);
   // Such a package cannot be checked completely, so it is not compiled at all.
   if (pkg.problems.length > 0) return { problems: [...problems, ...pkg.problems], depInfoCount: 0 };
@@ -236,40 +282,49 @@ export function runCheck(root = REPO_ROOT, { targets = SHIPPED_TARGETS } = {}) {
   if (missing.length > 0) {
     throw new Error(`rust-std is missing; run: rustup target add ${missing.join(" ")}`);
   }
-  // The checked builds use the rustflags of `.cargo/config*`, like a release build; a
-  // variable of the calling shell would replace them.
-  const env = { ...process.env };
-  delete env.RUSTFLAGS;
-  delete env.CARGO_ENCODED_RUSTFLAGS;
+  // The checked builds use the rustflags of the root `.cargo/config*`, like a release
+  // build; a variable of the calling shell would replace them.
+  const env = buildEnv(process.env);
   const target = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "shell-syntax-io-")));
   let depInfoCount = 0;
   try {
     for (const { label, flags } of configurations(pkg)) {
-      const out = execFileSync(
-        "cargo",
-        [
-          "check",
-          "-p",
-          pkg.name,
-          "--all-targets",
-          ...targets.flatMap((t) => ["--target", t]),
-          ...flags,
-          "--locked",
-          "--target-dir",
-          target,
-          "--message-format=json",
-        ],
-        { cwd: root, env, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "inherit"] },
-      );
+      const args = [
+        "-p",
+        pkg.name,
+        "--all-targets",
+        ...targets.flatMap((t) => ["--target", t]),
+        ...flags,
+        "--locked",
+        "--target-dir",
+        target,
+      ];
+      // Dep-info comes from `cargo check`: clippy adds its own config to it.
+      const out = execFileSync("cargo", ["check", ...args, "--message-format=json"], {
+        cwd: root,
+        env,
+        encoding: "utf8",
+        maxBuffer: 1 << 28,
+        stdio: ["ignore", "pipe", "inherit"],
+      });
       for (const file of depInfoFiles(out, pkg, targets)) {
         depInfoCount++;
         for (const p of findViolations(fs.readFileSync(file, "utf8"), { files, root })) {
           problems.push(`${path.basename(file)} (${label}): ${p}`);
         }
       }
+      try {
+        execFileSync("cargo", ["clippy", ...args, "--", ...CLIPPY_LEVELS], {
+          cwd: root,
+          env,
+          stdio: ["ignore", "ignore", "inherit"],
+        });
+      } catch {
+        problems.push(`clippy rejects the crate (${label}), see its output above`);
+      }
     }
   } finally {
-    fs.rmSync(target, { recursive: true, force: true });
+    fs.rmSync(target, { recursive: true, force: true, maxRetries: 5 });
   }
   return { problems: [...new Set(problems)], depInfoCount };
 }
@@ -282,7 +337,7 @@ export function main(argv = process.argv, options = {}) {
   try {
     result = runCheck(root, options);
   } catch (e) {
-    console.error(`::error::shell-syntax compile-time I/O check could not run: ${e.message} (ADR 0176)`);
+    console.error(`::error::shell-syntax I/O check could not run: ${e.message} (ADR 0176)`);
     process.exit(1);
   }
   for (const p of result.problems) console.error(`::error::shell-syntax: ${p} (ADR 0176)`);

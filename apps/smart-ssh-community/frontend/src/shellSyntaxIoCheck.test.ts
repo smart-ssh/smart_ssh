@@ -1,7 +1,8 @@
 // @vitest-environment node
 // Issue #2055: `scripts/check-shell-syntax-io.mjs` fails on compile-time file or
 // environment access that the clippy lints cannot see. The canaries run the real
-// compiler (dep-info only) on each evading form.
+// compiler on each evading form. The command line canaries also run clippy with the
+// crate's real `clippy.toml`.
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -34,17 +35,24 @@ fs.writeFileSync(
   path.join(crate, "Cargo.toml"),
   '[package]\nname = "shell-syntax"\nversion = "0.0.0"\nedition = "2021"\n[lib]\nname = "shell_syntax"\npath = "src/lib.rs"\n[features]\nwork-counter = []\n',
 );
+fs.copyFileSync(
+  path.resolve(__dirname, "../../../../crates/shell-syntax/clippy.toml"),
+  path.join(crate, "clippy.toml"),
+);
 const rootManifest = fs.readFileSync(path.join(work, "Cargo.toml"), "utf8");
 const TIMEOUT = 300_000;
 const skipOnWindows = process.platform === "win32"; // symlink privileges, file names with \n, \\ and :
 // The end-to-end tests check the shipped targets whose `rust-std` is installed.
 const missing = missingTargets(SHIPPED_TARGETS);
 const installed = SHIPPED_TARGETS.filter((t) => !missing.includes(t));
+// Most canaries do not depend on the target: they build for this machine only, which
+// keeps the file's run time down.
+const host = /^host: (.+)$/m.exec(execFileSync("rustc", ["-vV"], { encoding: "utf8" }))![1].trim();
 const git = (...args: string[]) => execFileSync("git", args, { cwd: work, stdio: "ignore" });
 git("init", "-q");
 git("add", "-A");
 const crateFiles = listCrateFiles(work);
-afterAll(() => fs.rmSync(work, { recursive: true, force: true }));
+afterAll(() => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 }));
 
 /** Compiles `source` as crates/shell-syntax/src/lib.rs and returns the violations. */
 function check(source: string): string[] {
@@ -223,8 +231,8 @@ describe("command line", () => {
   const src = (...p: string[]) => path.join(crate, ...p);
   const read = 'include_str!("../../../outside.txt")';
   const manifest = fs.readFileSync(src("Cargo.toml"), "utf8");
-  // `main` of the script, restricted to the installed targets.
-  const run = () =>
+  // `main` of the script, restricted to installed targets.
+  const run = (targets = [host]) =>
     spawnSync(
       "node",
       [
@@ -232,7 +240,7 @@ describe("command line", () => {
         "const [root, t, s] = process.argv.slice(1); import(require('node:url').pathToFileURL(s)).then((m) => m.main(['--root', root], { targets: t.split(',') }))",
         // Not argv[1]: the script would take itself for the started program.
         work,
-        installed.join(","),
+        targets.join(","),
         SCRIPT,
       ],
       { encoding: "utf8" },
@@ -244,28 +252,28 @@ describe("command line", () => {
     fs.writeFileSync(src(rel), content);
     add.push(src(rel));
   };
-  const expectViolation = (message = "::error::shell-syntax:") => {
-    const r = run();
+  const expectViolation = (message = "::error::shell-syntax:", targets?: string[]) => {
+    const r = run(targets);
     expect(r.stderr).toContain(message);
     expect(r.status).toBe(1);
   };
   beforeAll(() => {
     fs.writeFileSync(src("src", "lib.rs"), "mod own;\n");
     lockfile();
-  });
+  }, TIMEOUT);
   afterEach(() => {
     for (const f of add.splice(0)) fs.rmSync(f, { force: true });
     fs.writeFileSync(src("Cargo.toml"), manifest);
     fs.writeFileSync(src("src", "lib.rs"), "mod own;\n");
     lockfile();
-  });
+  }, TIMEOUT);
 
   it("has rust-std of every shipped target in CI", () => {
     if (process.env.CI) expect(missing).toEqual([]);
     expect(installed.length).toBeGreaterThan(0);
   });
-  it("exits 0 with the success line for a clean crate", () => {
-    const r = run();
+  it("exits 0 with the success line for a clean crate, built for every installed target", () => {
+    const r = run(installed);
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^shell-syntax: \d+ dep-info file\(s\) checked, no environment or file dependency\.$/m);
   }, TIMEOUT);
@@ -279,13 +287,51 @@ describe("command line", () => {
     fs.writeFileSync(src("src", "lib.rs"), source);
     expectViolation();
   }, TIMEOUT);
-  // One case per shipped target; a target without rust-std is skipped (CI has all).
-  it.each(SHIPPED_TARGETS)("exits 1 for a read that only exists for %s", (triple) => {
-    if (!installed.includes(triple)) return;
+  /** The `cfg` predicate that holds for `triple` only, among the shipped targets. */
+  const onlyFor = (triple: string) => {
     const [arch] = triple.split("-");
     const os = triple.includes("windows") ? "windows" : triple.includes("android") ? "android" : triple.includes("apple") ? "macos" : "linux";
-    write("src/lib.rs", `#[cfg(all(target_os = "${os}", target_arch = "${arch}"))]\npub const A: &str = ${read};\n`);
-    expectViolation();
+    return `all(target_os = "${os}", target_arch = "${arch}")`;
+  };
+  // One case per shipped target; a target without rust-std is skipped (CI has all).
+  for (const triple of SHIPPED_TARGETS) {
+    it.skipIf(!installed.includes(triple))(`exits 1 for a read that only exists for ${triple}`, () => {
+      write("src/lib.rs", `#[cfg(${onlyFor(triple)})]\npub const A: &str = ${read};\n`);
+      expectViolation("input that is not a Rust source file of the crate", [...new Set([host, triple])]);
+    }, TIMEOUT);
+  }
+  // Run-time calls leave no trace in dep-info; only clippy on that configuration sees them.
+  const call = 'pub fn f() { let _ = std::fs::read("x"); }';
+  const rejected = "clippy rejects the crate";
+  it.each([
+    ["only without debug assertions", () => `#[cfg(not(debug_assertions))]\n${call}\n`],
+    ["only without the feature", () => `#[cfg(not(feature = "work-counter"))]\n${call}\n`],
+    ["only with the feature", () => `#[cfg(feature = "work-counter")]\n${call}\n`],
+  ])("exits 1 for a banned call that exists %s", (_name, source) => {
+    write("src/lib.rs", source());
+    expectViolation(rejected);
+  }, TIMEOUT);
+  it("exits 1 for a banned call that exists only for another target", () => {
+    const other = installed.filter((t) => t !== host).at(-1)!;
+    write("src/lib.rs", `#[cfg(${onlyFor(other)})]\n${call}\n`);
+    expectViolation(rejected, [host, other]);
+  }, TIMEOUT);
+  it.each([
+    ["std::fs::set_times", 'pub fn f(t: std::fs::FileTimes) { let _ = std::fs::set_times("x", t); }'],
+    ["std::fs::set_times_nofollow", 'pub fn f(t: std::fs::FileTimes) { let _ = std::fs::set_times_nofollow("x", t); }'],
+    ["std::io::pipe", "pub fn f() { let _ = std::io::pipe(); }"],
+    ["std::io::PipeReader", "pub fn f(_: std::io::PipeReader) {}"],
+    ["std::io::PipeWriter", "pub fn f(_: std::io::PipeWriter) {}"],
+  ])("exits 1 for %s", (_name, source) => {
+    write("src/lib.rs", `${source}\n`);
+    expectViolation(rejected);
+  }, TIMEOUT);
+  it.each([
+    ["inline assembly", "#[allow(unsafe_code)]\npub fn f() { unsafe { std::arch::asm!(\"\") } }\n"],
+    ["global assembly", "#![allow(unsafe_code)]\nstd::arch::global_asm!(\"\");\n"],
+  ])("exits 1 for %s although the source allows unsafe code", (_name, source) => {
+    write("src/lib.rs", source);
+    expectViolation(rejected);
   }, TIMEOUT);
   it.each([
     // The override leaves both profiles with the same value; the other one is checked too.
@@ -320,21 +366,68 @@ describe("command line", () => {
   }, TIMEOUT);
   it("checks every combination of features", () => {
     fs.writeFileSync(src("Cargo.toml"), manifest.replace("work-counter = []", "work-counter = []\nother = []"));
-    write("src/lib.rs", `#[cfg(all(feature = "other", not(feature = "work-counter")))]\npub const A: &str = ${read};\n`);
     lockfile();
-    expectViolation();
+    for (const predicate of [
+      'all(feature = "other", not(feature = "work-counter"))',
+      'all(feature = "other", feature = "work-counter")',
+    ]) {
+      write("src/lib.rs", `#[cfg(${predicate})]\npub const A: &str = ${read};\n`);
+      expectViolation();
+    }
   }, TIMEOUT);
-  it("compiles with the rustflags of .cargo/config, not those of the environment", () => {
+  // Each of these variables would replace the flags of the config or add to them, and so
+  // could hide code from the checked builds.
+  it.each([
+    "RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CARGO_BUILD_RUSTFLAGS",
+    `CARGO_TARGET_${SHIPPED_TARGETS[0].toUpperCase().replaceAll("-", "_")}_RUSTFLAGS`,
+  ])("compiles with the rustflags of .cargo/config, not those of %s", (variable) => {
     write("../../.cargo/config.toml", '[build]\nrustflags = ["--cfg", "feature=\\"undeclared\\""]\n');
-    write("src/lib.rs", `#[cfg(feature = "undeclared")]\npub const A: &str = ${read};\n`);
-    const before = process.env.RUSTFLAGS;
-    process.env.RUSTFLAGS = "-C opt-level=0";
+    write("src/lib.rs", `#[cfg(all(feature = "undeclared", not(hide_read)))]\npub const A: &str = ${read};\n`);
+    const before = process.env[variable];
+    process.env[variable] = "--cfg=hide_read";
     try {
       expectViolation();
     } finally {
-      if (before === undefined) delete process.env.RUSTFLAGS;
-      else process.env.RUSTFLAGS = before;
+      if (before === undefined) delete process.env[variable];
+      else process.env[variable] = before;
     }
+  }, TIMEOUT);
+  it("lints with the crate's clippy.toml, not the one CLIPPY_CONF_DIR names", () => {
+    write("src/lib.rs", `${call}\n`);
+    write("../../empty-conf/clippy.toml", "");
+    const before = process.env.CLIPPY_CONF_DIR;
+    process.env.CLIPPY_CONF_DIR = path.join(work, "empty-conf");
+    try {
+      expectViolation(rejected);
+    } finally {
+      if (before === undefined) delete process.env.CLIPPY_CONF_DIR;
+      else process.env.CLIPPY_CONF_DIR = before;
+    }
+  }, TIMEOUT);
+  it.each([
+    "apps/.cargo/config.toml",
+    "apps/smart-ssh-community/.cargo/config.toml",
+    "apps/smart-ssh-community/.cargo/config",
+    "crates/.cargo/Config.toml",
+  ])("exits 1 for the cargo config %s below the root", (rel) => {
+    write(`../../${rel}`, "");
+    expectViolation(`cargo config below the repository root, which the checked builds would not read: ${rel}`);
+  }, TIMEOUT);
+  it("exits 1 for a git-ignored cargo config of the app build", () => {
+    write("../../.gitignore", "config.toml\n");
+    write("../../apps/smart-ssh-community/.cargo/config.toml", "");
+    expectViolation("cargo config below the repository root");
+  }, TIMEOUT);
+  it("exits 1 for a read in a debugger_visualizer attribute", () => {
+    write("src/lib.rs", '#![debugger_visualizer(gdb_script_file = "../../../outside.txt")]\n');
+    expectViolation("input that is not a Rust source file of the crate");
+  }, TIMEOUT);
+  it("exits 1 for a read in a module in a tests/ directory inside src/", () => {
+    write("src/tests/mod.rs", 'pub const A: &str = include_str!("../../../../outside.txt");\n');
+    write("src/lib.rs", "#[cfg(test)]\nmod tests;\n");
+    expectViolation("input that is not a Rust source file of the crate");
   }, TIMEOUT);
   it.each([
     ["integration test", "tests/t.rs"],
@@ -377,7 +470,7 @@ describe("command line", () => {
 // The step of `scripts/gate.sh` itself, run with a `node` that only records its call.
 describe.skipIf(skipOnWindows)("gate.sh boundary step", () => {
   const gate = fs.readFileSync(path.resolve(__dirname, "../../../../scripts/gate.sh"), "utf8");
-  const start = gate.indexOf('  step "shell-syntax reads no file or environment variable');
+  const start = gate.indexOf('  step "shell-syntax does no I/O in any shipped build');
   const body = gate.slice(start, gate.indexOf("\n}\n", start));
   const success = "shell-syntax: 3 dep-info file(s) checked, no environment or file dependency.";
   const runStep = (output: string, status: number) =>

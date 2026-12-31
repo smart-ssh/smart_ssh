@@ -10,5 +10,7 @@ export function listCrateFiles(root?: string, crateDir?: string): CrateFiles;
 export function findViolations(depInfo: string, options: { files: Set<string>; root?: string }): string[];
 /** The triples of `targets` whose standard library is not installed. */
 export function missingTargets(targets: string[], root?: string): string[];
+/** Cargo configs below the repository root, as paths relative to it. */
+export function nestedCargoConfigs(root?: string): string[];
 export function runCheck(root?: string, options?: { targets?: string[] }): { problems: string[]; depInfoCount: number };
 export function main(argv?: string[], options?: { targets?: string[] }): void;

@@ -25,6 +25,7 @@ Run the gate before you push; it mirrors CI ([`community.yml`](.github/workflows
 ```bash
 scripts/gate.sh            # everything, in CI order
 scripts/gate.sh rust       # cargo fmt --check, clippy -D warnings, tests, build
+scripts/gate.sh boundary   # crate boundaries; needs extra `rust-std` targets, see README_DEV.md
 scripts/gate.sh frontend   # tsc, npm run lint, vitest, npm run build
 ```
 

@@ -81,7 +81,7 @@ jobs:
         with:
           toolchain: ${{ steps.rust-toolchain.outputs.channel }}
           components: rustfmt, clippy
-          # The boundary stage reads rustc's dep-info for every shipped target
+          # The boundary stage lints shell-syntax and reads its dep-info for every shipped target
           # (ADR 0176, `SHIPPED_TARGETS` in scripts/check-shell-syntax-io.mjs).
           targets: x86_64-unknown-linux-gnu,x86_64-pc-windows-msvc,aarch64-apple-darwin,x86_64-apple-darwin,aarch64-linux-android,x86_64-linux-android
 
@@ -189,7 +189,7 @@ jobs:
           path: target/nextest/ci/junit.xml
           if-no-files-found: warn
 
-      # Spec 0084, A3/T4 (details in `scripts/gate.sh`, stage `boundary`).
+      # Spec 0084, A3/T4 and ADR 0176 (details in `scripts/gate.sh`, stage `boundary`).
       - name: Grenzprüfung app-logic ist Tauri-frei (Spec 0084, A3)
         shell: bash
         run: scripts/gate.sh --ci boundary
