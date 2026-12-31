@@ -838,7 +838,7 @@ fn test_adv_program_source_parses_options_per_program() {
     );
     assert_eq!(
         program_source("sh -oerrexit -s ls"),
-        Some(ProgramSource::Opaque)
+        Some(ProgramSource::Stdin)
     );
     assert_eq!(
         program_source("sh -o errexit x.sh"),
@@ -1672,6 +1672,7 @@ mod env_assignments;
 mod find_and_ssh_started_programs;
 mod git_started_programs;
 mod shell_lexing;
+mod stdin_program_source;
 mod sudo_options;
 mod target_shells;
 mod tests_execution_wrappers;

@@ -1,8 +1,8 @@
 use crate::filter::{
-    ambiguous_text_fragments, exceeds_command_length_limit, extract_shell_c_style_codes,
-    overlong_parts, program_source, resolve_effective_command, resolved_forms, runner_commands,
-    segment_command, strip_substitutions, ProgramSource, DEFAULT_MAX_COMMAND_LENGTH,
-    MAX_SUBSTITUTION_DEPTH,
+    ambiguous_text_fragments, command_budget, exceeds_command_length_limit,
+    extract_shell_c_style_codes, overlong_parts, program_source, resolve_effective_command,
+    resolved_forms, runner_commands, segment_command, strip_substitutions,
+    DEFAULT_MAX_COMMAND_LENGTH, MAX_SUBSTITUTION_DEPTH,
 };
 
 use super::glob_pattern::{glob_has_secret_hint, glob_to_regex, split_at_redirects};
@@ -30,6 +30,7 @@ impl RuleBasedRiskClassifier {
     /// Teilkommando einzeln gegen beide Musterlisten und behält je Achse
     /// das höchste gefundene Level.
     pub fn classify(&self, command: &str) -> RiskAssessment {
+        let _budget = command_budget();
         // Two separate protections: `segment_command` caps `$(...)` nesting
         // at `MAX_SUBSTITUTION_DEPTH`, and the command length is capped here
         // with `DEFAULT_MAX_COMMAND_LENGTH` (as the filter engine does before
@@ -190,8 +191,8 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
         .collect();
     let found = texts.iter().flat_map(|text| {
         let from_segment_path = match program_source(text) {
-            Some(ProgramSource::Code(found)) => found,
-            _ => Vec::new(),
+            Some(source) => source.codes().to_vec(),
+            None => Vec::new(),
         };
         extract_shell_c_style_codes(text)
             .into_iter()

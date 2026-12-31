@@ -96,7 +96,11 @@ pub(crate) use parser::extract_shell_c_style_codes;
 // the source the engine's per-segment path uses, so `ksh -c '…'`, `fish -c
 // '…'`, `bash5 -c '…'` and unknown `*sh` names are rated too. Read-only
 // reuse; internal detail between the two modules, hence `pub(crate)`.
-pub(crate) use parser::{program_source, ProgramSource};
+pub(crate) use parser::program_source;
+// One budget per command for matching words against the names of stdin.
+pub(crate) use parser::command_budget;
+#[cfg(test)]
+pub(crate) use parser::take_last_budget_exhausted;
 // Spec 0011: von `app-logic::rule_suggestions` wiederverwendet, damit die Regel-Schnellvorschlag-Heuristik dieselbe
 // Elevation-/Wrapper-Erkennung nutzt wie die Hard-Blacklist-Prüfung, statt
 // eine eigene, potenziell abweichende Liste zu pflegen. Hier bewusst `pub`

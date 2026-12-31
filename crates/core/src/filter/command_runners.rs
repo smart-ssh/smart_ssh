@@ -96,13 +96,15 @@ pub(crate) struct RunnerCommands {
 
 impl RunnerCommands {
     /// Why the call needs at least `Confirm`, once its codes were evaluated
-    /// (`traces`, one per code): the reasons in `unsure`, and a code without
+    /// (`evaluated`, each code with its trace): the reasons in `unsure`, and a code without
     /// the rule of its own it needs. A program that git, `find -exec` or an
     /// option of ssh starts is not what a rule for `git pull *` or
     /// `find /srv *` names, so no rule matching it stays a `Confirm` here. A
-    /// code left out as reachable has no trace and counts as unmatched.
-    pub(super) fn confirm_reasons(&self, traces: &[EvaluationTrace]) -> Vec<&'static str> {
-        let evaluated = self.codes.iter().zip(traces);
+    /// code that was not evaluated here has no trace and counts as unmatched.
+    pub(super) fn confirm_reasons<'a>(
+        &self,
+        evaluated: impl Iterator<Item = (&'a str, &'a EvaluationTrace)>,
+    ) -> Vec<&'static str> {
         let matched: Vec<String> = evaluated
             .filter(|(_, trace)| {
                 !matches!(&trace.decision, Decision::Confirm { code, .. }
@@ -227,7 +229,10 @@ pub(crate) fn runs_given_commands(program: &str) -> bool {
         || !super::parser::eval_codes(&format!("{program} x")).is_empty()
         || matches!(
             super::parser::program_source(&format!("{program} -c x")),
-            Some(super::parser::ProgramSource::Code(_))
+            Some(
+                super::parser::ProgramSource::Code(_)
+                    | super::parser::ProgramSource::CodeAndStdin(_)
+            )
         )
 }
 

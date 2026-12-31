@@ -1,5 +1,6 @@
 use crate::sync::lock_tolerating_poison;
 use std::cmp::Ordering;
+use std::collections::HashSet;
 
 use async_trait::async_trait;
 
@@ -310,6 +311,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             // candidates) decide while the rule set is incomplete.
             rules.retain(|r| r.action != RuleAction::Allow);
         }
+        let _budget = parser::command_budget();
         if exceeds_command_length_limit(command, self.max_command_length) {
             // Testfall 11: bewusst VOR jedem Parsing geprüft, damit extrem
             // lange Payloads gar nicht erst vollständig analysiert werden
@@ -421,7 +423,8 @@ impl<S: PolicyStore> FilterEngine<S> {
                 self.evaluate_ambiguous_explained(command, reason, rules, depth)
             }
             ParseResult::Segments(segments) if segments.len() == 1 => {
-                let mut trace = self.evaluate_segment_explained(&segments[0], rules, depth);
+                let mut trace =
+                    self.evaluate_segment_explained(&segments[0], rules, depth, &HashSet::new());
                 trace.segment_index = Some(0);
                 trace
             }
@@ -430,7 +433,8 @@ impl<S: PolicyStore> FilterEngine<S> {
                     .iter()
                     .enumerate()
                     .map(|(index, segment)| {
-                        let mut trace = self.evaluate_segment_explained(segment, rules, depth);
+                        let mut trace =
+                            self.evaluate_segment_explained(segment, rules, depth, &HashSet::new());
                         trace.segment_index = Some(index);
                         trace
                     })
@@ -455,13 +459,15 @@ impl<S: PolicyStore> FilterEngine<S> {
 
     /// Wertet genau ein Teilkommando aus — Hard-Blacklist, Nutzerregeln und
     /// rekursiv jede darin gefundene Command-Substitution (als
-    /// `sub_command_traces`, s. `EvaluationTrace`-Doc-Kommentar).
+    /// `sub_command_traces`, s. `EvaluationTrace`-Doc-Kommentar). Code in
+    /// `checked` is not evaluated again: the caller has it in its trace.
     #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
     fn evaluate_segment_explained(
         &self,
         raw_segment: &str,
         rules: &[Rule],
         depth: usize,
+        checked: &HashSet<String>,
     ) -> EvaluationTrace {
         let normalized = parser::normalize_whitespace(raw_segment);
         // `elevated` wird bewusst nicht in die öffentliche `Decision`
@@ -516,6 +522,7 @@ impl<S: PolicyStore> FilterEngine<S> {
 
         let mut sub_command_traces: Vec<EvaluationTrace> = inner_contents
             .into_iter()
+            .filter(|inner| !checked.contains(inner))
             .map(|inner| {
                 as_kind(
                     self.evaluate_parsed_explained(&inner, rules, depth + 1),
@@ -543,34 +550,21 @@ impl<S: PolicyStore> FilterEngine<S> {
             );
         }
         let mut code_traces: Vec<EvaluationTrace> = Vec::new();
-        match parser::program_source_in_forms(&original_literal, &resolved_forms) {
-            Some(parser::ProgramSource::Stdin) => opaque_reasons.push(
-                "Shell/Interpreter liest sein Programm von der Standardeingabe \
-                 (z. B. `... | sh`), der Inhalt ist nicht prüfbar",
-            ),
-            Some(parser::ProgramSource::Opaque) => opaque_reasons.push(
-                "Shell/Interpreter-Aufruf mit Optionen, die nicht sicher ausgewertet \
-                 werden konnten",
-            ),
-            Some(parser::ProgramSource::Code(codes)) => {
-                opaque_reasons.push(
-                    "Shell/Interpreter führt Code aus einem Argument aus \
-                     (`-c`, `-e`, ...)",
-                );
-                // Like the whole-command `bash -c "..."` path in
-                // `evaluate_parsed_explained`: the code is evaluated as a
-                // command of its own, so a `Deny` rule still bites behind
-                // `ls; ksh -c "..."` or `bash -e -c "..."`.
-                code_traces.extend(codes.iter().filter(|code| !code.trim().is_empty()).map(
-                    |code| {
+        if let Some(source) = parser::program_source_in_forms(&original_literal, &resolved_forms) {
+            opaque_reasons.extend(source.opaque_reason());
+            // The code is its own command: a `Deny` bites behind `ls; ksh -c "..."`.
+            code_traces.extend(
+                source
+                    .codes()
+                    .iter()
+                    .filter(|code| !code.trim().is_empty() && !checked.contains(*code))
+                    .map(|code| {
                         as_kind(
                             self.evaluate_parsed_explained(code, rules, depth + 1),
                             TraceKind::EmbeddedCode,
                         )
-                    },
-                ));
-            }
-            Some(parser::ProgramSource::Operand) | None => {}
+                    }),
+            );
         }
         // `watch …`, `su -c …`, `find -exec …`, `ssh host …` and the like:
         // the command line they run is evaluated as a command of its own,
@@ -579,17 +573,20 @@ impl<S: PolicyStore> FilterEngine<S> {
         let runner_forms = [std::slice::from_ref(&original_literal), &resolved_forms].concat();
         let runner = command_runners::runner_commands(&runner_forms);
         opaque_reasons.extend(arithmetic::opaque_reason(raw_segment, &runner_forms));
-        let runner_traces: Vec<EvaluationTrace> = runner
+        let (runner_codes, runner_traces): (Vec<&str>, Vec<EvaluationTrace>) = runner
             .codes
             .iter()
+            .filter(|code| !checked.contains(*code))
             .map(|code| {
-                as_kind(
+                let trace = as_kind(
                     self.evaluate_parsed_explained(code, rules, depth + 1),
                     TraceKind::EmbeddedCode,
-                )
+                );
+                (code.as_str(), trace)
             })
-            .collect();
-        opaque_reasons.extend(runner.confirm_reasons(&runner_traces));
+            .unzip();
+        opaque_reasons
+            .extend(runner.confirm_reasons(runner_codes.into_iter().zip(runner_traces.iter())));
         // Issue #1208: `eval`/`trap`/`alias` code and the commands of a group
         // are read from the segment with its substitutions, so an option
         // value that is one (`eval 'sudo -p $(x) rm -rf /'`) does not let the
@@ -609,7 +606,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             codes = parser::eval_codes(&original_literal);
         }
         let is_eval = !codes.is_empty();
-        codes.retain(|code| !code.trim().is_empty());
+        codes.retain(|code| !code.trim().is_empty() && !checked.contains(code));
         if is_eval {
             opaque_reasons.push("`eval` führt seine Argumente als Shell-Code aus");
             // Like `bash -c "..."`: the code `eval` runs is evaluated as a
@@ -626,7 +623,9 @@ impl<S: PolicyStore> FilterEngine<S> {
         // (`(docker rm -f prod)`, `{ docker rm -f prod`) are evaluated like
         // the code of `eval`; the compound syntax already asks for
         // `Confirm`.
-        if let Some(body) = prefix_words::group_body(&raw_text).or_else(|| group_body(&raw_literal))
+        if let Some(body) = prefix_words::group_body(&raw_text)
+            .or_else(|| group_body(&raw_literal))
+            .filter(|body| !checked.contains(*body))
         {
             code_traces.push(as_kind(
                 self.evaluate_parsed_explained(body, rules, depth + 1),
@@ -642,7 +641,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         for deferred in texts.iter().filter_map(|text| parser::deferred_code(text)) {
             deferred_kind = Some(deferred.kind);
             for code in deferred.codes {
-                if !code.trim().is_empty() && !codes.contains(&code) {
+                if !code.trim().is_empty() && !codes.contains(&code) && !checked.contains(&code) {
                     codes.push(code);
                 }
             }
@@ -1149,6 +1148,34 @@ mod here_string_depth_tests {
             Decision::Deny { code, .. } => assert_eq!(code, FILTER_SUBSTITUTION_TOO_DEEP),
             other => panic!("expected the depth-cap Deny, got {other:?}"),
         }
+    }
+
+    /// A runner code that is not evaluated again has no trace; the traces of
+    /// the other codes must not be read as its own. Here the `ssh` proxy
+    /// command needs a rule of its own and the remote command does not.
+    #[test]
+    fn test_skipped_runner_code_does_not_take_the_next_codes_trace() {
+        let engine = FilterEngine::new(NoRules);
+        let allow_all = Rule {
+            id: RuleId("allow-all".to_string()),
+            pattern: super::super::types::Pattern::Glob("*".to_string()),
+            action: RuleAction::Allow,
+            scope: Scope::Global,
+            priority: 0,
+            origin: RuleOrigin::User,
+        };
+        let checked = HashSet::from(["p x".to_string()]);
+        let trace = engine.evaluate_segment_explained(
+            "ssh -o ProxyCommand='p x' host 'q y'",
+            &[allow_all],
+            0,
+            &checked,
+        );
+        assert!(
+            matches!(trace.decision, Decision::Confirm { .. }),
+            "expected Confirm, got {:?}",
+            trace.decision
+        );
     }
 
     /// Counter-check: one level below the cap the here-string code is

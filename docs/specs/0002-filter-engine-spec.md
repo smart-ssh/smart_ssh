@@ -427,6 +427,93 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Eingabe-Umleitungen, ein Here-String-Wort mit `$`- oder
    Backtick-Expansion, ein Ziel, das keine von stdin lesende Shell ist),
    bleibt es bei `Confirm`.
+
+   Wann eine Shell oder ein Interpreter sein Programm von der
+   Standardeingabe liest, erkennt der Filter in den folgenden Schreibweisen und
+   verlangt dafür mindestens `Confirm`: den Optionsbuchstaben für die
+   Standardeingabe (`-s`) in jedem Optionsbündel der Shell, auch mit `+`
+   (`bash +s`, `bash -xs`); den interaktiven Modus von Python (`-i`, allein
+   und im Bündel: `python3 -i`, `python3 -iu`), Node (`-i`,
+   `--interactive`) und PHP (`-a`); `csh -t` und `csh -i`; den Debugger von Perl
+   (`perl -d`) und Python-Module, die Befehle von der Standardeingabe lesen
+   (z. B. `python3 -m pdb`, `-m code`, `-m asyncio`, `-m sqlite3`, auch als
+   Untermodul wie `-m asyncio.__main__`); und einen Pfad, der die Standardeingabe
+   benennt (`-`, `/dev/stdin`, `/dev/fd/N`, `/proc/…/fd/N`), auch bei
+   `source` und `.`. Ein Pfad wird allein als Text normalisiert, ohne
+   Dateisystemzugriff: Mehrfach-Schrägstriche und `.` fallen weg, `..`
+   entfernt die Komponente davor (`//dev/./stdin`, `/dev/fd/../stdin`). Es
+   zählt auch der Pfad, wie er geschrieben ist (ein `..` hinter
+   `/dev/fd/` bleibt Standardeingabe). Ein relatives Wort mit führendem
+   `..` kann zur Wurzel führen, ebenso `/proc/<pid>/root` und
+   `/proc/<pid>/cwd`; die Auflösung beginnt dort neu an der Wurzel.
+   Ein führendes `~`, `~name`, `$HOME` oder `${HOME}` steht für ein
+   beliebiges Verzeichnis: Das Wort zählt, wenn der Rest ab der Wurzel oder
+   als Ende eines dieser Namen die Standardeingabe benennt (`~/dev/stdin`,
+   `~/stdin`, `~name/fd/0`, `$HOME/0`), als Ende nur mit `stdin` oder einer
+   Deskriptornummer am Schluss. Ein Skriptwort oder Optionswert, das nur aus
+   dem Home-Verzeichnis besteht (`~`, `"$HOME"`), zählt ebenfalls, da sein
+   Wert unbekannt ist. Auch ein `root` oder `cwd` dahinter führt
+   zur Wurzel (`~/self/root/dev/stdin`). Dieselbe Bedingung am Ende gilt
+   hinter einer führenden Expansion oder `**`: `bash "$APP_DIR/deploy.sh"`
+   behält seine Entscheidung, `"$DIR/stdin"` und `"$DIR/0"` zählen. Ein
+   Skriptwort in Anführungszeichen, das nur aus einer Expansion besteht oder
+   hinter einer führenden Expansion oder einem Home-Präfix auf eine solche
+   endet (`bash "$SCRIPT"`, `"$D/x$V"`), zählt. Hat das letzte Teilstück eine
+   ausgeschriebene Endung (`"$DIR/$name.sh"`), kann es keiner dieser Namen
+   sein und zählt nicht.
+
+   Unabhängig davon verlangt der Filter `Confirm`, sobald eine Option, ein
+   Optionswert, das Skriptwort oder das Code-Wort hinter `-c` etwas enthält, das die Shell in mehrere
+   Wörter zerlegen kann, gleich an welcher Stelle im Wort: eine Expansion oder
+   Substitution ohne doppelte Anführungszeichen (auch `$HOME`), `$@`,
+   `${a[@]}` und `${!name}` auch darin, und jede `{` ohne
+   Anführungszeichen, weil sie eine Klammerliste wie `{a,b}` öffnen kann (nur
+   das Wort `{}` allein zählt nicht). Ein Optionswort (beginnt mit `-` oder `+`) zählt mit jeder
+   Expansion, auch in Anführungszeichen (`"-$X"`), und eine vorangestellte
+   Substitution ändert daran nichts, auch nicht für die Substitutionen hinter
+   dem Programmnamen. Ebenso zählt ein Optionswert, der nur aus einer
+   Expansion in Anführungszeichen besteht (`python3 -W "$X" x.py`,
+   `bash -o "$X" x.sh`), da sein Wert die Standardeingabe benennen kann. So
+   fragen `bash $HOME/deploy.sh`, `bash scripts/$NAME`, `. $NVM_DIR/nvm.sh`
+   und `bash --rcfile=$F x.sh`. In Optionen und Optionswerten zählt auch ein
+   Platzhalter ohne Anführungszeichen; im Skriptwort gilt für Platzhalter die
+   Regel unten. Ebenso zählt ein Python-Modulname hinter `-m`, der eine
+   Expansion oder einen Platzhalter enthält, auch in Anführungszeichen. Die
+   Argumente eines Skripts oder Moduls zählen dabei nicht (`bash x.sh
+   $DIR/file`, `python3 -m venv "$DIR"`); ein ausgeschriebener Name der
+   Standardeingabe unter ihnen zählt wie bisher. Hinter einem Python-Modul
+   sind auch die Optionen dessen Argumente (`python3 -m pytest -i`,
+   `-W "$X"`); was dort schon als Option gefragt hat (eine unbekannte lange
+   Option, `-c`), fragt weiterhin. Ausnahme sind die Module, die eine
+   Skriptdatei ausführen (`cProfile`, `profile`, `trace`): Ihre Wörter bis
+   einschließlich des Skripts werden wie ein Skriptwort gelesen
+   (`python3 -m cProfile /dev/std*`), der Wert einer bekannten Option nur
+   darauf, ob die Shell ihn zerlegen kann.
+   Bekannte Grenze: Hinter einem festen Verzeichnisnamen in Anführungszeichen
+   (`"scripts/$NAME"`) zählt das Wort nicht, obwohl der Filter den Wert nicht
+   kennt und er mit `..` aus dem Verzeichnis herausführen kann; `/dev/"$NAME"`
+   zählt. Ein führendes `--` bei
+   `source` und `.` beendet deren Optionen. Ein
+   Skriptpfad mit Platzhaltern (`*`, `?`, `[…]`, `{a,b}`, erweiterte Muster
+   wie `@(a|b)`), der für einen dieser Namen stehen kann (`/dev/std*`,
+   `/dev/fd/[0-9]`, `/proc/*/task/*/fd/0`, `[[:digit:]]`, ein Ausdruck
+   wie `$x` im Muster), zählt ebenfalls als Standardeingabe. Eine Komponente
+   mit Platzhalter, die für `..` stehen kann (`.*`, `.?`, `.[.]`, `@(..)`),
+   gilt als unbekanntes Verzeichnis, das auch aus den davorliegenden
+   herausführen kann (`/tmp/.*/dev/stdin`). Ein Muster, dessen
+   Klammer-Expansion zu groß wäre, und ein überlanges Wort zählen ebenfalls,
+   eine `[…]`-Klammer steht für beliebige Zeichen (welche davon in
+   Anführungszeichen stehen, wird nicht unterschieden), und eine Komponente mit
+   unvollständiger `[…]`-Klammer kann für jeden Namen stehen. Der Aufwand dieser Prüfung ist außerdem je Kommando insgesamt
+   begrenzt; ist die Grenze erreicht, zählen die weiteren Wörter als
+   Standardeingabe. So hält kein Kommando unterhalb des Längenlimits die
+   Auswertung damit auf. Nicht erkannt wird ein relativer Name, der erst aus einem
+   bestimmten Arbeitsverzeichnis zur Standardeingabe führt (`bash dev/stdin`):
+   Das Arbeitsverzeichnis kennt der Filter nicht. Steht zusätzlich
+   Code in einem Argument (`python3 -i -c "…"`), wird dieser Code wie sonst
+   als eigenes Kommando geprüft (ein `Deny` darauf bleibt `Deny`), und der
+   Aufruf braucht mindestens `Confirm`. Ein Here-String für einen solchen
+   Aufruf einer Shell wird wie bei den übrigen Schreibweisen geprüft.
 7. **Begrenzungen als Absturzschutz.** Vor dem Zerlegen wird die Länge
    geprüft (Standardgrenze 16384 Bytes). Gemessen wird in Bytes der
    UTF-8-Kodierung, nicht in Zeichen: Ein Kommando mit Mehrbyte-Zeichen

@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::{walk, Found, Words, READS_STDIN};
-use crate::filter::parser::{program_source, ProgramSource};
+use crate::filter::parser::program_source;
 use crate::filter::wrapper_options::OptionTable;
 
 const OTHER_LANGUAGE: &str = "Programm führt Code einer anderen Sprache aus (awk, Lua, R, \
@@ -181,9 +181,9 @@ fn awk_without_literals(code: &str, by_grammar: bool) -> String {
 /// already asks for `Confirm` and evaluates the code as a command; here the
 /// commands it passes to `system` and the like are added.
 pub(super) fn interpreter(form: &str, found: &mut Found) {
-    if let Some(ProgramSource::Code(codes)) = program_source(form) {
-        for code in codes {
-            embedded_commands(&code)
+    if let Some(source) = program_source(form) {
+        for code in source.codes() {
+            embedded_commands(code)
                 .into_iter()
                 .for_each(|command| found.code(command));
         }

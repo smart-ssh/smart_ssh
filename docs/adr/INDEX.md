@@ -190,6 +190,7 @@
 | 0184 | Shell parser: decisions where the issue leaves room | Accepted | [0184-shell-parser-decisions.md](0184-shell-parser-decisions.md) |
 | 0185 | Note snapshot in the system text, announced notes, and failed lookups | Accepted | [0185-note-snapshot-and-announced-notes.md](0185-note-snapshot-and-announced-notes.md) |
 | 0186 | Native notifications for waiting requests on Linux and Windows: decisions the issue left open | Accepted | [0186-native-pending-request-notifications-decisions.md](0186-native-pending-request-notifications-decisions.md) |
+| 0187 | Recognising names of standard input in a word | Accepted | [0187-stdin-path-matching.md](0187-stdin-path-matching.md) |
 | 0188 | AI file actions: which paths run automatically and how rules match them | Accepted | [0188-ai-file-action-path-matching.md](0188-ai-file-action-path-matching.md) |
 | 0190 | Send-time redaction of fence-escaped text | Accepted | [0190-send-time-redaction-of-fence-escaped-text.md](0190-send-time-redaction-of-fence-escaped-text.md) |
 | 0195 | Sessions without an AI provider | Accepted | [0195-session-without-ai-provider.md](0195-session-without-ai-provider.md) |
