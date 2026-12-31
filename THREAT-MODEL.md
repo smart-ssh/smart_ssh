@@ -871,9 +871,9 @@ What this does not cover: comparison and write are separate requests. The last
 look at the old content is the backup read, on the sudo path the privileged
 backup copy. A change made after it is not seen; before the replacement the
 location is looked at once more (one `lstat` per path component) and, on the
-sudo path, the copy is first read back completely over SFTP (the new content is
-uploaded before the copy), so the window there is many round trips and grows
-with the size of the old file. An entry swapped after the last location check is
+sudo path, the copy is first read back completely over SFTP where the login
+user can read it (the new content is uploaded before the copy), so the window
+there is then many round trips and grows with the size of the old file. An entry swapped after the last location check is
 not seen for an existing file, nor is a folder above an absent target swapped
 then. A location that cannot be resolved at the preview (a component the login
 user may not look at, a link that cannot be read, a link loop) is not compared;
