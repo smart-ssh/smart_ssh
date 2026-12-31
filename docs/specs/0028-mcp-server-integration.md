@@ -425,6 +425,16 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   abgelaufen ist; eine Aufgabe ohne Lebensdauer bleibt bis zum Schließen der
   Sitzung bekannt. Abgelaufene Aufgaben werden beim Nachschlagen und beim
   Anlegen einer neuen Aufgabe vergessen, nicht über einen eigenen Zeitgeber.
+  Ob eine Aufgabe behalten wird, hängt allein davon ab, ob die MCP-Sitzung
+  ihres Aufrufs noch geöffnet ist, wenn die Aufgabe angelegt wird: Schließt die
+  Sitzung, während die Erweiterung noch antwortet, wird die Aufgabe nicht
+  behalten und nicht an den Client geliefert, ihre ID ist danach unbekannt –
+  gleichgültig, wie viele andere Sitzungen inzwischen geschlossen wurden. Der
+  Kern merkt sich dafür nur Sitzungen, die laufende Aufrufe noch halten, nicht
+  die geschlossenen. Ein Aufruf ohne Sitzung bekommt wie bisher keine Aufgabe.
+  Die Anwendung hinter dem Server muss eine Sitzung als geschlossen melden,
+  bevor sie die Schließmitteilung verschickt; je Aufruf zählt nur die zuerst
+  gemeldete Sitzung.
   Genehmigt der Nutzer das Kommando, ohne dass ein Zugriff darauf entsteht
   (etwa weil es schon ohne Start fertig ist), ist die Entscheidung
   „abgeschlossen“ und trägt das fertige Ergebnis (geschwärzt und gefenct wie

@@ -51,7 +51,7 @@ impl McpBackend for Backend {
         approved: ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError> {
         let id = u128::from(self.current.load(Ordering::SeqCst));
-        approved.session_acquired(McpSessionInstance::new(id));
+        approved.session_acquired(McpSessionInstance::new(id), || true);
         approved.approve(Approval::Command {
             action_id: Uuid::nil(),
             cancel: Arc::new(|| {}),
