@@ -158,20 +158,31 @@ the proposed command or path text as is**, without redaction
   password on stdin only). The script creates the private directory `<dir>` at a
   random name with `mkdir -m 711`, which is exclusive: an entry or symlink
   already at that name fails the backup with nothing written through it and
-  nothing removed. It then enters the directory with `cd -P` and goes on only if
-  the directory entered is owned by root, has no read or write for group and
-  other, and is empty. There it creates the copy exclusively (`set -C` with a
-  redirect, `umask 077`) and, because a shell may still open a device or FIFO
-  that way, checks that the open descriptor is a regular file before anything is
-  written. An existing entry or symlink at the copy name is therefore never
-  written through. The content is copied with `cat` under `ulimit -f`, with the
-  limit derived from the file's reported size, so a file that grows or is
-  endless cannot fill the server disk. Owner, group, mode and times of the
-  source are then applied: to the open descriptor where `/proc` offers it, else
-  to the name with `-h` (no symlink following). ACLs and extended attributes are
-  not copied. Every later step (link, cleanup) enters and checks the directory
-  like the copy step (without the emptiness check) and requires the copy to be a
-  regular file and no symlink (the cleanup also accepts that there is none).
+  nothing removed. Until the copy is complete the directory has mode 700, so no
+  other account can reach the file while it is filled, also where a default ACL
+  of the parent overrides the umask; then it is opened to 711. The script enters
+  the directory with `cd -P` and goes on only if the directory entered is owned
+  by root, has no read or write for group and other, and is empty. It opens the
+  source once and takes content, owner, group, mode and modification time from
+  that descriptor, so a source replaced during the copy cannot mix two files.
+  There it creates the copy exclusively (`set -C` with a redirect, `umask 077`)
+  and, because a shell may still open a device or FIFO that way, checks that the
+  open descriptor is a regular file before anything is written. An existing
+  entry or symlink at the copy name is therefore never written through. The
+  content is copied with `cat` under `ulimit -f`, with the limit derived from
+  the file's reported size, so a file that grows or is endless cannot fill the
+  server disk. Attributes are applied to the open copy where `/proc` offers the
+  descriptors, else to the name with `-h` (no symlink following). The copy must
+  not grant more than the source: where GNU `cp` is available it carries the
+  source's ACL over; without `/proc` (BSD, macOS) a source with an ACL fails the
+  backup. That ACL check looks the source up by name and compares it with the
+  open file afterwards, so a name swapped away and back in between is not
+  noticed. Not covered: other Linux userlands (BusyBox) drop the ACL, as their
+  `cp -p` does, and the group bits of the copy are then the ACL mask, which can
+  be wider than the source's group entry. Extended attributes are not copied.
+  Every later step (link, cleanup) enters and checks the directory like the copy
+  step (without the emptiness check) and requires the copy to be a regular file
+  and no symlink (the cleanup also accepts that there is none).
   Precondition of the directory checks: the mode bits are the whole access
   control. Where a file system grants access beyond them (for example extended
   ACLs), another account may be able to add or replace entries in the directory.
@@ -184,16 +195,16 @@ the proposed command or path text as is**, without redaction
   reported. The final `rmdir` and the `ln` target resolve a path again:
   `rmdir` removes only an empty directory, and the `ln` target is the backup
   name the user asked for. The SFTP check after the link reads the copy through
-  its path and can only turn a swap into a failure. A failing `find` fails the
-  checks. A hit limit aborts the write and removes the partial copy
-  (the copy is then linked to the backup name with `ln -n` inside `sudo -S sh -c`, without `-f`
+  its path and compares attributes, not content. A failing `find` fails the
+  checks. A hit limit aborts the write and removes the partial copy. A complete
+  copy is linked to the backup name with `ln -n` inside `sudo -S sh -c`, without `-f`
   and without `-T`; an SFTP `lstat` must show the name free before and, after,
   a regular file matching the copy in size, mode, owner, group and mtime; a
   missing size, type, owner, group or mtime fails the check, and then the write
   aborts and the copy and any link left inside a directory are removed on a
   best-effort basis; since `ln` runs without `-T`, it can create the link as an
   entry inside a directory at the backup name if that directory appears after
-  the free-name check, or if the check cannot see it)
+  the free-name check, or if the check cannot see it
   ([`crates/app-logic/src/orchestration/remote_files.rs`](crates/app-logic/src/orchestration/remote_files.rs),
   [`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).

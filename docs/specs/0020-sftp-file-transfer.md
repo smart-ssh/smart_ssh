@@ -257,16 +257,30 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    dort schon irgendein Eintrag, bricht das Backup ab und lässt ihn
    unangetastet). Darin wird auch die Kopie selbst exklusiv angelegt: Liegt
    unter ihrem Namen schon etwas, auch ein Symlink, wird nichts
-   hineingeschrieben. Die Kopie erhält Rechte, Eigentümer, Gruppe und Zeiten
-   der Originaldatei; ACLs und erweiterte Attribute werden nicht übernommen.
-   Hat jemand das Verzeichnis nach dem Anlegen ausgetauscht, etwa durch einen
-   Symlink auf ein anderes Verzeichnis, bricht das Backup ebenfalls ab, ohne
-   etwas hineinzuschreiben oder zu entfernen: Jeder Sudo-Schritt arbeitet nur
-   in einem Verzeichnis, das root gehört, für Gruppe und Andere weder les- noch
-   schreibbar ist und beim Kopieren leer ist; zum Linken und Entfernen muss die
-   Kopie eine reguläre Datei sein. Diese Prüfung sieht nur die
-   Rechte-Bits, keine darüber hinausgehenden Zugriffsrechte (z. B. erweiterte
-   ACLs).
+   hineingeschrieben. Solange die Kopie gefüllt wird, kann nur root das
+   Verzeichnis betreten; danach dürfen andere darin den bekannten Namen
+   nachschlagen, aber nichts anlegen. Inhalt, Rechte, Eigentümer, Gruppe und
+   Änderungszeit stammen aus derselben, einmal geöffneten Originaldatei, auch
+   wenn ihr Name während des Kopierens ersetzt wird. Die Zugriffszeit und
+   erweiterte Attribute werden nicht zugesichert.
+   Für ACLs gilt: Mit GNU-Werkzeugen unter Linux übernimmt die Kopie die ACL
+   der Originaldatei. Auf Systemen ohne `/proc` (macOS, BSD) bricht das Backup
+   bei einer Originaldatei mit ACL ab, und die Datei bleibt unverändert; ein
+   Austausch des Namens genau während dieser Prüfung, der wieder
+   zurückgenommen wird, fällt nicht auf. Mit anderen Werkzeugen unter Linux
+   (BusyBox) geht die ACL verloren, wie schon bei deren `cp -p`; die
+   Gruppenrechte der Kopie entsprechen dann der ACL-Maske und können weiter
+   reichen als die der Originaldatei.
+   Die Schritte zum Kopieren, Linken und Entfernen von Kopie und Verzeichnis
+   arbeiten nur in einem Verzeichnis, das root gehört, für Gruppe und Andere
+   weder les- noch schreibbar ist und beim Kopieren leer ist; zum Linken und
+   Entfernen muss die Kopie eine reguläre Datei sein (beim Entfernen darf sie
+   auch fehlen). Hat jemand das Verzeichnis ausgetauscht und besteht der Ersatz
+   diese Prüfung nicht, bricht das Backup ab, ohne darin etwas hineinzuschreiben
+   oder zu entfernen. Ein anderes leeres, root gehörendes Verzeichnis mit
+   solchen Rechten (oder ein Symlink darauf) wird nicht erkannt. Die Prüfung
+   sieht nur die Rechte-Bits, keine darüber hinausgehenden Zugriffsrechte
+   (z. B. erweiterte ACLs).
    Danach wird die Kopie ohne Überschreiben auf den Backup-Namen
    gelinkt. Die App prüft über SFTP vor dem Linken, dass der Backup-Name
    noch frei ist, und danach, dass er eine reguläre Datei ist, die mit der
@@ -313,9 +327,10 @@ fish …). Die Login-Shell liest nur einen festen Skripttext; die Pfade stehen
 nicht darin, sondern folgen als Ziffernfolgen (je Byte drei Oktalziffern) und
 werden erst von `/bin/sh` zurück in die genauen Bytes verwandelt. So sind
 `'`, `\`, `!`, `$`, Backticks, Leerzeichen, Zeilenumbrüche und andere
-Steuerzeichen im Pfad reine Daten. Die Pfade folgen an `mkdir`, `cat`,
-`chown`, `chmod`, `touch`, `ln`, `rm`, `rmdir` und `install` nach `--`, damit keiner als Option gelesen wird (auch ein relativer
-Pfad wie `-rf` nicht). Nur ein Pfad mit NUL-Byte wird vor dem ersten
+Steuerzeichen im Pfad reine Daten. Die Pfade folgen an `mkdir`, `ln`,
+`rm`, `rmdir` und `install` nach `--`, damit keiner als Option gelesen wird
+(auch ein relativer Pfad wie `-rf` nicht); `chown`, `chmod` und `touch`
+erhalten nur Namen, die nicht mit `-` beginnen können. Nur ein Pfad mit NUL-Byte wird vor dem ersten
 Sudo-Kommando abgelehnt. Das Passwort bleibt allein auf stdin. Kopieren,
 Linken und Entfernen von Kopie und Verzeichnis brauchen `sh` in der
 sudoers-Regel (`sudo sh -c`); `install` und das Entfernen eines versehentlich

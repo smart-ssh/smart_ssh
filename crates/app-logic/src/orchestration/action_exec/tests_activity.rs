@@ -1277,7 +1277,7 @@ async fn test_sudo_fallback_read_error_leaves_the_hash_none_and_still_writes() {
 }
 
 /// Issue #1736: in the sudo fallback a file larger than its `stat` size fails
-/// the write before any `sudo` command runs: no `cp`, no `install`, no backup.
+/// the write before any `sudo` command runs: no copy script, no `install`, no backup.
 #[tokio::test]
 async fn test_sudo_fallback_file_larger_than_its_stat_size_runs_no_sudo_command() {
     let path = "/etc/endless";
@@ -1920,7 +1920,7 @@ async fn test_sudo_fallback_file_within_its_size_is_backed_up_and_written() {
         .with_file(path, b"old".to_vec())
         .with_permission_denied(path);
     let (commands, kinds) = sudo_write_with_copy_output(&sftp, path, output("")).await;
-    assert!(commands.iter().any(|c| c.contains("cat -- \"$src\" >&3")));
+    assert!(commands.iter().any(|c| c.contains("cat <&4 >&3")));
     assert!(commands.iter().any(|c| c.starts_with("sudo -S install")));
     assert!(matches!(&kinds[1], ActivityEventKind::FileWritten { .. }));
 }
