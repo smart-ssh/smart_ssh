@@ -305,6 +305,7 @@ impl DecisionEnv<'_> {
                     edited,
                     shown_preview_token,
                     evaluated.confirm_asked,
+                    evaluated.confirmed_secrets.clone(),
                     evaluated.shell,
                     evaluated.sudo_password_decided,
                 )
@@ -350,6 +351,7 @@ impl DecisionEnv<'_> {
         edited: String,
         shown_preview_token: Option<String>,
         original_confirm_asked: bool,
+        original_secrets: Option<super::super::outgoing::NamedSecrets>,
         decided_shell: Option<ssh_manager_core::ssh::CommandShell>,
         decided_password: bool,
     ) -> Option<(AiAction, EvaluatedOutgoing)> {
@@ -470,6 +472,18 @@ impl DecisionEnv<'_> {
             &edited,
             preview.as_ref().map(|p| p.text.as_str()),
         );
+        // Issue #2260: the edit has its own named set, kept to the secrets named
+        // for the original text itself; one that only the edited text uses, or
+        // only the original's preview named, is refused at the send.
+        let edited_secrets = super::super::outgoing::named_secrets(
+            session,
+            transform_scope.as_ref(),
+            ssh_manager_core::outgoing::OutgoingKind::Command,
+            &edited,
+            preview.as_ref().map(|p| p.text.as_str()),
+        );
+        let confirmed_secrets =
+            original_secrets.map(|original| original.for_edit(edited_secrets.as_ref()));
         let edited_action = AiAction::SuggestCommand { command: edited };
         Some((
             edited_action.clone(),
@@ -480,6 +494,7 @@ impl DecisionEnv<'_> {
                 // the send instead of being covered by the edit click. Like
                 // the proposal, the mark covers the preview as well.
                 confirm_asked: original_confirm_asked && edited_marked,
+                confirmed_secrets,
                 scope: transform_scope,
                 preview: preview.map(|p| p.text),
                 // The shell the user's confirmation card was made under.
