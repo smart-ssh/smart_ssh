@@ -78,6 +78,18 @@ struct SegmentPatterns {
     tool: Option<(String, SuggestionPatternDto)>,
 }
 
+/// Whether `program` is a wrapper that runs another command, so that a
+/// `<program> *` rule would open any command. Goes by the base name, ignoring
+/// letter case and a `.exe` suffix: this only withholds suggestions, so it can
+/// be wider than the engine's exact-word
+/// [`is_elevation_or_passthrough_wrapper`]. `su` is not in the engine's list.
+fn is_wrapper_program(program: &str) -> bool {
+    let base = program.rsplit('/').next().unwrap_or(program);
+    let lower = base.to_ascii_lowercase();
+    let name = lower.strip_suffix(".exe").unwrap_or(&lower);
+    name == "su" || is_elevation_or_passthrough_wrapper(name)
+}
+
 fn analyze_segment(segment: &str) -> SegmentPatterns {
     let tokens: Vec<&str> = segment.split_whitespace().collect();
     let exact_pattern = exact(tokens.join(" "));
@@ -91,8 +103,8 @@ fn analyze_segment(segment: &str) -> SegmentPatterns {
 
     // `sudo`/`doas` fallen beim Abgleich weg (ADR 0002); die Muster
     // beginnen deshalb beim eigentlichen Programm. Andere Wrapper (`env`,
-    // Variablenzuweisungen) und Elevation mit Optionen gleicht eine
-    // Allow-Regel nicht auf das Programm ab: nur Exakt.
+    // `su`, mit Pfad oder in anderer Schreibweise auch `sudo`/`doas`),
+    // Variablenzuweisungen und Elevation mit Optionen erhalten nur Exakt.
     let mut start = 0;
     if matches!(tokens.first().copied(), Some("sudo" | "doas")) {
         start = 1;
@@ -102,7 +114,7 @@ fn analyze_segment(segment: &str) -> SegmentPatterns {
     };
     if tool.starts_with('-')
         || tool.contains('=')
-        || is_elevation_or_passthrough_wrapper(tool)
+        || is_wrapper_program(tool)
         || !is_plain_word(tool)
     {
         return none();
@@ -204,7 +216,7 @@ fn path_scoped_patterns(tokens: &[&str]) -> Vec<SuggestionPatternDto> {
         || tool.contains('/')
         || tool.starts_with('-')
         || tool.contains('=')
-        || is_elevation_or_passthrough_wrapper(tool)
+        || is_wrapper_program(tool)
     {
         return Vec::new();
     }
@@ -262,7 +274,7 @@ fn last_arg_open_pattern(tokens: &[&str]) -> Option<SuggestionPatternDto> {
         || tool.starts_with('-')
         || tool.contains('=')
         || tool.contains('/')
-        || is_elevation_or_passthrough_wrapper(tool)
+        || is_wrapper_program(tool)
         || last.starts_with('-')
         || tokens.iter().any(|t| t.contains('/'))
     {

@@ -68,8 +68,13 @@ exakt) und stehen zwischen „Exakt" und „Unterkommando".
   Kein Vorschlag nennt ein reines `sudo`-Muster.
 
 Wörter mit Anführungszeichen, Glob- oder Shell-Sonderzeichen fließen nicht in
-ein Glob-Muster ein. Programme hinter anderen Wrappern (`env`, Variablen-
-zuweisung) und `sudo` mit Optionen erhalten nur den Exakt-Vorschlag.
+ein Glob-Muster ein. Programme hinter anderen Wrappern (`env`, `su`,
+Variablenzuweisung) und `sudo` mit Optionen erhalten nur den Exakt-Vorschlag.
+Ein Wrapper (etwa `sudo`, `su`, `env`, `nohup`, `timeout`, `xargs`) wird am
+Basisnamen erkannt, ohne Rücksicht auf Groß- und Kleinschreibung und eine
+Endung `.exe`: `/usr/bin/env …` oder `SUDO …` erhalten nur den
+Exakt-Vorschlag. Das Programm hinter `sudo`/`doas` gilt nur, wenn genau
+`sudo` oder `doas` geschrieben ist.
 
 Jeder Vorschlag trifft das bestätigte Kommando: Seine Muster decken jedes
 Teilkommando so ab, wie die Engine eine Allow-Regel abgleicht. Ein Vorschlag,

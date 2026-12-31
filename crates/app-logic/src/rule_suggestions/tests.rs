@@ -644,3 +644,127 @@ fn segment_suggestions_do_not_repeat_the_same_pattern_set() {
     assert_eq!(s.len(), 1);
     assert_eq!(s[0].kind, SuggestionKind::Exact);
 }
+
+/// Every wrapper program, as the engine lists them, plus `su`.
+const WRAPPERS: &[&str] = &[
+    "sudo",
+    "doas",
+    "su",
+    "env",
+    "nice",
+    "nohup",
+    "time",
+    "command",
+    "timeout",
+    "xargs",
+    "setsid",
+    "stdbuf",
+    "ionice",
+    "chroot",
+    "flock",
+    "busybox",
+    "script",
+    "exec",
+    "builtin",
+    "runuser",
+    "systemd-run",
+    "taskset",
+    "nsenter",
+    "chrt",
+    "unshare",
+    "setpriv",
+    "pkexec",
+    "run0",
+];
+
+/// Both suggestion entry points offer nothing but the exact command. The
+/// arguments would yield path-scoped, last-argument, subcommand and tool
+/// suggestions for an ordinary program.
+fn assert_only_exact(program: &str) {
+    for command in [
+        format!("{program} apt install nginx"),
+        format!("{program} ls /var/log"),
+    ] {
+        for all in [
+            suggest_rule_patterns(&command),
+            suggest_segment_patterns(&command),
+        ] {
+            assert_eq!(all.len(), 1, "{command:?}: {all:?}");
+            assert_eq!(all[0].kind, SuggestionKind::Exact, "{command:?}");
+            assert_eq!(values(&all[0]), [command.as_str()]);
+        }
+    }
+}
+
+#[test]
+fn test_wrapper_with_absolute_path_yields_only_exact() {
+    for wrapper in WRAPPERS {
+        assert_only_exact(&format!("/usr/bin/{wrapper}"));
+    }
+}
+
+#[test]
+fn test_wrapper_in_other_letter_case_yields_only_exact() {
+    for wrapper in WRAPPERS {
+        let upper = wrapper.to_ascii_uppercase();
+        let capitalized = format!("{}{}", &upper[..1], &wrapper[1..]);
+        for program in [
+            upper.clone(),
+            capitalized,
+            format!("/usr/bin/{upper}"),
+            format!("{upper}.EXE"),
+        ] {
+            assert_only_exact(&program);
+        }
+    }
+}
+
+/// Plain `sudo`/`doas` are looked through; every other wrapper is exact only,
+/// also without path and behind `sudo`.
+#[test]
+fn test_wrapper_behind_sudo_or_plain_yields_only_exact() {
+    for wrapper in WRAPPERS {
+        if !["sudo", "doas"].contains(wrapper) {
+            assert_only_exact(wrapper);
+        }
+        assert_only_exact(&format!("sudo /usr/bin/{wrapper}"));
+    }
+}
+
+#[test]
+fn test_ordinary_program_with_path_keeps_its_suggestions() {
+    let all = suggest_rule_patterns("/usr/bin/git pull origin");
+    let patterns: Vec<_> = all.iter().map(|s| (s.kind, values(s))).collect();
+    assert_eq!(
+        patterns,
+        [
+            (SuggestionKind::Exact, vec!["/usr/bin/git pull origin"]),
+            (
+                SuggestionKind::Subcommand,
+                vec!["/usr/bin/git pull", "/usr/bin/git pull *"]
+            ),
+            (SuggestionKind::Tool, vec!["/usr/bin/git *"]),
+        ]
+    );
+}
+
+#[test]
+fn test_plain_sudo_suggestions_are_unchanged() {
+    for elevation in ["sudo", "doas"] {
+        let all = suggest_rule_patterns(&format!("{elevation} systemctl restart nginx"));
+        let patterns: Vec<_> = all.iter().map(|s| (s.kind, values(s))).collect();
+        let exact = format!("{elevation} systemctl restart nginx");
+        assert_eq!(
+            patterns,
+            [
+                (SuggestionKind::Exact, vec![exact.as_str()]),
+                (SuggestionKind::LastArgOpen, vec!["systemctl restart *"]),
+                (
+                    SuggestionKind::Subcommand,
+                    vec!["systemctl restart", "systemctl restart *"]
+                ),
+                (SuggestionKind::Tool, vec!["systemctl *"]),
+            ]
+        );
+    }
+}
