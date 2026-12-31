@@ -1256,6 +1256,7 @@
         "overwriteNotConfirmed": "服务器上已存在，且未确认覆盖"
       },
       "uploaded": "已上传",
+      "inPlaceNotice": "标记为“直接写入”的文件在此无法整体替换，因此新内容会直接写入这些文件。如果上传被停止或失败，这些文件可能不完整。",
       "inPlaceEntry": "直接写入：可能不完整。"
     },
     "uploadConflict": {

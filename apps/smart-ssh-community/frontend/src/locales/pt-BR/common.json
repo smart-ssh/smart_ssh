@@ -1278,6 +1278,7 @@
         "overwriteNotConfirmed": "existe no servidor, sobrescrita não confirmada"
       },
       "uploaded": "Enviados",
+      "inPlaceNotice": "Os arquivos marcados como gravados no próprio arquivo não podem ser substituídos por inteiro aqui, então o novo conteúdo é gravado dentro deles. Um envio interrompido ou com falha pode deixá-los incompletos.",
       "inPlaceEntry": "Gravado no próprio arquivo: pode ficar incompleto."
     },
     "uploadConflict": {

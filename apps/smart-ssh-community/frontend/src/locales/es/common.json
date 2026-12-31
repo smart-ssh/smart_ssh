@@ -1278,6 +1278,7 @@
         "overwriteNotConfirmed": "existe en el servidor, sobrescritura no confirmada"
       },
       "uploaded": "Subidos",
+      "inPlaceNotice": "Los archivos marcados como escritos en el propio archivo no pueden sustituirse enteros aquí, así que el contenido nuevo se escribe dentro de ellos. Una subida detenida o fallida puede dejarlos incompletos.",
       "inPlaceEntry": "Se escribe en el mismo archivo: puede quedar incompleto."
     },
     "uploadConflict": {

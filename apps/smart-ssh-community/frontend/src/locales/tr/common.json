@@ -1267,6 +1267,7 @@
         "overwriteNotConfirmed": "sunucuda var, üzerine yazma onaylanmadı"
       },
       "uploaded": "Yüklendi",
+      "inPlaceNotice": "Yerinde yazılacak olarak işaretlenen dosyalar burada bütün olarak değiştirilemez, bu yüzden yeni içerik bu dosyaların içine yazılır. Durdurulan veya başarısız olan bir yükleme onları eksik bırakabilir.",
       "inPlaceEntry": "Yerinde yazılır: eksik kalabilir."
     },
     "uploadConflict": {

@@ -1267,6 +1267,7 @@
         "overwriteNotConfirmed": "on palvelimella, korvausta ei vahvistettu"
       },
       "uploaded": "Lähetetty",
+      "inPlaceNotice": "Paikallaan kirjoitettaviksi merkittyjä tiedostoja ei voi tässä korvata kokonaisina, joten uusi sisältö kirjoitetaan niihin. Keskeytynyt tai epäonnistunut lähetys voi jättää ne keskeneräisiksi.",
       "inPlaceEntry": "Kirjoitetaan suoraan: voi jäädä vajaaksi."
     },
     "uploadConflict": {

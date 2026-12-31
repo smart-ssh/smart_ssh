@@ -1267,6 +1267,7 @@
         "overwriteNotConfirmed": "finns på servern, överskrivning inte bekräftad"
       },
       "uploaded": "Uppladdade",
+      "inPlaceNotice": "Filer som är markerade som skrivna på plats kan inte ersättas i sin helhet här, så det nya innehållet skrivs in i dem. En stoppad eller misslyckad uppladdning kan lämna dem ofullständiga.",
       "inPlaceEntry": "Skrivs direkt: kan bli ofullständig."
     },
     "uploadConflict": {

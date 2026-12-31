@@ -1267,6 +1267,7 @@
         "overwriteNotConfirmed": "bestaat op de server, overschrijven niet bevestigd"
       },
       "uploaded": "Geüpload",
+      "inPlaceNotice": "Bestanden die als ter plekke geschreven zijn gemarkeerd, kunnen hier niet in hun geheel worden vervangen. De nieuwe inhoud wordt daarom in die bestanden geschreven. Een gestopte of mislukte upload kan ze onvolledig achterlaten.",
       "inPlaceEntry": "Wordt ter plekke geschreven: kan onvolledig blijven."
     },
     "uploadConflict": {

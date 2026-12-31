@@ -37,7 +37,7 @@ export function FolderConfirmDialog({
           count: folderConfirm.preview.overwrites.length,
         })}
       </p>
-      {folderConfirm.preview.overwrites.some((file) => file.inPlace) && <InPlaceNotice />}
+      {folderConfirm.preview.overwrites.some((file) => file.inPlace) && <InPlaceNotice several />}
       <ul className="max-h-48 overflow-y-auto border border-border bg-surface-sunken px-2 py-1.5 font-mono text-xs break-all text-fg-muted">
         {folderConfirm.preview.overwrites.map((file) => (
           <li key={file.path}>

@@ -16,6 +16,7 @@ const plain: ConfirmedOverwriteDto = { linkTarget: null, inPlace: false };
 
 const linkText = (path: string) => testI18n.t("fileBrowser.overwriteLink", { path });
 const inPlaceText = () => testI18n.t("fileBrowser.overwriteInPlace");
+const severalText = () => testI18n.t("fileBrowser.folderUpload.inPlaceNotice");
 
 function wrap(ui: ReactNode) {
   return render(<I18nextProvider i18n={testI18n}>{ui}</I18nextProvider>);
@@ -106,11 +107,11 @@ describe("folder upload confirmation", () => {
     expect(within(link).queryByText(entry)).not.toBeInTheDocument();
     expect(within(locked).getByText(entry)).toBeInTheDocument();
     expect(other.textContent).toBe("/srv/site/plain");
-    expect(screen.getByText(inPlaceText())).toBeInTheDocument();
+    expect(screen.getByText(severalText())).toBeInTheDocument();
   });
 
   it("shows no in-place notice when every file is replaced as a whole", () => {
     wrap(folder([{ path: "/srv/site/plain", ...plain }]));
-    expect(screen.queryByText(inPlaceText())).not.toBeInTheDocument();
+    expect(screen.queryByText(severalText())).not.toBeInTheDocument();
   });
 });

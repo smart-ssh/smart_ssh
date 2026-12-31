@@ -1289,6 +1289,7 @@
         "overwriteNotConfirmed": "existuje na serveru, přepsání nepotvrzeno"
       },
       "uploaded": "Nahráno",
+      "inPlaceNotice": "Soubory označené jako zapisované na místě zde nelze nahradit jako celek, nový obsah se proto zapíše přímo do nich. Zastavené nebo neúspěšné nahrávání je může ponechat neúplné.",
       "inPlaceEntry": "Zapisuje se přímo: může zůstat neúplný."
     },
     "uploadConflict": {

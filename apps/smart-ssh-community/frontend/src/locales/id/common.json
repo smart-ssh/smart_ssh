@@ -1256,6 +1256,7 @@
         "overwriteNotConfirmed": "ada di server, penimpaan tidak dikonfirmasi"
       },
       "uploaded": "Terunggah",
+      "inPlaceNotice": "Berkas yang ditandai ditulis di tempat tidak dapat diganti secara utuh di sini, sehingga konten baru ditulis ke dalamnya. Unggahan yang dihentikan atau gagal dapat membuatnya tidak lengkap.",
       "inPlaceEntry": "Ditulis langsung: bisa menjadi tidak lengkap."
     },
     "uploadConflict": {

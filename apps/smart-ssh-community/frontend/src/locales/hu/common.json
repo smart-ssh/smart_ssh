@@ -1267,6 +1267,7 @@
         "overwriteNotConfirmed": "létezik a szerveren, a felülírás nincs megerősítve"
       },
       "uploaded": "Feltöltve",
+      "inPlaceNotice": "A helyben írtként megjelölt fájlok itt nem cserélhetők le egészben, ezért az új tartalom beléjük íródik. A megszakított vagy sikertelen feltöltés hiányosan hagyhatja őket.",
       "inPlaceEntry": "Helyben íródik: hiányos maradhat."
     },
     "uploadConflict": {

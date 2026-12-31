@@ -1289,6 +1289,7 @@
         "overwriteNotConfirmed": "istnieje na serwerze, nadpisanie niepotwierdzone"
       },
       "uploaded": "Przesłane",
+      "inPlaceNotice": "Plików oznaczonych jako zapisywane w miejscu nie można tu zastąpić w całości, więc nowa zawartość jest zapisywana bezpośrednio w nich. Zatrzymane lub nieudane wysyłanie może pozostawić je niekompletne.",
       "inPlaceEntry": "Zapis w miejscu: plik może zostać niekompletny."
     },
     "uploadConflict": {

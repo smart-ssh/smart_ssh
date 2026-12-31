@@ -15,11 +15,12 @@ export function OverwriteNotes({ overwrite }: { overwrite: ConfirmedOverwriteDto
   );
 }
 
-export function InPlaceNotice() {
+/** `several`: above a list of files, of which some are written in place. */
+export function InPlaceNotice({ several = false }: { several?: boolean }) {
   const { t } = useTranslation();
   return (
     <p className="mb-3 border border-warning-border bg-warning-subtle px-2 py-1.5 text-xs text-warning-fg-soft">
-      {t("fileBrowser.overwriteInPlace")}
+      {several ? t("fileBrowser.folderUpload.inPlaceNotice") : t("fileBrowser.overwriteInPlace")}
     </p>
   );
 }

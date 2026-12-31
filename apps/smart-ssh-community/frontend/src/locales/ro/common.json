@@ -1278,6 +1278,7 @@
         "overwriteNotConfirmed": "există pe server, suprascrierea nu a fost confirmată"
       },
       "uploaded": "Încărcate",
+      "inPlaceNotice": "Fișierele marcate ca scrise pe loc nu pot fi înlocuite în întregime aici, așa că noul conținut este scris în ele. O încărcare oprită sau eșuată le poate lăsa incomplete.",
       "inPlaceEntry": "Scris direct: poate rămâne incomplet."
     },
     "uploadConflict": {

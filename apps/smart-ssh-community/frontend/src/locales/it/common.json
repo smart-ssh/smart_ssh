@@ -1278,6 +1278,7 @@
         "overwriteNotConfirmed": "esiste sul server, sovrascrittura non confermata"
       },
       "uploaded": "Caricati",
+      "inPlaceNotice": "I file contrassegnati come scritti sul posto non possono essere sostituiti per intero qui, quindi il nuovo contenuto viene scritto al loro interno. Un caricamento interrotto o non riuscito può lasciarli incompleti.",
       "inPlaceEntry": "Scritto sul posto: può restare incompleto."
     },
     "uploadConflict": {

@@ -1267,6 +1267,7 @@
         "overwriteNotConfirmed": "existiert auf dem Server, Überschreiben nicht bestätigt"
       },
       "uploaded": "Hochgeladen",
+      "inPlaceNotice": "Die unten so gekennzeichneten Dateien können hier nicht als Ganzes ersetzt werden; der neue Inhalt wird in sie hineingeschrieben. Ein abgebrochener oder fehlgeschlagener Upload kann sie unvollständig hinterlassen.",
       "inPlaceEntry": "Wird direkt beschrieben: kann unvollständig bleiben."
     },
     "uploadConflict": {

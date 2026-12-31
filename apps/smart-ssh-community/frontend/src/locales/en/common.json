@@ -1267,6 +1267,7 @@
         "overwriteNotConfirmed": "exists on the server, overwrite not confirmed"
       },
       "uploaded": "Uploaded",
+      "inPlaceNotice": "Files marked as written in place cannot be replaced as a whole here, so the new content is written into them. A stopped or failed upload can leave them incomplete.",
       "inPlaceEntry": "Written in place: can be left incomplete."
     },
     "uploadConflict": {

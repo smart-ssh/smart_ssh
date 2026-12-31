@@ -1256,6 +1256,7 @@
         "overwriteNotConfirmed": "đã có trên máy chủ, chưa xác nhận ghi đè"
       },
       "uploaded": "Đã tải lên",
+      "inPlaceNotice": "Những tệp được đánh dấu là ghi trực tiếp không thể được thay thế nguyên vẹn ở đây, nên nội dung mới được ghi vào chính các tệp đó. Việc tải lên bị dừng hoặc thất bại có thể khiến chúng không đầy đủ.",
       "inPlaceEntry": "Ghi trực tiếp: có thể bị thiếu."
     },
     "uploadConflict": {

@@ -1278,6 +1278,7 @@
         "overwriteNotConfirmed": "existe sur le serveur, écrasement non confirmé"
       },
       "uploaded": "Envoyés",
+      "inPlaceNotice": "Les fichiers marqués comme écrits sur place ne peuvent pas être remplacés d’un bloc ici : le nouveau contenu est écrit dans ces fichiers. Un téléversement interrompu ou échoué peut les laisser incomplets.",
       "inPlaceEntry": "Écrit sur place : peut rester incomplet."
     },
     "uploadConflict": {

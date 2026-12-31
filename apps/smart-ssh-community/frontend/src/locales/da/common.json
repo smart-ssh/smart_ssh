@@ -1267,6 +1267,7 @@
         "overwriteNotConfirmed": "findes på serveren, overskrivning ikke bekræftet"
       },
       "uploaded": "Uploadet",
+      "inPlaceNotice": "Filer, der er markeret som skrevet direkte, kan ikke erstattes som helhed her, så det nye indhold skrives ind i dem. En stoppet eller mislykket upload kan efterlade dem ufuldstændige.",
       "inPlaceEntry": "Skrives direkte: kan blive ufuldstændig."
     },
     "uploadConflict": {
