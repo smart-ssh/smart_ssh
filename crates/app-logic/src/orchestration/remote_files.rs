@@ -1068,8 +1068,9 @@ mod file_transfer_only_tests {
 
     /// Issue #2337: a write that was confirmed before "File transfer only"
     /// was saved does not reach the `sudo` fallback's exec channel.
-    /// Counter-proof: without the check in `run_privileged` the refusal is
-    /// the latch's, not this one (the latch still sends nothing).
+    /// Only the capability is set, the latch stays open: the latch would
+    /// refuse with the same error and hide a missing check in
+    /// `run_privileged`.
     #[tokio::test]
     async fn test_sudo_write_fallback_after_file_transfer_only_sends_no_exec_request() {
         let transport = MockSshTransport::default();
@@ -1081,7 +1082,11 @@ mod file_transfer_only_tests {
             super::super::outgoing::EvaluatedOutgoing::default(),
         );
         let password = secrecy::SecretString::from("pw".to_string());
-        session.apply_file_transfer_only();
+        session.set_capabilities_for_tests(crate::session::SessionCapabilities {
+            exec: false,
+            file_transfer_only: true,
+            ..crate::session::SessionCapabilities::ASSUMED
+        });
         let err = run_privileged(&approval, &session, "true", &password)
             .await
             .unwrap_err();
