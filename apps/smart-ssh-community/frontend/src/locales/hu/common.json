@@ -682,7 +682,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Hitelesítő adatokat tartalmazó fájlt olvas (pl. SSH-kulcs, .env, /etc/shadow) – mindig megerősítés szükséges",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "A válasz egy korábbi műveletét elutasították – megerősítés szükséges",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Elindítja az sftp-servert (sudóval: fájlhozzáférés root jogokkal) – mindig megerősítés szükséges",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "A parancs túl hosszú vagy túl mélyen beágyazott az ellenőrzéshez – mindig megerősítés szükséges",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "A parancs túl hosszú vagy túl összetett az ellenőrzéshez – mindig megerősítés szükséges",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Az AI második vélemény nem szerezhető be – megerősítés szükséges",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "A beinjektált utasítások ellenőrzése nem futtatható – megerősítés szükséges",
     "AI_INJECTION_CHECK_UNAVAILABLE": "A beinjektált utasítások ellenőrzése nem futtatható (AI-szolgáltatói probléma). A következő javasolt művelet megerősítést igényel.",

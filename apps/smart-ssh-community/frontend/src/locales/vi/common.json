@@ -680,7 +680,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Đọc một tệp chứa thông tin xác thực (ví dụ khóa SSH, .env, /etc/shadow) – luôn cần xác nhận",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Một hành động trước đó trong phản hồi này đã bị từ chối – cần xác nhận",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Khởi động sftp-server (với sudo: truy cập tệp với quyền root) – luôn cần xác nhận",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Lệnh quá dài hoặc lồng quá sâu để kiểm tra – luôn cần xác nhận",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Lệnh quá dài hoặc quá phức tạp để kiểm tra – luôn cần xác nhận",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Không thể lấy ý kiến thứ hai của AI – cần xác nhận",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Không thể chạy kiểm tra chỉ thị bị chèn – cần xác nhận",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Không thể chạy kiểm tra chỉ thị bị chèn (lỗi nhà cung cấp AI). Hành động được đề xuất tiếp theo cần xác nhận.",

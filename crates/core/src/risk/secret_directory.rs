@@ -2,8 +2,8 @@
 //! (issue #1725): the directory names and how arguments are resolved
 //! against `cd` targets and `tar -C`.
 
-use super::classifier::{normalize_path, ShellWord};
 use super::patterns::SECRET_DIRECTORY_NAMES;
+use super::secret_read::{normalize_path, ShellWord};
 
 /// Ein ganzes Verzeichnis mit Zugangsdaten (`~/.ssh`, `.gnupg`, `.aws`,
 /// `.kube`, `.docker`, `.azure`, `.terraform.d`, `.config/gcloud`,
@@ -153,11 +153,29 @@ fn bundle_argument_window(words: &[ShellWord], letters: usize) -> Vec<&str> {
     window
 }
 
+/// Is `words[index]` the first argument of `tar`/`gtar`, either right behind
+/// the archiver or behind redirection words that stand between them?
+fn follows_archiver(words: &[ShellWord], index: usize) -> bool {
+    let is_archiver =
+        |word: &ShellWord| matches!(word.text.rsplit('/').next().unwrap_or(""), "tar" | "gtar");
+    index.checked_sub(1).is_some_and(|previous| {
+        is_archiver(&words[previous])
+            || [false, true].into_iter().any(|wide| {
+                !words[index].skipped(wide)
+                    && words[..index]
+                        .iter()
+                        .rposition(|word| !word.skipped(wide))
+                        .is_some_and(|archiver| is_archiver(&words[archiver]))
+            })
+    })
+}
+
 /// Directory values a tar-style word hands out. Words are lower-cased, so
 /// `-C` shows as `-c`. Covers `-C dir`, a glued `-Cdir`, the letter anywhere
 /// in an option cluster (`-czCf dir …`, `-cC`), `--directory dir` and
 /// `--directory=dir`, and GNU's unambiguous long-option prefixes
-/// (`--dir`, `--direct…`). The first argument of `tar` without a dash
+/// (`--dir`, `--direct…`). The value (and the bundle behind `tar`/`gtar`) is read
+/// both with and without the redirection words next to it. The first argument of `tar`/`gtar` without a dash
 /// is an old-style bundle (`tar czCf dir x.tgz`): as many following words as
 /// the bundle has letters may be its arguments, until a word that is not a
 /// plain literal: from there on every following word is read too. Every `c` of a
@@ -166,7 +184,15 @@ fn bundle_argument_window(words: &[ShellWord], letters: usize) -> Vec<&str> {
 /// errs towards asking.
 fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
     let text = words[index].text.as_str();
+    // The next word and, when redirection words follow, the first word behind
+    // them (the shell removes them before `tar` runs): read both ways.
     let next = words.get(index + 1).map(|next| next.text.as_str());
+    // Also read without the words only some shells take for a descriptor.
+    let behind_redirections: Vec<&str> = [false, true]
+        .into_iter()
+        .filter_map(|wide| words[index + 1..].iter().find(|word| !word.skipped(wide)))
+        .map(|word| word.text.as_str())
+        .collect();
     let mut values = Vec::new();
     if let Some(long) = text.strip_prefix("--") {
         let (name, glued) = match long.split_once('=') {
@@ -174,14 +200,14 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
             None => (long, None),
         };
         if name.len() >= 3 && "directory".starts_with(name) {
-            values.extend(glued.or(next));
+            match glued {
+                Some(value) => values.push(value),
+                None => values.extend(next.into_iter().chain(behind_redirections.iter().copied())),
+            }
         }
     } else if let Some(cluster) = text.strip_prefix('-').or_else(|| {
-        // Only `tar` reads its first argument as option letters.
-        let archiver = index
-            .checked_sub(1)
-            .map(|previous| words[previous].text.rsplit('/').next().unwrap_or(""));
-        (archiver == Some("tar")).then_some(text)
+        // Only `tar`/`gtar` read their first argument as option letters.
+        follows_archiver(words, index).then_some(text)
     }) {
         let dashed = text.starts_with('-');
         if dashed {

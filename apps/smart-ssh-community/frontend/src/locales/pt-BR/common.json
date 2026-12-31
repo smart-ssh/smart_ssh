@@ -684,7 +684,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Lê um arquivo com credenciais (p. ex., chave SSH, .env, /etc/shadow) – sempre exige confirmação",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Uma ação anterior nesta resposta foi rejeitada – exige confirmação",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Inicia o sftp-server (com sudo: acesso a arquivos com privilégios de root) – sempre exige confirmação",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "O comando é longo ou aninhado demais para ser verificado – sempre exige confirmação",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "O comando é longo ou complexo demais para ser verificado – sempre exige confirmação",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Não foi possível obter a segunda opinião da IA – exige confirmação",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Não foi possível executar a verificação de instruções injetadas – exige confirmação",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Não foi possível executar a verificação de instruções injetadas (problema no provedor de IA). A próxima ação proposta exige confirmação.",

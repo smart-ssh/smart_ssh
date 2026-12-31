@@ -682,7 +682,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Leser en fil med legitimasjon (f.eks. SSH-nøkkel, .env, /etc/shadow) – krever alltid bekreftelse",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "En tidligere handling i dette svaret ble avvist – krever bekreftelse",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Starter sftp-server (med sudo: filtilgang med root-rettigheter) – krever alltid bekreftelse",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Kommandoen er for lang eller nøstet for dypt til å sjekkes – krever alltid bekreftelse",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Kommandoen er for lang eller for kompleks til å sjekkes – krever alltid bekreftelse",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "AI-andremeningen kunne ikke hentes – krever bekreftelse",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Sjekken for injiserte instruksjoner kunne ikke kjøres – krever bekreftelse",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Sjekken for injiserte instruksjoner kunne ikke kjøres (problem hos AI-leverandøren). Den neste foreslåtte handlingen krever bekreftelse.",

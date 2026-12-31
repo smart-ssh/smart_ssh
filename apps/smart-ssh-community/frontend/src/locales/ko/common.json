@@ -680,7 +680,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "자격 증명이 들어 있는 파일(예: SSH 키, .env, /etc/shadow)을 읽습니다 – 항상 확인이 필요합니다",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "이 응답의 이전 동작이 거부되었습니다 – 확인이 필요합니다",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "sftp-server를 시작합니다(sudo 사용 시: root 권한의 파일 접근) – 항상 확인이 필요합니다",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "명령이 너무 길거나 너무 깊게 중첩되어 검사할 수 없습니다 – 항상 확인이 필요합니다",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "명령이 너무 길거나 너무 복잡하여 검사할 수 없습니다 – 항상 확인이 필요합니다",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "AI 세컨드 오피니언을 가져오지 못했습니다 – 확인이 필요합니다",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "삽입된 지시 검사를 실행하지 못했습니다 – 확인이 필요합니다",
     "AI_INJECTION_CHECK_UNAVAILABLE": "삽입된 지시 검사를 실행하지 못했습니다(AI 제공자 문제). 다음에 제안되는 동작에는 확인이 필요합니다.",

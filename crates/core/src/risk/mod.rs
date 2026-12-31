@@ -23,6 +23,7 @@ mod classifier;
 mod glob_pattern;
 mod patterns;
 mod secret_directory;
+mod secret_read;
 mod sftp_word_check;
 mod sql_statement;
 mod types;
@@ -44,8 +45,6 @@ mod tests_sftp_server_args;
 #[cfg(test)]
 mod tests_ssh_key_names;
 
-pub use classifier::{
-    secret_path_read_reason, sftp_server_invocation_reason, CommandCheckFinding,
-    RuleBasedRiskClassifier,
-};
-pub use types::{RiskAssessment, RiskLevel};
+pub use classifier::{sftp_server_invocation_reason, RuleBasedRiskClassifier};
+pub use secret_read::secret_path_read_reason;
+pub use types::{CommandCheckFinding, RiskAssessment, RiskLevel};

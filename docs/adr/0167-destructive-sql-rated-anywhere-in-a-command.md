@@ -78,7 +78,8 @@ follow-up issue: nested and MySQL-versioned SQL comments (`DROP /* a /* b */ c
 $'DROP\tTABLE t'`), `\r` line ends, and shell expansions (parameter, command, brace, glob) inside any word the patterns look at.
 Three further classes were found in review and are not matched either: a
 pager option or environment of a tool in the read-tool exemption, an option
-cluster of `sgdisk` after the zap letter, and `g`-prefixed GNU tool names. The
+cluster of `sgdisk` after the zap letter, and `g`-prefixed GNU tool names other
+than `gtar`. The
 filter engine still applies to all of them.
 
 ## `find -delete`
@@ -98,13 +99,51 @@ sub-command in a later chain segment, a redirection glued to the command word
 behind a wrapper) are tracked in their own follow-up issue. The filter engine
 still applies to all of them.
 
-The secret-directory archive check reads its directory words without removing
-shell redirections, except in the window of a dash-less `tar` bundle. A
-redirection placed before the directory value of a dashed `-C` / `--directory`
-option, or between `cd` and its operand, can hide that value from the check;
-the same holds for a redirection between `tar` and its dash-less bundle. These
-spellings are tracked in the same follow-up. The filter engine still applies
-to them.
+The secret-directory archive check reads its directory words both ways: with
+the shell redirection words and without them, and keeps what either reading
+finds. A redirection before the value of `-C` / `--directory`, between `cd` and
+its operand, or between `tar` and its dash-less bundle (several in a row
+included) therefore does not hide the directory, and `gtar` is handled like
+`tar`. A redirection operator that contains `&`, `|` or `;` (`>&2`, `>|f`,
+`&>f`, ksh93 `>;f`), a named descriptor (`{fd}>f`) and a redirection glued to
+`cd`/`pushd` do not cut the `cd` either (a quoted or escaped `cd` word counts too). In the word
+splitter shared with the `sftp-server` check, `&>f` keeps both readings: bash reads one redirection,
+a POSIX shell such as dash `&` followed by `>f`, so the word still starts a new stage. A single
+unquoted digit before `>` is a descriptor in POSIX shells, but tcsh hands it to the program. A quoted
+number, a number of several digits and any `{...}` word are descriptors only in some POSIX-like shells
+(the others hand the word to the program, and shells accept different names inside the braces, so the
+contents are not looked at). The latter words are read both
+ways (as an argument and as a redirection) by the `sftp-server` walk, the `cd` operand and the
+archive directory check. The `sftp-server` walk reads each distinct doubtful word on its own (every
+combination, a finding ends the walk), while the `cd` operand and the archive check read all of them
+together or none. A redirection word is still read for a program name and for code it hands to a
+shell (`sh <<< 'sftp-server'`); only its effect on the command position is skipped.
+
+The `sftp-server` walk has one more reading in front of these: the words split at the `&`, `|` and `;`
+of redirection operators too, none of them skipped. The word behind such an operator may then start a
+command, also behind a shell keyword or a launcher the walk does not know. A single digit is also read
+as an argument (tcsh), but only behind an operator with `&`, `|` or `;`: behind a plain `<` or `>` the
+target word is taken for the command. This reading is how the check split words before redirections
+were read, so its rating is nowhere lower than it was then; it keeps some false alarms
+(`ls {fd}>&- sftp-server`).
+
+The `cd` operand has the same kind of additional reading: the segments of the unchanged command text,
+cut at the `&`, `|` or `;` of an operator, are read next to the segments with the operators joined, and
+both results count. There the redirection target may stand as an assignment or wrapper in front of the
+`cd` (`>|x=1 cd dir`). An operand that cannot be assessed in one reading does not erase what the other
+finds.
+
+The `sftp-server` walk is bounded three ways: more than six distinct doubtful words, code strings
+nested too deep, or more work than one budget allows. The budget is shared by all readings and all
+nesting levels, and a code string is checked once per level, not once per reading. A walk that hits a
+bound is not assessable: the command asks and, within the command length limit, is rated red, so no
+bound rates a command milder than a full walk would. A command in which no word names `sftp-server` has nothing to find and is not
+walked.
+
+Every read command of a segment gets the archive and bulk-read checks, not only the first. The first
+reading of an operand that cannot be assessed (a variable, a glob) still makes the check ask; the
+other reading is still evaluated. The work budget of the secret-path check and its limit of candidate
+directories are unchanged.
 
 Archive/transfer commands that pack a whole credential directory are followed
 through `cd` steps and `tar` directory options (`-C`, `--directory`, option
@@ -114,7 +153,7 @@ and asks rather than emulating the shell:
 - Any word with a bracket expression (class, negation, range) asks when it is
   relative to a `cd`/`-C` base; an absolute word with a bracket segment matches
   every secret directory name of that depth.
-- Only `tar` takes a bundle without a dash; it reads as many following words
+- Only `tar` and `gtar` take a bundle without a dash; it reads as many following words
   as a possible argument as the bundle has letters (`tar czf x.tgz f1 … f10`
   stays unrated; `scp`, `rsync`, `zip` have no such bundle). The window is
   counted only while every word is a plain literal (letters and digits, Unicode ones included, and
@@ -125,7 +164,7 @@ and asks rather than emulating the shell:
   characters and the like are not emulated one by one. This costs a few extra
   credential notices for `tar` with globs or redirections; plain `tar` with
   many literal file names stays free of them. A dashed cluster
-  reads only the next word; GNU `tar` rejects a dashed cluster with several
+  reads only the next word (and the first word behind redirection words); GNU `tar` rejects a dashed cluster with several
   argument letters before `C`, so there is nothing further to follow.
 - The check follows at most 512 candidate base directories (repeated relative
   `-C`) and has one work budget for the whole command (path normalisation is

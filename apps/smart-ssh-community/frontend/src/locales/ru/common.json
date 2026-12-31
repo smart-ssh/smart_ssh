@@ -686,7 +686,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Читает файл с учётными данными (например, ключ SSH, .env, /etc/shadow) – всегда требуется подтверждение",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Более раннее действие в этом ответе отклонено – требуется подтверждение",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Запускает sftp-server (с sudo: доступ к файлам с правами root) – всегда требуется подтверждение",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Команда слишком длинная или глубоко вложенная для проверки – всегда требуется подтверждение",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Команда слишком длинная или слишком сложная для проверки – всегда требуется подтверждение",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Не удалось получить второе мнение ИИ – требуется подтверждение",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Не удалось выполнить проверку на внедрённые инструкции – требуется подтверждение",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Не удалось выполнить проверку на внедрённые инструкции (проблема ИИ-провайдера). Следующее предложенное действие потребует подтверждения.",

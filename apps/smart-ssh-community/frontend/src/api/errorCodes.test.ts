@@ -525,7 +525,7 @@ describe("FILTER_RED_RISK_REQUIRES_CONFIRM (Spec 0092)", () => {
 });
 
 // Issue #109: Ein Kommando, das für die Secret-Pfad- bzw. sftp-server-Prüfung
-// zu lang oder zu tief verschachtelt ist, bekommt einen eigenen Code — der
+// zu lang oder zu komplex ist, bekommt einen eigenen Code — der
 // Dialog darf dann nicht behaupten, es lese eine Datei mit Zugangsdaten.
 describe("FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM (Issue #109)", () => {
   it("(de) zeigt den festgelegten Text", () => {
@@ -536,7 +536,7 @@ describe("FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM (Issue #109)", () => {
         "fallback",
       ),
     ).toBe(
-      "Kommando ist zu lang oder zu tief verschachtelt für eine Prüfung – erfordert immer Bestätigung",
+      "Kommando ist zu lang oder zu komplex für eine Prüfung – erfordert immer Bestätigung",
     );
   });
 
@@ -548,7 +548,7 @@ describe("FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM (Issue #109)", () => {
         "fallback",
       ),
     ).toBe(
-      "Command is too long or too deeply nested to be checked – always requires confirmation",
+      "Command is too long or too complex to be checked – always requires confirmation",
     );
   });
 });

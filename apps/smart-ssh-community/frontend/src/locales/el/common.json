@@ -682,7 +682,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Διαβάζει αρχείο με διαπιστευτήρια (π.χ. κλειδί SSH, .env, /etc/shadow) – απαιτεί πάντα επιβεβαίωση",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Μια προηγούμενη ενέργεια σε αυτή την απάντηση απορρίφθηκε – απαιτείται επιβεβαίωση",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Εκκινεί sftp-server (με sudo: πρόσβαση αρχείων με δικαιώματα root) – απαιτεί πάντα επιβεβαίωση",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Η εντολή είναι πολύ μεγάλη ή πολύ βαθιά ένθετη για έλεγχο – απαιτεί πάντα επιβεβαίωση",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Η εντολή είναι πολύ μεγάλη ή πολύ σύνθετη για έλεγχο – απαιτεί πάντα επιβεβαίωση",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Δεν ήταν δυνατή η λήψη της δεύτερης γνώμης AI – απαιτείται επιβεβαίωση",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Ο έλεγχος για εγχυμένες εντολές δεν ήταν δυνατό να εκτελεστεί – απαιτείται επιβεβαίωση",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Ο έλεγχος για εγχυμένες εντολές δεν ήταν δυνατό να εκτελεστεί (πρόβλημα παρόχου AI). Η επόμενη προτεινόμενη ενέργεια απαιτεί επιβεβαίωση.",

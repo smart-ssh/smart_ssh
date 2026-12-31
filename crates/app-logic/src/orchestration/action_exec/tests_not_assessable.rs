@@ -1,12 +1,13 @@
 //! Issue #109: Ein Kommando, das für die Secret-Pfad- bzw.
-//! `sftp-server`-Prüfung zu lang oder zu tief verschachtelt ist, wird
+//! `sftp-server`-Prüfung zu lang oder zu komplex ist, wird
 //! weiterhin bestätigt, aber mit eigenem Code
 //! (`FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM`) — der Dialog darf
 //! nicht behaupten, es lese eine Datei mit Zugangsdaten oder starte
 //! `sftp-server`.
 //!
-//! Die End-zu-End-Fälle laufen mit Allow-für-alles: Ohne die beiden Glieder
-//! landete das Kommando auf `AutoExec`.
+//! Die End-zu-End-Fälle laufen mit Allow-für-alles: Die Filter-Engine
+//! entscheidet `AutoExec`. Die bloße `sftp-server`-Erwähnung finge ohne das
+//! Glied noch die Rot-Stufe ab (Spec 0092).
 
 use ssh_manager_core::ai::AiEvent;
 use ssh_manager_core::filter::PolicyRules;
@@ -67,8 +68,9 @@ async fn decide(session: &Session, command: &str) -> (Decision, serde_json::Valu
     .expect("Dialog muss enden")
 }
 
-/// Vorbedingungen: die Beispiele landen ohne die beiden Glieder auf
-/// `AutoExec`, sind nicht rot, und die Prüfungen melden „nicht prüfbar".
+/// Vorbedingungen: die Filter-Engine entscheidet für die Beispiele
+/// `AutoExec`, keines ist daten-rot, nur die `sftp-server`-Erwähnung ist
+/// server-rot, und die Prüfungen melden „nicht prüfbar".
 #[tokio::test]
 async fn test_examples_reach_the_links_with_autoexec() {
     let engine = FilterEngine::new(AllowEverythingPolicyStore);
@@ -82,8 +84,16 @@ async fn test_examples_reach_the_links_with_autoexec() {
             "{command} muss mit Allow-Regel auf AutoExec landen, sonst prüft der Test nichts"
         );
         let assessment = RuleBasedRiskClassifier.classify(&command);
-        assert_ne!(assessment.server_risk, RiskLevel::Red, "{command}");
         assert_ne!(assessment.data_risk, RiskLevel::Red, "{command}");
+    }
+    // An unfinished `sftp-server` check is rated red (it must not be milder
+    // than a hit); the secret-path check does not raise the rating.
+    for (command, expected) in [
+        (too_nested_harmless(), false),
+        (too_nested_sftp_server_mention(), true),
+    ] {
+        let server_risk = RuleBasedRiskClassifier.classify(&command).server_risk;
+        assert_eq!(server_risk == RiskLevel::Red, expected, "{command}");
     }
     assert!(matches!(
         ssh_manager_core::risk::secret_path_read_reason(&too_nested_harmless()),
