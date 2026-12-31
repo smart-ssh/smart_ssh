@@ -16,12 +16,18 @@ written with POSIX tools.
 
 - The source is opened once; content, owner, group, mode and modification time
   are taken from that descriptor.
-- Linux with GNU `cp`: `cp --attributes-only --preserve=mode` between the two
-  descriptors sets mode and access control list.
+- Linux: `cp --attributes-only --preserve=mode` between the two descriptors
+  takes over the access control list. It runs while the copy is still empty,
+  because some GNU versions truncate the destination; owner, mode and time are
+  set with `chown`, `chmod` and `touch -r` after the copy is filled. A source
+  whose list `ls` shows is only accepted if this `cp` is GNU's and succeeded;
+  without a list any userland works.
 - BSD and macOS have no such way from a descriptor. A source with an access
-  control list fails the backup, and with it the write.
-- Other Linux userlands (`BusyBox`) use `chmod`. The list is lost there, as with
-  their `cp -p`.
+  control list fails the backup, and with it the write. The time is kept to the
+  second there.
+- Where `ls` shows no list (`BusyBox`), it is lost, as with their `cp -p`.
+- A list inherited from a default ACL of the parent directory is not removed
+  where the source has none (`setfacl` may be missing; `cp -p` leaves it too).
 - Extended attributes are not copied. The access time is not promised.
 
 ## Consequences

@@ -26,8 +26,8 @@ fn test_privileged_copy_body_has_limit_and_takes_paths_as_arguments() {
     );
 }
 
-/// Issue #1781: without a known size there is no `ulimit`; the copy still
-/// starts with the exclusive `mkdir` (issue #2029).
+/// Issue #1781: without a known size there is no `ulimit`; the script starts
+/// with the source path.
 #[test]
 fn test_privileged_copy_body_without_size_is_unbounded() {
     let body = privileged_copy_body(None);
@@ -423,6 +423,17 @@ fn test_privileged_copy_command_keeps_one_source_when_it_is_replaced() {
             .unwrap()
             .set_modified(past)
             .unwrap();
+        let original = std::fs::metadata(scratch.path("src")).unwrap().ino();
+        if cfg!(target_os = "linux") {
+            scratch.stub(
+                "stat",
+                &format!(
+                    "#!/bin/sh\nfor p; do :; done\n/usr/bin/stat -L -c %i \"$p\" > '{}'\n\
+                     exec /usr/bin/stat \"$@\"\n",
+                    scratch.str("asked")
+                ),
+            );
+        }
         scratch.stub(
             "cat",
             &format!(
@@ -435,6 +446,15 @@ fn test_privileged_copy_command_keeps_one_source_when_it_is_replaced() {
         assert!(!scratch.path("new").exists(), "{shell:?}: not replaced");
         let copy = std::fs::metadata(scratch.path("d/copy")).unwrap();
         assert_eq!(std::fs::read(scratch.path("d/copy")).unwrap(), b"old!");
+        // Owner and group look alike on both files, so the file `stat` was
+        // asked about is compared (the branch without `/proc` reads stdin).
+        if cfg!(target_os = "linux") {
+            assert_eq!(
+                std::fs::read_to_string(scratch.path("asked")).unwrap(),
+                format!("{original}\n"),
+                "{shell:?}"
+            );
+        }
         assert_eq!(copy.mode() & 0o7777, 0o600, "{shell:?}");
         assert_eq!(copy.modified().unwrap(), past, "{shell:?}");
     }
@@ -448,17 +468,20 @@ fn test_privileged_copy_command_is_private_while_it_is_filled() {
     use std::os::unix::fs::PermissionsExt;
     let scratch = Scratch::new();
     std::fs::write(scratch.path("src"), b"data").unwrap();
-    scratch.stub(
-        "cat",
-        &format!(
-            "#!/bin/sh\nls -ld . copy | cut -c1-10 > '{}'\nexec /bin/cat \"$@\"\n",
-            scratch.str("modes")
-        ),
-    );
+    // `cp` runs only where `/proc` is, before the mode is narrowed again.
+    for tool in ["cp", "cat"] {
+        scratch.stub(
+            tool,
+            &format!(
+                "#!/bin/sh\nls -ld . copy | cut -c1-10 >> '{}'\nexec /bin/{tool} \"$@\"\n",
+                scratch.str("modes")
+            ),
+        );
+    }
     assert_eq!(scratch.copy(&scratch.str("src"), 4), Some(0));
     assert_eq!(
         std::fs::read_to_string(scratch.path("modes")).unwrap(),
-        "drwx------\n-rw-------\n"
+        "drwx------\n-rw-------\n".repeat(if cfg!(target_os = "linux") { 2 } else { 1 })
     );
     let dir = std::fs::metadata(scratch.path("d")).unwrap();
     assert_eq!(dir.permissions().mode() & 0o777, 0o711);
@@ -815,6 +838,10 @@ fn test_privileged_steps_work_in_own_directory() {
         assert_eq!(scratch.run(&remove), Some(0), "{shell:?}");
         assert!(!scratch.path("d").exists() && scratch.path("backup").exists());
         assert_eq!(scratch.run(&remove), Some(0), "{shell:?}");
+        // A directory whose copy was never created is removed too.
+        make_private_dir(&scratch.path("d"));
+        assert_eq!(scratch.run(&remove), Some(0), "{shell:?}");
+        assert!(!scratch.path("d").exists(), "{shell:?}");
     }
 }
 
@@ -844,4 +871,85 @@ fn test_privileged_steps_refuse_a_copy_that_is_not_a_regular_file() {
             "symlink: {symlink}"
         );
     }
+}
+
+/// Issue #2029: some versions of GNU `cp` empty the destination of
+/// `--attributes-only`, so it must not run on a filled copy.
+#[cfg(unix)]
+#[test]
+fn test_privileged_copy_command_keeps_the_content_with_a_truncating_cp() {
+    let scratch = Scratch::new();
+    std::fs::write(scratch.path("src"), b"data").unwrap();
+    scratch.stub(
+        "cp",
+        "#!/bin/sh\nfor p; do :; done\n: > \"$p\"\nexec /bin/cp \"$@\"\n",
+    );
+    assert_eq!(scratch.copy(&scratch.str("src"), 4), Some(0));
+    assert_eq!(std::fs::read(scratch.path("d/copy")).unwrap(), b"data");
+}
+
+/// Issue #2029: a `cp` without `--attributes-only` (older GNU, other tools)
+/// still backs up a source without an access control list.
+#[cfg(unix)]
+#[test]
+fn test_privileged_copy_command_works_without_attributes_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    std::fs::write(scratch.path("src"), b"data").unwrap();
+    std::fs::set_permissions(scratch.path("src"), std::fs::Permissions::from_mode(0o751)).unwrap();
+    scratch.stub("cp", "#!/bin/sh\nexit 1\n");
+    assert_eq!(scratch.copy(&scratch.str("src"), 4), Some(0));
+    let copy = std::fs::metadata(scratch.path("d/copy")).unwrap();
+    assert_eq!(copy.permissions().mode() & 0o7777, 0o751);
+    assert_eq!(std::fs::read(scratch.path("d/copy")).unwrap(), b"data");
+}
+
+/// Issue #2029: a source with an access control list is only accepted when
+/// GNU `cp` carried the list over: a `cp` that fails, or another one that
+/// reports success, fails the copy before any content is written.
+#[cfg(target_os = "linux")]
+#[test]
+fn test_privileged_copy_command_refuses_an_acl_without_gnu_cp() {
+    for (case, cp) in [
+        ("no --attributes-only", "#!/bin/sh\nexit 1\n"),
+        (
+            "not GNU",
+            "#!/bin/sh\ncase $1 in --version) echo 'cp (uutils coreutils) 0.1';; esac\n",
+        ),
+    ] {
+        let scratch = Scratch::new();
+        std::fs::write(scratch.path("src"), b"data").unwrap();
+        if !set_named_user_acl(&scratch.path("src")) {
+            eprintln!("skipped: no ACL support in the temporary directory");
+            return;
+        }
+        scratch.stub("cp", cp);
+        assert_eq!(
+            scratch.copy(&scratch.str("src"), 4),
+            Some(EXIT_ACL_NOT_KEPT),
+            "{case}"
+        );
+        assert_eq!(
+            std::fs::read(scratch.path("d/copy")).unwrap(),
+            b"",
+            "{case}"
+        );
+    }
+}
+
+/// Issue #2029: attributes are only changed through a `/proc` path that is the
+/// file at the copy name.
+#[cfg(target_os = "linux")]
+#[test]
+fn test_privileged_copy_command_refuses_a_descriptor_path_that_is_not_the_copy() {
+    let scratch = Scratch::new();
+    std::fs::write(scratch.path("src"), b"data").unwrap();
+    let body = privileged_copy_body(Some(4)).replace("t=/proc/$$/fd/3", "t=/dev/null");
+    assert!(body.contains("t=/dev/null"), "{body}");
+    let code = scratch.run(&sh_command_with_data_args(
+        &body,
+        &[&scratch.str("d"), "copy", &scratch.str("src")],
+    ));
+    assert_eq!(code, Some(EXIT_PRIVATE_DIR_REPLACED));
+    assert_eq!(std::fs::read(scratch.path("d/copy")).unwrap(), b"");
 }

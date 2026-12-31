@@ -76,40 +76,61 @@ const COPY_IS_ABSENT_OR_REGULAR_FILE: &str =
 const OPENED_A_REGULAR_FILE: &str =
     "{ [ -f /dev/fd/3 ] || [ \"$(stat -f %HT <&3 2>/dev/null)\" = \"Regular File\" ]; }";
 
-/// Fails with [`EXIT_ACL_NOT_KEPT`] unless the source `$src` has no access
-/// control list: `ls -e` prints the entries on macOS, and `ls` marks a list
-/// with `+` after the mode elsewhere (FreeBSD has no `-e`; macOS may show `@`
-/// instead of `+`). `ls` needs the name, so the name must still be the open
-/// source (descriptor 4) afterwards. A name that is swapped away and back
-/// between the two is not noticed.
-const REFUSE_SOURCE_ACL: &str =
-    "{ l=$(ls -ldLe -- \"$src\" 2>/dev/null || ls -ldL -- \"$src\") || exit $?; \
-     case ${l%% *} in *+*) exit 97;; esac; \
-     ! printf \"%s\\n\" \"$l\" | grep -q \"^ [0-9][0-9]*: \" || exit 97; \
-     [ \"$(stat -L -f %d:%i -- \"$src\")\" = \"$(stat -f %d:%i <&4)\" ] || exit 97; }";
+/// The step before the copy (descriptor 3) is filled: it takes over the access
+/// control list of the source (descriptor 4), or fails with
+/// [`EXIT_ACL_NOT_KEPT`] where the list would be lost.
+///
+/// Where `/proc` has the shell's descriptors (Linux), `cp --attributes-only` is
+/// tried between the two, which sets the mode and the list; `chmod` alone would
+/// turn a list into wider group access, because the group bits of a file with a
+/// list are its mask. It runs while the copy is still empty, because some
+/// versions of GNU `cp` truncate the destination. A source with a list is only
+/// accepted if that `cp` is GNU's and succeeded. The path under `/proc` must be
+/// the file at the copy name `$2`, else the script ends with
+/// [`EXIT_PRIVATE_DIR_REPLACED`]. Without a list a `cp` that
+/// cannot do this is fine, `chmod` sets the mode later
+/// ([`APPLY_SOURCE_ATTRIBUTES`]). `BusyBox` `ls` shows no list, so there it is
+/// lost. The mode is then narrowed to 600 until the copy is complete. A list
+/// the copy inherited from a parent directory is not removed where the source
+/// has none.
+///
+/// Elsewhere (BSD, macOS) a source with a list is refused: `ls -e` prints the
+/// entries on macOS, and `ls` marks a list with `+` after the mode elsewhere
+/// (FreeBSD has no `-e`; macOS may show `@` instead of `+`). `ls` needs the
+/// name, so the name must still be the open source afterwards. A name that is
+/// swapped away and back between the two is not noticed.
+fn keep_or_refuse_source_acl() -> String {
+    format!(
+        "if [ -d /proc/self/fd ]; then t=/proc/$$/fd/3 r=/proc/$$/fd/4; \
+         [ \"$t\" -ef \"$2\" ] || exit {EXIT_PRIVATE_DIR_REPLACED}; \
+         l=$(ls -ldL -- \"$r\") || exit $?; \
+         cp --attributes-only --preserve=mode \"$r\" \"$t\" 2>/dev/null; c=$?; \
+         case ${{l%% *}} in *+*) [ $c = 0 ] && cp --version | grep -q \"GNU coreutils\" || exit {EXIT_ACL_NOT_KEPT};; esac; \
+         chmod 600 \"$t\"; \
+         else l=$(ls -ldLe -- \"$src\" 2>/dev/null || ls -ldL -- \"$src\") || exit $?; \
+         case ${{l%% *}} in *+*) exit {EXIT_ACL_NOT_KEPT};; esac; \
+         ! printf \"%s\\n\" \"$l\" | grep -q \"^ [0-9][0-9]*: \" || exit {EXIT_ACL_NOT_KEPT}; \
+         [ \"$(stat -L -f %d:%i -- \"$src\")\" = \"$(stat -f %d:%i <&4)\" ] || exit {EXIT_ACL_NOT_KEPT}; fi"
+    )
+}
 
-/// Gives the copy (descriptor 3, name `$2`) the owner, group, mode and
+/// Gives the filled copy (descriptor 3, name `$2`) the owner, group, mode and
 /// modification time of the source, all read from descriptor 4, so from the
 /// same file as the content even if the name `$src` was replaced meanwhile.
 ///
-/// Where `/proc` has the shell's descriptors (Linux), the changes go to the
-/// open copy itself. With GNU `cp` the mode is set by `cp --attributes-only`,
-/// which carries the access control list over as well; `chmod` alone would
-/// turn a list into wider group access, because the group bits of a file with a
-/// list are its mask. Other userlands (`BusyBox`, whose `cp -p` drops the list
-/// too) use `chmod`, so there the list is lost.
+/// Where `/proc` has the shell's descriptors, the changes go to the open copy
+/// itself (`$t` and `$r`, set by [`keep_or_refuse_source_acl`]). On a copy
+/// with an access control list `chmod` with the source's mode restores the
+/// source's mask.
 ///
-/// Elsewhere (BSD, macOS) a source with a list is refused
-/// ([`REFUSE_SOURCE_ACL`]), and the changes go to the copy name with `-h`,
-/// which changes a symlink instead of following it; the time is kept to the
-/// second. `stat -f` without a file name reads standard input.
+/// Elsewhere the changes go to the copy name with `-h`, which changes a symlink
+/// instead of following it; the time is kept to the second. `stat -f` without a
+/// file name reads standard input.
 ///
-/// The owner comes first because `chown` clears the set-id bits.
-const APPLY_SOURCE_ATTRIBUTES: &str = "if [ -d /proc/self/fd ]; then t=/proc/$$/fd/3 r=/proc/$$/fd/4; \
+/// The owner comes before the mode because `chown` clears the set-id bits.
+const APPLY_SOURCE_ATTRIBUTES: &str = "if [ -d /proc/self/fd ]; then \
      a=$(stat -L -c \"%u:%g %a\" \"$r\") && \
-     chown \"${a% *}\" \"$t\" && \
-     if cp --version 2>/dev/null | grep -q coreutils; then cp --attributes-only --preserve=mode \"$r\" \"$t\"; \
-     else chmod \"${a#* }\" \"$t\"; fi && touch -r \"$r\" \"$t\"; \
+     chown \"${a% *}\" \"$t\" && chmod \"${a#* }\" \"$t\" && touch -r \"$r\" \"$t\"; \
      else a=$(stat -f \"%u:%g %Mp%Lp\" <&4) && \
      m=$(TZ=UTC0 stat -f %Sm -t %Y%m%d%H%M.%S <&4) && \
      chown -h \"${a% *}\" \"$2\" && chmod -h \"${a#* }\" \"$2\" && TZ=UTC0 touch -h -t \"$m\" \"$2\"; fi";
@@ -121,19 +142,21 @@ const APPLY_SOURCE_ATTRIBUTES: &str = "if [ -d /proc/self/fd ]; then t=/proc/$$/
 /// with mode 700, so nobody else can reach the copy while it is filled, also
 /// where a default access control list of the parent overrides the umask. The
 /// script then enters and checks the directory ([`ENTER_OWN_DIR`],
-/// [`DIR_IS_EMPTY`]), opens the source once (descriptor 4; content and
-/// attributes are read from it alone), creates the copy exclusively (`set -C`,
-/// `umask 077`, [`OPENED_A_REGULAR_FILE`]), fills it with `cat`, applies the
-/// attributes ([`APPLY_SOURCE_ATTRIBUTES`]) and only then opens the directory
-/// to 711, so that the SFTP user may look up the known name but not create
+/// [`DIR_IS_EMPTY`]), opens the source once (descriptor 4; content, owner,
+/// group, mode and time are read from it), creates the copy exclusively (`set -C`,
+/// `umask 077`, [`OPENED_A_REGULAR_FILE`]), takes over or refuses the access
+/// control list ([`keep_or_refuse_source_acl`]), fills the copy with `cat`,
+/// applies the attributes ([`APPLY_SOURCE_ATTRIBUTES`]) and only then opens the
+/// directory to 711, so that the SFTP user may look up the known name but not create
 /// anything. A failed `mkdir` ends the script with
 /// [`EXIT_PRIVATE_DIR_EXISTS`], a failed check of the directory or of the new
 /// file with [`EXIT_PRIVATE_DIR_REPLACED`]. The redirects are on a brace group,
 /// not on `exec`: a failed `exec` redirect ends a POSIX shell at once, and the
 /// script has to tell an entry already at the name (status 155) from a file it
 /// could not create (the shell's status, cleaned up like any failure). The
-/// source is opened first, so one that cannot be opened creates nothing. A
-/// relative source is made absolute first.
+/// source is opened before the copy, so one that cannot be opened creates no
+/// copy; the cleanup removes the directory. A relative source is made absolute
+/// first.
 ///
 /// With a known `old_size` the copy runs under `ulimit -f` of `old_size` plus
 /// one probe byte (rounded up to whole blocks), so a file that grew or is
@@ -153,13 +176,14 @@ fn privileged_copy_body(old_size: Option<u64>) -> String {
         ),
         None => (String::new(), String::new()),
     };
+    let keep_acl = keep_or_refuse_source_acl();
     format!(
         "sudo -S sh -c '{limit}src=$3; case \"$src\" in /*) ;; *) src=$PWD/$src;; esac; \
          {{ mkdir -m 700 -- \"$1\" || exit {EXIT_PRIVATE_DIR_EXISTS}; }} && \
          {{ {ENTER_OWN_DIR} && {DIR_IS_EMPTY} || exit {EXIT_PRIVATE_DIR_REPLACED}; }} && \
          set -C && umask 077 && o= && \
          {{ {OPENED_A_REGULAR_FILE} || exit {EXIT_PRIVATE_DIR_REPLACED}; o=1; \
-         {{ [ -d /proc/self/fd ] || {REFUSE_SOURCE_ACL}; }} && \
+         {{ {keep_acl}; }} && \
          {{ cat <&4 >&3 || {{ s=$?; {too_large}exit $s; }}; }} && \
          {APPLY_SOURCE_ATTRIBUTES} && chmod 711 .; }} 4<\"$src\" 3>\"$2\"; s=$?; \
          [ \"$o\" ] || {{ [ ! -e \"$2\" ] && [ ! -L \"$2\" ]; }} || exit {EXIT_PRIVATE_DIR_REPLACED}; exit $s' sh \"$1\" \"$2\" \"$3\""
@@ -191,9 +215,9 @@ fn privileged_copy_command(path: &str, dir: &str, name: &str, old_size: Option<u
 /// beyond them, the copy is still created exclusively, but an entry added to
 /// the directory later could be linked or removed. The SFTP check below reads
 /// the copy through its path again; it compares attributes, not content.
-/// Only the final `rmdir` and the `ln` target `backup` resolve a path again;
-/// `rmdir` removes nothing but an empty directory, and `backup` is the name the
-/// user asked for.
+/// The final `rmdir`, the `ln` target `backup` and the removal of a stray link
+/// resolve a path again; `rmdir` removes nothing but an empty directory, and
+/// `backup` is the name the user asked for.
 /// `ln` without `-f` fails on an existing file or symlink and `-n` keeps it
 /// from descending into a symlink to a directory. Without `-T` an existing
 /// real directory is not refused but receives the link as an entry named like

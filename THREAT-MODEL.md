@@ -172,14 +172,19 @@ the proposed command or path text as is**, without redaction
   content is copied with `cat` under `ulimit -f`, with the limit derived from
   the file's reported size, so a file that grows or is endless cannot fill the
   server disk. Attributes are applied to the open copy where `/proc` offers the
-  descriptors, else to the name with `-h` (no symlink following). The copy must
-  not grant more than the source: where GNU `cp` is available it carries the
-  source's ACL over; without `/proc` (BSD, macOS) a source with an ACL fails the
-  backup. That ACL check looks the source up by name and compares it with the
-  open file afterwards, so a name swapped away and back in between is not
-  noticed. Not covered: other Linux userlands (BusyBox) drop the ACL, as their
-  `cp -p` does, and the group bits of the copy are then the ACL mask, which can
-  be wider than the source's group entry. Extended attributes are not copied.
+  descriptors (only after the `/proc` path proved to be the file at the copy
+  name), else to the name with `-h` (no symlink following). A source ACL is
+  carried over by GNU `cp`, run while the copy is still empty; where `ls` shows
+  a list and that step is not GNU `cp` or fails, and without `/proc` (BSD,
+  macOS) for any listed ACL, the backup fails. The check without `/proc` looks
+  the source up by name and compares it with the open file afterwards, so a name
+  swapped away and back in between is not noticed. Not covered: a Linux
+  userland whose `ls` shows no ACL (BusyBox) drops it, as its `cp -p` does, and
+  the group bits of the copy are then the ACL mask, which can be wider than the
+  source's group entry. A default ACL of the parent directory is inherited by
+  the copy and stays where the source has no ACL, so the accounts it names can
+  get up to the source's group rights on the backup (`cp -p` does the same).
+  Extended attributes are not copied.
   Every later step (link, cleanup) enters and checks the directory like the copy
   step (without the emptiness check) and requires the copy to be a regular file
   and no symlink (the cleanup also accepts that there is none).

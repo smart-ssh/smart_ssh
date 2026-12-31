@@ -257,20 +257,26 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    dort schon irgendein Eintrag, bricht das Backup ab und lässt ihn
    unangetastet). Darin wird auch die Kopie selbst exklusiv angelegt: Liegt
    unter ihrem Namen schon etwas, auch ein Symlink, wird nichts
-   hineingeschrieben. Solange die Kopie gefüllt wird, kann nur root das
-   Verzeichnis betreten; danach dürfen andere darin den bekannten Namen
+   hineingeschrieben. Solange die Kopie gefüllt wird, kann nach den
+   Rechte-Bits nur root das Verzeichnis betreten; danach dürfen andere darin den bekannten Namen
    nachschlagen, aber nichts anlegen. Inhalt, Rechte, Eigentümer, Gruppe und
    Änderungszeit stammen aus derselben, einmal geöffneten Originaldatei, auch
    wenn ihr Name während des Kopierens ersetzt wird. Die Zugriffszeit und
    erweiterte Attribute werden nicht zugesichert.
    Für ACLs gilt: Mit GNU-Werkzeugen unter Linux übernimmt die Kopie die ACL
-   der Originaldatei. Auf Systemen ohne `/proc` (macOS, BSD) bricht das Backup
-   bei einer Originaldatei mit ACL ab, und die Datei bleibt unverändert; ein
-   Austausch des Namens genau während dieser Prüfung, der wieder
-   zurückgenommen wird, fällt nicht auf. Mit anderen Werkzeugen unter Linux
-   (BusyBox) geht die ACL verloren, wie schon bei deren `cp -p`; die
-   Gruppenrechte der Kopie entsprechen dann der ACL-Maske und können weiter
-   reichen als die der Originaldatei.
+   der Originaldatei. Kann das Werkzeug unter Linux eine angezeigte ACL nicht
+   übernehmen (älteres oder anderes `cp`), bricht das Backup ab, und die Datei
+   bleibt unverändert; ohne ACL gelingt es. Auf Systemen ohne `/proc` (macOS,
+   BSD) bricht das Backup bei jeder Originaldatei mit ACL ab; die
+   Änderungszeit bleibt dort auf die Sekunde erhalten. Ein Austausch des
+   Namens während dieser Prüfung bricht das Backup ab, außer er wird vor ihrem
+   Ende zurückgenommen. Zeigt `ls` unter Linux keine ACL an (BusyBox), geht sie
+   verloren, wie schon bei deren `cp -p`; die Gruppenrechte der Kopie
+   entsprechen dann der ACL-Maske und können weiter reichen als die der
+   Originaldatei. Eine Default-ACL des übergeordneten Ordners erbt die Kopie;
+   hat die Originaldatei keine ACL, bleiben diese Einträge, und die dort
+   genannten Konten können bis zu den Gruppenrechten der Originaldatei auf das
+   Backup zugreifen (wie bei `cp -p`).
    Die Schritte zum Kopieren, Linken und Entfernen von Kopie und Verzeichnis
    arbeiten nur in einem Verzeichnis, das root gehört, für Gruppe und Andere
    weder les- noch schreibbar ist und beim Kopieren leer ist; zum Linken und
