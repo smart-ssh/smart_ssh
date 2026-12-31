@@ -620,6 +620,11 @@ async fn test_reconnect_keeps_session_id_and_ai_context_and_replaces_transport()
     let history_len = session.ai.context.lock().await.history.len();
     connector.push(connected(&new_closed));
     let (elevated, grants) = registry_pair();
+    // Issue #2241: terminals of the old connection; dropping the seats stands
+    // for actors that have ended.
+    drop(app_logic::session::Terminals::seat_for_tests(&session));
+    drop(app_logic::session::Terminals::seat_for_tests(&session));
+    assert_eq!(session.conn.terminals.ids().len(), 2);
 
     reconnect_session_inner(
         app.handle(),
@@ -634,6 +639,7 @@ async fn test_reconnect_keeps_session_id_and_ai_context_and_replaces_transport()
 
     let after = fx.state.sessions.get(session_id).unwrap();
     assert!(Arc::ptr_eq(&session, &after), "same session object and id");
+    assert!(after.conn.terminals.ids().is_empty(), "old terminals ended");
     assert_eq!(
         *after.conn.status.lock().unwrap(),
         ConnectionStatus::Connected
