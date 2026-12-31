@@ -84,7 +84,7 @@ pub struct AiConfig {
     /// `crate::compaction::model_context_window_tokens`, analog zu
     /// [`SessionProvider::label`] (ein während der Sitzung geänderter aktiver
     /// Provider greift wie dort erst bei der nächsten `connect()`). `0` ohne
-    /// Provider: dann wird nie eine Anfrage kompaktiert.
+    /// Provider; dann wird keine Anfrage gebaut und daher nie kompaktiert.
     pub model_context_window_tokens: usize,
     /// Spec 0057, §2: die aktuelle rollierende Zusammenfassung alter,
     /// bereits aus dem KI-Kontext verdichteter Gesprächsrunden — `None`,

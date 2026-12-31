@@ -142,8 +142,10 @@ async fn deny_when_asked(
 
 #[tokio::test]
 async fn test_red_risk_and_second_opinion_decide_the_same_without_a_chat_provider() {
-    // Red by the rules, and red only by the second opinion.
-    for command in ["rm -rf /var/lib/data", "uptime"] {
+    // `wipefs` is red by the rules without being hard-blacklisted, so the
+    // red-risk setting applies to it. `uptime` is red only by the second
+    // opinion (and confirmed as an MCP action anyway).
+    for command in ["wipefs -a /dev/sdb", "uptime"] {
         let with = decide_mcp_command(true, command).await;
         let without = decide_mcp_command(false, command).await;
 
