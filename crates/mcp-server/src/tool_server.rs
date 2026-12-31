@@ -77,13 +77,13 @@ fn lookup_error_to_tool_result(err: LookupError) -> CallToolResult {
 
 fn outcome_to_tool_result(outcome: ActionOutcome) -> CallToolResult {
     match outcome {
-        ActionOutcome::Approved { summary } => {
+        ActionOutcome::Approved { summary, .. } => {
             CallToolResult::success(vec![ContentBlock::text(summary)])
         }
         ActionOutcome::Rejected { reason } | ActionOutcome::Denied { reason } => {
             CallToolResult::error(vec![ContentBlock::text(format!("Abgelehnt: {reason}"))])
         }
-        ActionOutcome::Failed { message } => CallToolResult::error(vec![ContentBlock::text(
+        ActionOutcome::Failed { message, .. } => CallToolResult::error(vec![ContentBlock::text(
             format!("Fehlgeschlagen: {message}"),
         )]),
     }
@@ -126,7 +126,7 @@ async fn resolve_pending_decision(
         Ok(done) => match done.clone() {
             Some(Ok(ActionOutcome::Rejected { reason })) => PendingDecision::Rejected { reason },
             Some(Ok(ActionOutcome::Denied { reason })) => PendingDecision::Denied { reason },
-            Some(Ok(ActionOutcome::Failed { message })) => PendingDecision::Failed { message },
+            Some(Ok(ActionOutcome::Failed { message, .. })) => PendingDecision::Failed { message },
             Some(Err(err)) => PendingDecision::Failed {
                 message: err.to_string(),
             },

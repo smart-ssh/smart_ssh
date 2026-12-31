@@ -123,7 +123,8 @@ enum DrainEnd {
     Closed,
     /// The message stream ended without a `Close`, e.g. the session went away.
     StreamEnded,
-    /// Cancelled, or stopped at the output cap (the result is marked truncated).
+    /// Cancelled, or stopped at the output cap (the result is marked truncated;
+    /// an exit status received before the stop is kept).
     Stopped,
 }
 

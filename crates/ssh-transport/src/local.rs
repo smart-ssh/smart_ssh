@@ -435,13 +435,11 @@ impl LocalTransport {
         let output = CommandOutput {
             stdout,
             stderr,
-            // Unix: das Beenden per Signal (Cap/Lese-Fehler) statt eines
-            // regulären Exits — `status.code()` ist dann `None`, der
-            // Exit-Code geht beim Cap-Abbruch also verloren (identisch zum
-            // Remote-Pfad, dessen `ExitStatus`-Nachricht beim Cap ebenfalls
-            // nie mehr eintrifft). Kein Datenverlust-Problem, da `truncated`
-            // dieselbe "unvollständig, nicht vertrauenswürdig als vollständiges
-            // Ergebnis" ohnehin trägt.
+            // A run stopped at the cap has no trustworthy exit code (as on
+            // the remote path, which keeps a status received before the
+            // cap): on Unix this is `None` if the kill ended the shell, or
+            // the status the shell had exited with before; on Windows it can
+            // be the kill's code. `truncated` marks the result as incomplete.
             exit_code: status.code(),
             truncated,
         };
