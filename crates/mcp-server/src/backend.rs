@@ -83,8 +83,10 @@ pub enum ActionOutcome {
 /// to log and to hand to an extension next to the formatted result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CommandOutcomeDetails {
-    /// The exit code the command reported; `None` unless it
-    /// [`Completed`](CommandEnd::Completed) with one (no status).
+    /// The exit code of the run; `None` unless it
+    /// [`Completed`](CommandEnd::Completed) and its result carries one. Not
+    /// trustworthy for a run stopped at the output cap (see
+    /// [`CommandEnd::Completed`]).
     pub exit_code: Option<i64>,
     pub end: CommandEnd,
 }
@@ -93,12 +95,15 @@ pub struct CommandOutcomeDetails {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandEnd {
     /// The command produced a result; `exit_code` says how it went. It is
-    /// `None` when the result has no status: typically a run the app stopped
-    /// at the output cap, or one whose SSH stream ended without a status. A
-    /// run stopped at the cap can still carry a code (the local pseudo-server
-    /// reports the status of the killed process on some platforms). Such runs
-    /// are not told apart from a normal end here; the result text says when
-    /// the output was truncated.
+    /// `None` when the result has no status, for example when the SSH stream
+    /// ended without one.
+    ///
+    /// A run the app stopped at the output cap is also reported as
+    /// `Completed`, and its `exit_code` is not trustworthy, locally or
+    /// remotely: it may be `None`, the code of the kill, or a status that was
+    /// already reported before the cap. These values do not tell such a run
+    /// apart from a normal end, so check the result text for truncation. The
+    /// command's own output can imitate that notice.
     Completed,
     /// The user stopped it (the app's stop button or
     /// [`ApprovedCommand::cancel`](crate::extension::ApprovedCommand::cancel)).

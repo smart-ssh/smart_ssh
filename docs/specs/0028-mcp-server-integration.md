@@ -352,18 +352,22 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   wie die Live-Anzeige, Spec 0106), das spätere Endergebnis (geschwärzt und
   gefenct wie beim eingebauten Tool), das Ende des Kommandos als strukturierte
   Angabe und das Abbrechen (derselbe Weg wie der Stopp-Knopf, Spec 0027). Die
-  strukturierte Angabe nennt die Art des Endes – beendet (mit dem Exit-Code, sofern der Lauf einen meldet;
-  ein Lauf, dessen Verbindung ohne Status endet, gilt als beendet ohne
-  Exit-Code; ein Lauf, den die App an der Ausgabegrenze stoppt, ebenfalls,
-  außer das lokale Pseudo-System meldet für den beendeten Prozess einen Code –
-  dann steht dieser dort),
-  vom Nutzer abgebrochen (nie mit Exit-Code), Zeitüberschreitung des Servers
-  oder ohne Ergebnis (Fehler vor oder während des Laufs, geschlossene
-  Sitzung) – und kommt nicht aus dem Ergebnistext; sie enthält weder Ausgabe
-  noch Serverdaten. Der Ergebnistext selbst bleibt unverändert. Ein Abbruch, der nach der Genehmigung, aber vor dem
-  eigentlichen Start eintrifft (z. B. während der Passwortabfrage für `sudo`),
-  geht nicht verloren: Das Kommando wird beim Start sofort abgebrochen. Liefert die erste Erweiterung eine Antwort, ist das
-  die Antwort des Tool-Aufrufs; das Kommando läuft weiter, und der Zugriff
+  strukturierte Angabe nennt die Art des Endes – beendet (mit dem Exit-Code,
+  sofern der Lauf einen meldet; ein Lauf, dessen Verbindung ohne Status endet,
+  gilt als beendet ohne Exit-Code), vom Nutzer abgebrochen (nie mit
+  Exit-Code), Zeitüberschreitung des Servers oder ohne Ergebnis (Fehler vor
+  oder während des Laufs, geschlossene Sitzung) – und kommt nicht aus dem
+  Ergebnistext; sie enthält weder Ausgabe noch Serverdaten. Ein Lauf, den die
+  App an der Ausgabegrenze stoppt, gilt ebenfalls als beendet; sein Exit-Code
+  ist lokal wie auf entfernten Servern nicht verlässlich: Er kann fehlen, vom
+  Beenden durch die App stammen oder schon vor der Grenze gemeldet worden
+  sein. Ob die Ausgabe abgeschnitten wurde, steht nur im Ergebnistext und ist
+  dort zu prüfen; die Ausgabe des Kommandos kann diesen Hinweis nachahmen. Der
+  Ergebnistext selbst bleibt unverändert. Ein Abbruch, der nach der
+  Genehmigung, aber vor dem eigentlichen Start eintrifft (z. B. während der
+  Passwortabfrage für `sudo`), geht nicht verloren: Das Kommando wird beim
+  Start sofort abgebrochen. Liefert die erste Erweiterung eine Antwort, ist
+  das die Antwort des Tool-Aufrufs; das Kommando läuft weiter, und der Zugriff
   bleibt auch nach dem Aufruf gültig. Liefert keine eine Antwort, wartet der
   Server wie bisher auf das Ergebnis. Der Haken wird nicht für abgelehnte,
   vom Filter gesperrte oder unentschiedene Aktionen aufgerufen, nur einmal je
