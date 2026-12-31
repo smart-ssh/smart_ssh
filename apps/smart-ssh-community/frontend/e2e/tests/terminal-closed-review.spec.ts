@@ -6,8 +6,8 @@ import { openSession } from "../support/session";
 // Issue #2241: a shell that ends closes only its terminal.
 test.describe("terminal closed", () => {
   test("offers a new terminal and opens it with a new id", async ({ app }) => {
-    // Three resize-and-screenshot rounds: too long for the default under load.
-    test.setTimeout(90_000);
+    // Two states, each with three resize-and-screenshot rounds: too long for the default under load.
+    test.setTimeout(150_000);
     await app.launch(populated());
     const sessionId = await openSession(app, "web-1");
     const page = app.page;
@@ -45,5 +45,15 @@ test.describe("terminal closed", () => {
     await expect.poll(async () => (await opened()).length).toBe(2);
     expect((await opened())[1]).not.toBe(terminalId);
     await expect(closed).toBeHidden();
+  
+    // A refused shell: the error stands in the terminal, the button returns.
+    await app.emit("terminal-ended", { sessionId, terminalId: (await opened())[1] });
+    await app.setCommand("open_terminal", {
+      error: { message: "The server refused the shell request", code: null },
+    });
+    await newTerminal.click();
+    await expect.poll(async () => (await opened()).length).toBe(3);
+    await expect(newTerminal).toBeVisible();
+    await captureScreen(page, "session-terminal-refused", showTerminal);
   });
 });
