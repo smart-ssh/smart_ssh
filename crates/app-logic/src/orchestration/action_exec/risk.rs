@@ -281,7 +281,7 @@ pub(super) fn transform_named_secrets(
     scope: Option<&ssh_manager_core::outgoing::ServerScope>,
     action: &AiAction,
     preview: Option<&str>,
-) -> Option<ssh_manager_core::outgoing::SecretIds> {
+) -> Option<crate::orchestration::outgoing::NamedSecrets> {
     use crate::orchestration::outgoing::named_secrets;
     use ssh_manager_core::outgoing::OutgoingKind;
     match action {

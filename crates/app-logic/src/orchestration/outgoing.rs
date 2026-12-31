@@ -69,16 +69,40 @@ pub(crate) fn marks_text(
     transform.requires_confirmation(scope, kind, text)
 }
 
+/// The stored secrets a transform named at a decision (issue #2260).
+/// `Debug` shows only the counts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NamedSecrets {
+    /// Named for the text or, for a command, its preview: what the send is
+    /// checked against.
+    pub(crate) with_preview: SecretIds,
+    /// Named for the text itself: the most an edit of it can take over.
+    pub(crate) of_text: SecretIds,
+}
+
+impl NamedSecrets {
+    /// What the confirmation of `self` covers for an edited command that names
+    /// `edited`: only secrets named for the original text itself, not ones
+    /// named only for its preview.
+    pub(crate) fn for_edit(&self, edited: Option<&NamedSecrets>) -> NamedSecrets {
+        let edited = edited.cloned().unwrap_or_default();
+        NamedSecrets {
+            with_preview: self.of_text.intersection(&edited.with_preview),
+            of_text: self.of_text.intersection(&edited.of_text),
+        }
+    }
+}
+
 /// The stored secrets the transform names for `text` and, for a command, its
-/// preview (issue #2260); the decision records them next to the yes/no mark.
-/// `None` without a transform or scope, or when the transform names none.
+/// preview; the decision records them next to the yes/no mark. `None` without
+/// a transform or scope, or when the transform names none.
 pub(crate) fn named_secrets(
     session: &Session,
     scope: Option<&ServerScope>,
     kind: OutgoingKind,
     text: &str,
     preview: Option<&str>,
-) -> Option<SecretIds> {
+) -> Option<NamedSecrets> {
     let (Some(transform), Some(scope)) = (session.safety.outgoing_transform.as_ref(), scope) else {
         return None;
     };
@@ -86,7 +110,11 @@ pub(crate) fn named_secrets(
     let of_preview = preview
         .filter(|_| kind == OutgoingKind::Command)
         .and_then(|p| transform.secret_ids(scope, OutgoingKind::Command, p));
-    join_secret_ids(of_text, of_preview)
+    let with_preview = join_secret_ids(of_text.clone(), of_preview)?;
+    Some(NamedSecrets {
+        with_preview,
+        of_text: of_text.unwrap_or_default(),
+    })
 }
 
 /// The mark rule of the decision (issue #1855): a text counts as marked when
@@ -168,12 +196,13 @@ pub(crate) struct EvaluatedOutgoing {
     /// stored secret); carried out of that chain, not asked again. Checked
     /// against what the preparation actually inserts, see [`prepare_for_send`].
     pub(crate) confirm_asked: bool,
-    /// The stored secrets the transform named for the text when the decision
-    /// was made (issue #2260; `None`: the transform names none, only
-    /// `confirm_asked` applies). The confirmation covers exactly these: a
-    /// preparation that inserts another one, or inserts secrets without
-    /// naming them, is refused. Fewer is fine. `Debug` shows only the count.
-    pub(crate) confirmed_secrets: Option<SecretIds>,
+    /// The stored secrets the transform named when the decision was made
+    /// (issue #2260). The confirmation covers exactly
+    /// [`NamedSecrets::with_preview`]: a preparation that inserts another one,
+    /// or inserts secrets without naming them, is refused. Fewer is fine.
+    /// `None`: no set was named; `confirm_asked` applies, and a preparation
+    /// that names a secret anyway is refused.
+    pub(crate) confirmed_secrets: Option<NamedSecrets>,
     /// The session's login-shell kind the decision (and its confirmation
     /// notice about the stored sudo password) was made under. The send is
     /// bound to it: if the shell was probed differently since, or this is
@@ -200,7 +229,9 @@ pub(crate) struct EvaluatedOutgoing {
 /// confirmation than the ones that would go out. Independently of that, a
 /// preparation that actually inserted secrets is refused when the decision
 /// did not ask for the inserted-secret confirmation (a secret saved while a
-/// card was open or an auto-run waited). Fails closed for commands and file
+/// card was open or an auto-run waited). So is one that names a secret outside
+/// `evaluated.confirmed_secrets`, or, once a set was decided, inserts values
+/// without naming them. Fails closed for commands and file
 /// writes alike.
 pub(crate) async fn prepare_for_send(
     session: &Session,
@@ -317,7 +348,10 @@ async fn prepare_in_scope(
     // answered `None` cannot name one), and values inserted without
     // identifiers are refused whenever a set was decided (without one, the
     // yes/no confirmation stands).
-    let decided = evaluated.confirmed_secrets.as_ref();
+    let decided = evaluated
+        .confirmed_secrets
+        .as_ref()
+        .map(|named| &named.with_preview);
     if let Some(inserted) = prepared.secret_ids() {
         let covered = decided.is_some_and(|d| inserted.is_subset(d));
         if !inserted.is_empty() && !covered {

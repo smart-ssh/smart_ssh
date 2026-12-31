@@ -220,7 +220,10 @@ Eine Änderung des Befehls im Bestätigungsdialog gilt nie als Bestätigung für
 eingefügtes Geheimnis: nur eine Bestätigung, die schon die ursprüngliche
 Entscheidung verlangt hat, gilt auch für den geänderten Text, und nur wenn dieser
 (oder seine Vorschau) ebenfalls ein Geheimnis einfügt. Ein Geheimnis, das nur der
-geänderte Text verwendet, gilt nicht als bestätigt. Die Meldung bei einer
+geänderte Text verwendet, gilt nicht als bestätigt. Benennt die Umwandlung
+Geheimnisse, gehen auf den geänderten Text nur die über, die sie für den
+ursprünglichen Text selbst benannt hat: ein nur für dessen Vorschau benanntes
+Geheimnis deckt die Änderung nicht. Die Meldung bei einer
 abgelehnten Aktion ist für Befehl und Dateischreibung dieselbe.
 
 **Struktur-Prüfung.** Ein umgewandeltes Kommando muss, wenn es vom

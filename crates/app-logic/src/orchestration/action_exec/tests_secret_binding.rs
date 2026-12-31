@@ -650,3 +650,73 @@ async fn test_a_secret_named_only_for_the_preview_is_covered_by_the_confirmation
     let (ran, shown) = run_command_with(Arc::new(PreviewOnly)).await;
     assert_eq!(ran, vec!["cat x".to_string()], "{shown}");
 }
+
+/// Like [`Letters`], but with a preview that turns `x` into `A`: the
+/// preparation sends the text as it is, so `cat x` inserts nothing although
+/// its preview names [`ID_A`].
+struct PreviewNamesMore(Arc<Letters>);
+
+#[async_trait]
+impl OutgoingTransform for PreviewNamesMore {
+    async fn prepare_outgoing(
+        &self,
+        scope: &ServerScope,
+        kind: OutgoingKind,
+        text: &str,
+    ) -> Result<Prepared, Rejection> {
+        self.0.prepare_outgoing(scope, kind, text).await
+    }
+
+    fn requires_confirmation(&self, s: &ServerScope, k: OutgoingKind, text: &str) -> bool {
+        self.0.requires_confirmation(s, k, text)
+    }
+
+    fn secret_ids(&self, s: &ServerScope, k: OutgoingKind, text: &str) -> Option<SecretIds> {
+        self.0.secret_ids(s, k, text)
+    }
+
+    fn filter_preview(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<String> {
+        Some(text.replace('x', "A"))
+    }
+}
+
+#[tokio::test]
+async fn test_an_edit_takes_over_no_secret_named_only_for_the_original_preview() {
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(propose(command("cat x")), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    session.set_outgoing_transform_for_tests(Some(Arc::new(PreviewNamesMore(Letters::new(
+        true, true,
+    )))));
+    let emitter = TestEmitter::default();
+    run_decided_turn_in(
+        &session,
+        &emitter,
+        &InMemoryProfileStore::default(),
+        || {},
+        ActionUserDecision::EditThenApprove {
+            command: "cat A".to_string(),
+            shown_preview_token: None,
+        },
+    )
+    .await;
+    let ran = executed.lock().unwrap().clone();
+    assert_refused(&ran, &all_event_text(&emitter));
+}
+
+#[tokio::test]
+async fn test_an_edit_that_swaps_the_secret_is_not_covered() {
+    let t = Letters::new(true, true);
+    let (ran, shown) = run(
+        "cat A",
+        &t,
+        || {},
+        ActionUserDecision::EditThenApprove {
+            command: "cat B".to_string(),
+            shown_preview_token: None,
+        },
+    )
+    .await;
+    assert_refused(&ran, &shown);
+}

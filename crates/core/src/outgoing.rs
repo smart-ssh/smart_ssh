@@ -126,7 +126,9 @@ impl Prepared {
     /// answers [`OutgoingTransform::secret_ids`] must name them here too, one
     /// identifier per inserted stored secret; the send is refused for a secret
     /// the decision did not name. Values inserted under an empty set count as
-    /// unattributed ([`Prepared::unattributed`]).
+    /// unattributed ([`Prepared::unattributed`]). A set that names only some
+    /// of the inserted secrets is not detected: naming every one is the
+    /// transform's contract.
     pub fn with_secret_ids(mut self, ids: SecretIds) -> Self {
         self.secret_ids = Some(ids);
         self

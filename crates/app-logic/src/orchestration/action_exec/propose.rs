@@ -332,8 +332,8 @@ pub(super) struct Escalated {
     /// (inserts a stored secret). The very value the escalation chain used.
     transform_marks_text: bool,
     /// Issue #2260: the stored secrets the transform named for the text or its
-    /// preview; what the confirmation covers.
-    confirmed_secrets: Option<ssh_manager_core::outgoing::SecretIds>,
+    /// preview; what the confirmation is bound to.
+    confirmed_secrets: Option<super::super::outgoing::NamedSecrets>,
     /// The shell kind read once for the whole decision (facts, `uses_password`); bound to the send.
     shell: CommandShell,
 }

@@ -351,7 +351,7 @@ impl DecisionEnv<'_> {
         edited: String,
         shown_preview_token: Option<String>,
         original_confirm_asked: bool,
-        original_secrets: Option<ssh_manager_core::outgoing::SecretIds>,
+        original_secrets: Option<super::super::outgoing::NamedSecrets>,
         decided_shell: Option<ssh_manager_core::ssh::CommandShell>,
         decided_password: bool,
     ) -> Option<(AiAction, EvaluatedOutgoing)> {
@@ -472,9 +472,9 @@ impl DecisionEnv<'_> {
             &edited,
             preview.as_ref().map(|p| p.text.as_str()),
         );
-        // Issue #2260: the edit has its own named set, kept to the secrets the
-        // original's confirmation covered; one that only the edited text uses
-        // is not covered and is refused at the send.
+        // Issue #2260: the edit has its own named set, kept to the secrets named
+        // for the original text itself; one that only the edited text uses, or
+        // only the original's preview named, is refused at the send.
         let edited_secrets = super::super::outgoing::named_secrets(
             session,
             transform_scope.as_ref(),
@@ -482,8 +482,8 @@ impl DecisionEnv<'_> {
             &edited,
             preview.as_ref().map(|p| p.text.as_str()),
         );
-        let confirmed_secrets = original_secrets
-            .map(|original| original.intersection(&edited_secrets.unwrap_or_default()));
+        let confirmed_secrets =
+            original_secrets.map(|original| original.for_edit(edited_secrets.as_ref()));
         let edited_action = AiAction::SuggestCommand { command: edited };
         Some((
             edited_action.clone(),
