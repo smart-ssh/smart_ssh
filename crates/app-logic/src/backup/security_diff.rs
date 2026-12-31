@@ -18,7 +18,9 @@ use ssh_manager_core::filter::is_deceptive_unicode;
 use uuid::Uuid;
 
 use super::SecuritySettingEntry;
-use crate::security_settings::{LOCAL_SERVER_TAGS_KEY, RISK_CLASSIFIER_PROVIDER_KEY};
+use crate::security_settings::{
+    LOCAL_SERVER_TAGS_KEY, MCP_ALLOWED_SERVERS_KEY, RISK_CLASSIFIER_PROVIDER_KEY,
+};
 
 /// Stored value meaning "never" for the elevated idle timeout.
 const IDLE_NEVER: u64 = 0;
@@ -160,11 +162,16 @@ fn same_value(key: &str, a: Option<&Value>, b: Option<&Value>) -> bool {
 /// Nothing can be compared reliably, so every key the import changes or
 /// removes is listed as weaker and [`SecurityDiff::local_unreadable`] is set.
 /// `providers` are the providers of the backup, which name the selected one.
+///
+/// `local_servers` are the ids of the local servers. A local allow-list entry
+/// without one shares nothing, so it is not counted: a backup that lists it
+/// adds a share, which is listed and must be confirmed.
 pub(super) fn security_changes(
     local: Option<&[SecuritySettingEntry]>,
     stored: &[SecuritySettingEntry],
     file: Option<&[SecuritySettingEntry]>,
     providers: &[AiProviderRow],
+    local_servers: &[Uuid],
 ) -> SecurityDiff {
     let Some(file) = file else {
         return SecurityDiff::default();
@@ -175,7 +182,16 @@ pub(super) fn security_changes(
             .map(|e| (e.key.clone(), e.value.clone()))
             .collect()
     };
-    let local = map(local.unwrap_or(stored));
+    let mut local = map(local.unwrap_or(stored));
+    if let Some(Value::Array(allowed)) = local.get_mut(MCP_ALLOWED_SERVERS_KEY) {
+        // The nil id is the local pseudo-server, which has no row.
+        allowed.retain(|entry| {
+            entry
+                .as_str()
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .is_none_or(|id| id.is_nil() || local_servers.contains(&id))
+        });
+    }
     let file = map(file);
     let mut keys: Vec<&String> = local.keys().chain(file.keys()).collect();
     keys.sort();
@@ -314,17 +330,43 @@ mod tests {
     fn one(old: Option<Value>, new: Option<Value>, key: &str) -> Vec<SecurityChange> {
         let l: Vec<_> = old.map(|v| e(key, v)).into_iter().collect();
         let f: Vec<_> = new.map(|v| e(key, v)).into_iter().collect();
-        security_changes(Some(&l), &l, Some(&f), &[]).changes
+        security_changes(Some(&l), &l, Some(&f), &[], &[]).changes
+    }
+
+    /// Issue #2082: a local entry without a server is no share, so a file that
+    /// lists it adds one. The nil id and ids of local servers count.
+    #[test]
+    fn test_2082_a_local_entry_without_a_server_does_not_hide_a_new_share() {
+        let (stale, kept) = (Uuid::new_v4(), Uuid::new_v4());
+        let allow = |ids: &[String]| vec![e("mcpServerAllowedServerIds", json!(ids))];
+        let diff = |local: &[String], file: &[String]| {
+            let (l, f) = (allow(local), allow(file));
+            security_changes(Some(&l), &l, Some(&f), &[], &[kept]).changes
+        };
+        let stale_upper = [stale.to_string().to_uppercase()];
+        let changes = diff(&stale_upper, &stale_upper);
+        assert_eq!(changes.len(), 1);
+        assert!(changes[0].relaxing);
+        let known = [kept.simple().to_string(), Uuid::nil().to_string()];
+        assert!(diff(&known, &known).is_empty());
+        // The same when the local section cannot be read as settings.
+        let stored = allow(&stale_upper);
+        let unreadable = security_changes(None, &stored, Some(&stored), &[], &[kept]);
+        assert_eq!(unreadable.changes.len(), 1);
     }
 
     #[test]
     fn equal_values_and_an_absent_section_list_nothing() {
         let a = vec![e("redRiskAlwaysConfirm", json!(true))];
-        assert!(security_changes(Some(&a), &a, Some(&a), &[])
+        assert!(security_changes(Some(&a), &a, Some(&a), &[], &[])
             .changes
             .is_empty());
-        assert!(security_changes(Some(&a), &a, None, &[]).changes.is_empty());
-        assert!(security_changes(None, &a, None, &[]).changes.is_empty());
+        assert!(security_changes(Some(&a), &a, None, &[], &[])
+            .changes
+            .is_empty());
+        assert!(security_changes(None, &a, None, &[], &[])
+            .changes
+            .is_empty());
     }
 
     #[test]
@@ -415,13 +457,13 @@ mod tests {
             e(RISK_CLASSIFIER_PROVIDER_KEY, json!(id.to_string())),
         ];
         // Same id on both sides, but the backup has no such provider.
-        let d = security_changes(Some(&s), &s, Some(&s), &[]);
+        let d = security_changes(Some(&s), &s, Some(&s), &[], &[]);
         assert_eq!(d.changes.len(), 1);
         assert_eq!(d.changes[0].key, RISK_CLASSIFIER_PROVIDER_KEY);
         assert!(d.changes[0].relaxing);
         assert_eq!(d.changes[0].value, ChangeValue::UnknownProvider);
         // With the provider in the backup, nothing changes.
-        let d = security_changes(Some(&s), &s, Some(&s), &[provider(id, "P")]);
+        let d = security_changes(Some(&s), &s, Some(&s), &[provider(id, "P")], &[]);
         assert!(d.changes.is_empty());
     }
 
@@ -437,7 +479,7 @@ mod tests {
             |file_provider: Option<Value>, enabled: Value, providers: &[AiProviderRow]| {
                 let mut f = vec![e("riskClassifierEnabled", enabled)];
                 f.extend(file_provider.map(|v| e(RISK_CLASSIFIER_PROVIDER_KEY, v)));
-                let d = security_changes(Some(&l), &l, Some(&f), providers);
+                let d = security_changes(Some(&l), &l, Some(&f), providers, &[]);
                 d.changes
                     .iter()
                     .find(|c| c.key == RISK_CLASSIFIER_PROVIDER_KEY)
@@ -473,7 +515,7 @@ mod tests {
         let l: Vec<SecuritySettingEntry> = Vec::new();
         let f = vec![e(RISK_CLASSIFIER_PROVIDER_KEY, json!(id.to_string()))];
         let shown =
-            |name: &str| match security_changes(Some(&l), &l, Some(&f), &[provider(id, name)])
+            |name: &str| match security_changes(Some(&l), &l, Some(&f), &[provider(id, name)], &[])
                 .changes
                 .remove(0)
                 .value
@@ -531,7 +573,7 @@ mod tests {
             e("riskClassifierEnabled", json!(true)),
             e("mcpServerEnabled", json!(false)),
         ];
-        let d = security_changes(None, &stored, Some(&f), &[]);
+        let d = security_changes(None, &stored, Some(&f), &[], &[]);
         assert!(d.local_unreadable);
         let keys: Vec<_> = d.changes.iter().map(|c| c.key.as_str()).collect();
         assert_eq!(
@@ -550,7 +592,7 @@ mod tests {
     #[test]
     fn a_readable_local_section_is_not_marked_unreadable() {
         let a = vec![e("redRiskAlwaysConfirm", json!(true))];
-        assert!(!security_changes(Some(&a), &a, Some(&a), &[]).local_unreadable);
+        assert!(!security_changes(Some(&a), &a, Some(&a), &[], &[]).local_unreadable);
     }
 
     fn provider(id: Uuid, name: &str) -> AiProviderRow {
@@ -582,7 +624,7 @@ mod tests {
         let l = vec![e(RISK_CLASSIFIER_PROVIDER_KEY, json!(id.to_string()))];
         for spelling in [upper, braced, id.simple().to_string()] {
             let f = vec![e(RISK_CLASSIFIER_PROVIDER_KEY, json!(spelling))];
-            let d = security_changes(Some(&l), &l, Some(&f), &[provider(id, "P")]);
+            let d = security_changes(Some(&l), &l, Some(&f), &[provider(id, "P")], &[]);
             assert!(d.changes.is_empty(), "{spelling}");
         }
     }
@@ -594,7 +636,7 @@ mod tests {
         let l: Vec<SecuritySettingEntry> = Vec::new();
         let show = |value: Value, providers: &[AiProviderRow]| {
             let f = vec![e(RISK_CLASSIFIER_PROVIDER_KEY, value)];
-            security_changes(Some(&l), &l, Some(&f), providers).changes[0]
+            security_changes(Some(&l), &l, Some(&f), providers, &[]).changes[0]
                 .value
                 .clone()
         };
@@ -625,7 +667,7 @@ mod tests {
         let long = "x".repeat(500);
         let l: Vec<SecuritySettingEntry> = Vec::new();
         let f = vec![e(RISK_CLASSIFIER_PROVIDER_KEY, json!(id.to_string()))];
-        let d = security_changes(Some(&l), &l, Some(&f), &[provider(id, &long)]);
+        let d = security_changes(Some(&l), &l, Some(&f), &[provider(id, &long)], &[]);
         let ChangeValue::Provider(name) = &d.changes[0].value else {
             panic!("provider expected");
         };
@@ -654,7 +696,7 @@ mod tests {
             e("redRiskAlwaysConfirm", json!(false)),
             e("mcpServerEnabled", json!(true)),
         ];
-        let keys: Vec<_> = security_changes(Some(&l), &l, Some(&f), &[])
+        let keys: Vec<_> = security_changes(Some(&l), &l, Some(&f), &[], &[])
             .changes
             .into_iter()
             .map(|c| c.key)

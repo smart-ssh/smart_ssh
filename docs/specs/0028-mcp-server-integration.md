@@ -118,7 +118,8 @@ keine Verbindung auf und brauchen keine Bestätigung.
   in derselben Transaktion; die laufende Liste folgt jeder Änderung der
   Server und wird geleert, wenn sie sich nicht lesen lässt. Bei jedem Start,
   auch wenn der einmalige Umzug der Sicherheitseinstellungen eine alte Liste
-  übernimmt, und bevor ein Import oder Änderungssatz Server schreibt, fällt
+  übernimmt, und bevor ein Import ohne Abschnitt der Sicherheitseinstellungen
+  oder ein Änderungssatz, der Server hinzufügt, schreibt, fällt
   außerdem jede Kennung ohne Server weg, etwa die eines Servers, den eine
   ältere Version gelöscht hat. Ein später wiederhergestellter Server ist daher
   nicht freigegeben, auch nicht unter derselben Kennung; er muss neu
@@ -127,8 +128,8 @@ keine Verbindung auf und brauchen keine Bestätigung.
   Änderung, Spec 0109, I3a). Lässt sich die Liste nicht
   aktualisieren, wird nichts gelöscht, importiert oder angewendet und der
   Fehler angezeigt. Das gilt auch, solange der Umzug der
-  Sicherheitseinstellungen aussteht, für das Löschen, für einen Import ohne
-  Abschnitt, der Server ersetzt oder hinzufügt, und für einen Änderungssatz,
+  Sicherheitseinstellungen aussteht, für das Löschen, für einen Import, der
+  Server ersetzt oder hinzufügt, und für einen Änderungssatz,
   der Server löscht oder hinzufügt; scheitert das
   Aufräumen beim Umzug, bleiben die Sicherheitseinstellungen bis zu einem
   späteren Start nicht verfügbar.

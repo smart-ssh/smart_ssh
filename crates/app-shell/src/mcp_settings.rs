@@ -24,12 +24,12 @@ use app_logic::mcp_token::start::{CleanMarker, McpStartFailure, TokenSource};
 use crate::mcp_backend::AppMcpBackend;
 use crate::settings_store;
 use app_logic::error::CommandResult;
+use app_logic::security_settings::MCP_ALLOWED_SERVERS_KEY;
 use app_logic::state::{AppState, McpState};
 use ssh_manager_core::profiles::CredentialStore;
 
 const ENABLED_KEY: &str = "mcpServerEnabled";
 const TOKEN_KEY: &str = "mcpServerToken";
-use app_logic::security_settings::MCP_ALLOWED_SERVERS_KEY;
 /// Spec 0028, §8a: hash of the token a successful start served; absent while
 /// the token is not vouched for.
 const TOKEN_CLEAN_KEY: &str = "mcpServerTokenClean";

@@ -64,16 +64,21 @@ pub(crate) async fn checkpoint_truncate(pool: &SqlitePool) -> PersistenceResult<
     Ok(())
 }
 
+/// Whether the one-time move of the settings into the table is done.
+pub(crate) async fn settings_moved(conn: &mut sqlx::SqliteConnection) -> Result<bool, sqlx::Error> {
+    let done: i64 =
+        sqlx::query_scalar("SELECT settings_done FROM security_data_migration WHERE id = 1")
+            .fetch_one(&mut *conn)
+            .await?;
+    Ok(done != 0)
+}
+
 /// Fails while the move of the settings into the table is pending: the list
 /// cannot be edited then, and "nothing to do" would be wrong.
 pub(crate) async fn ensure_settings_moved(
     conn: &mut sqlx::SqliteConnection,
 ) -> Result<(), sqlx::Error> {
-    let done: i64 =
-        sqlx::query_scalar("SELECT settings_done FROM security_data_migration WHERE id = 1")
-            .fetch_one(&mut *conn)
-            .await?;
-    if done == 0 {
+    if !settings_moved(conn).await? {
         return Err(sqlx::Error::Protocol(
             "the security settings are not moved into the database yet".into(),
         ));
@@ -172,6 +177,10 @@ pub(crate) async fn forget_missing_servers(
 }
 
 impl SqliteSecurityStore {
+    pub fn new(pool: SqlitePool, handle: Handle) -> Self {
+        Self { pool, handle }
+    }
+
     /// [`forget_servers`] in its own transaction: all or none.
     pub async fn forget_servers(&self, removed: &[Uuid]) -> PersistenceResult<()> {
         let mut tx = self.pool.begin().await?;
@@ -188,10 +197,6 @@ impl SqliteSecurityStore {
         forget_missing_servers(&mut tx).await?;
         tx.commit().await?;
         Ok(())
-    }
-
-    pub fn new(pool: SqlitePool, handle: Handle) -> Self {
-        Self { pool, handle }
     }
 
     /// Closes the pool shared with the other stores and waits for the
@@ -373,6 +378,20 @@ impl SqliteSecurityStore {
         sqlx::query("INSERT OR IGNORE INTO security_programs_settled (id) VALUES (1)")
             .execute(&self.pool)
             .await?;
+        Ok(())
+    }
+
+    /// Makes every later insert of the programs per file type fail, while
+    /// other settings can still be written.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn fail_file_type_program_inserts(&self) -> PersistenceResult<()> {
+        sqlx::query(
+            "CREATE TRIGGER injected_program_failure BEFORE INSERT ON security_settings \
+             WHEN NEW.key = 'fileTypeDefaultApps' \
+             BEGIN SELECT RAISE(ABORT, 'injected write failure'); END",
+        )
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 

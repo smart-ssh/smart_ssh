@@ -314,6 +314,79 @@ async fn import_without_section_fails_while_the_settings_move_is_pending() {
     }
 }
 
+/// An import with a settings section is refused too while the move is pending:
+/// the move could otherwise adopt the file's old allow list afterwards. Run
+/// again after the refused import, the move drops the old entry. Fails when
+/// only the import without a section is checked.
+#[tokio::test(flavor = "multi_thread")]
+async fn import_with_section_fails_while_the_settings_move_is_pending() {
+    let f = empty_fixture().await;
+    let db = f.db.security_store(tokio::runtime::Handle::current());
+    db.reset_settings_move().await.unwrap();
+    let mut incoming = without_server_secrets(build("V", 1, 0, 0));
+    let restored = incoming.servers[0].id;
+    incoming.security_settings = Some(vec![]);
+    let plan = persistence_sqlite::ImportPlan {
+        data: incoming.to_database(),
+        archive_folder: None,
+        now: chrono::Utc::now().to_rfc3339(),
+        host_keys: super::import::host_key_records(&incoming.host_keys).unwrap(),
+    };
+
+    assert!(f.backup.apply_import(&plan).await.is_err());
+
+    struct OldFile(uuid::Uuid);
+    impl crate::security_settings::LegacySettingsFile for OldFile {
+        fn read_security_entries(
+            &self,
+        ) -> crate::error::CommandResult<Vec<(String, serde_json::Value)>> {
+            Ok(vec![(
+                "mcpServerAllowedServerIds".into(),
+                serde_json::json!([self.0.to_string()]),
+            )])
+        }
+    }
+    crate::security_settings::migrate_security_settings(&db, &OldFile(restored))
+        .await
+        .unwrap();
+    assert_eq!(allow_list(&f).await, serde_json::json!([]));
+    let read = read_snapshot(&f.backup, &f.host_keys).await.unwrap();
+    assert!(read.servers.is_empty());
+}
+
+/// The preview counts only local entries that have a server: a file that lists
+/// a restored server's old entry shows a weaker change and needs the
+/// confirmation, with empty and with non-empty local data.
+#[tokio::test(flavor = "multi_thread")]
+async fn preview_lists_the_share_of_a_server_that_is_only_on_the_local_list() {
+    for existing in [0, 1] {
+        let f = empty_fixture().await;
+        seed(&f, &without_server_secrets(build("W", existing, 0, 0))).await;
+        let mut incoming = without_server_secrets(build("X", 1, 0, 0));
+        let restored = serde_json::json!([incoming.servers[0].id.to_string()]);
+        set_allow_list(&f, &[incoming.servers[0].id.to_string()]).await;
+        incoming.security_settings = Some(vec![SecuritySettingEntry {
+            key: "mcpServerAllowedServerIds".into(),
+            value: restored,
+        }]);
+        let safety = tempfile::tempdir().unwrap();
+        let ctx = ctx(&f, safety.path());
+
+        let start = start_import_snapshot(&ctx, incoming).await.unwrap();
+
+        let ImportStart::NeedsConfirmation(pending) = start else {
+            panic!("imported without confirmation, local servers: {existing}");
+        };
+        let changes = &pending.preview().security_changes;
+        assert!(
+            changes
+                .iter()
+                .any(|c| c.key == "mcpServerAllowedServerIds" && c.relaxing),
+            "local servers: {existing}"
+        );
+    }
+}
+
 /// An entry without a server (the start-up sweep did not reach it) does not
 /// come back to life when an import or a change set stores that id again.
 /// Fails without the sweep before the write.

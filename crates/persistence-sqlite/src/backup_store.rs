@@ -444,6 +444,7 @@ impl SqliteBackupStore {
     /// [`BackupStoreError::Changed`] and nothing was written. It binds the
     /// import to the state the user confirmed (what is replaced, which security
     /// settings change), which a check made before the transaction cannot.
+    /// Allow-list ids without a server are dropped; see `check_before_import`.
     pub async fn apply_import_with(
         &self,
         plan: &ImportPlan,
@@ -461,11 +462,8 @@ impl SqliteBackupStore {
         if !precondition(&current) {
             return Err(BackupStoreError::Changed);
         }
-        // A settings section replaces the list (and may repair an unreadable one).
-        if plan.data.security_settings.is_none()
-            && !(current.servers.is_empty() && plan.data.servers.is_empty())
-        {
-            security_settings::sweep_before_writing_servers(&mut *conn).await?;
+        if !(current.servers.is_empty() && plan.data.servers.is_empty()) {
+            security_settings::check_before_import(conn, &plan.data).await?;
         }
         let mut outcome = ArchiveOutcome::default();
         let mut moved = DatabaseSnapshot::default();
@@ -519,7 +517,6 @@ impl SqliteBackupStore {
         if let Some(settings) = &plan.data.security_settings {
             security_settings::replace(&mut *conn, settings).await?;
         }
-        // The list names only servers of the imported result.
         security_settings::forget_missing_servers(&mut *conn).await?;
 
         // The trusted host keys go in the same transaction: all or nothing.
@@ -555,6 +552,8 @@ impl SqliteBackupStore {
     /// deleted to make the tables equal the target; the pseudo-server's rows
     /// and the device state are never touched. Any failure, including
     /// `build`'s, rolls everything back.
+    ///
+    /// Server changes narrow the MCP allow list; needs a finished settings move.
     ///
     /// `abort_after` is asked after "upsert" and "delete" and aborts the
     /// transaction when it returns `true` (tests inject a failure there).
