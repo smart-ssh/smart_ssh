@@ -22,7 +22,8 @@ same content, or create a new file elsewhere.
 - With sudo an absent file is created under the approved file name below the
   resolved folders, never under another name: root must not create a file the
   user was not shown. A link at that name, also one that was there at the
-  proposal, makes the name taken and the write is refused.
+  proposal, is refused. Where a location was recorded, the path handed to root
+  has to equal it; only without one are unresolvable folders left to root.
 - A location that cannot be resolved at the proposal is not compared, and the
   write counts as not verified.
 - With sudo an absent file is created by a `set -C` redirection. A temporary

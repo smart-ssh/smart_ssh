@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use secrecy::SecretString;
 use ssh_manager_core::ssh::elevated::sh_command_with_data_args;
 use ssh_manager_core::ssh::mock::{lstat_entry, MockSftpSession};
-use ssh_manager_core::ssh::{CommandOutput, SshError};
+use ssh_manager_core::ssh::{CommandOutput, RemoteEntry, SshError};
 
 use super::super::{write_via_sftp_with_backup, write_via_sudo_fallback, WriteStep};
 use super::*;
@@ -203,14 +203,24 @@ async fn sudo_write(
     reviewed: &ProposalBase,
     create: CommandOutput,
 ) -> (Result<WriteStep, SshError>, Vec<String>) {
+    sudo_write_to(sftp, "/f", existed, reviewed, create).await
+}
+
+async fn sudo_write_to(
+    sftp: &MockSftpSession,
+    path: &str,
+    existed: bool,
+    reviewed: &ProposalBase,
+    create: CommandOutput,
+) -> (Result<WriteStep, SshError>, Vec<String>) {
     let transport = sudo_transport(create);
     let executed = transport.executed_handle();
     let session = session_with(sftp, transport).await;
-    let approval = ApprovedFileWrite::new("/f".into(), "new".into(), EvaluatedOutgoing::default());
+    let approval = ApprovedFileWrite::new(path.into(), "new".into(), EvaluatedOutgoing::default());
     let step = write_via_sudo_fallback(
         &approval,
         &session,
-        "/f",
+        path,
         "new",
         existed,
         existed.then_some(0o644),
@@ -375,34 +385,29 @@ async fn test_sudo_path_creates_an_absent_target_exclusively() {
 }
 
 /// The command that creates `target` from a temp file carries the target as
-/// its last data argument.
+/// its last data argument, compared as a whole.
 fn creates(executed: &[String], target: &str) -> bool {
     let data = sh_command_with_data_args("", &[target]);
-    let encoded = data.rsplit(' ').next().unwrap();
+    let encoded = format!(" {}", data.rsplit(' ').next().unwrap());
     executed
         .iter()
-        .any(|c| c.contains("set -C") && c.ends_with(encoded))
+        .any(|c| c.contains("set -C") && c.ends_with(&encoded))
 }
 
 /// A link at the approved name that was there before the proposal resolves to
-/// a file the user was never shown: root creates under the approved name, so
-/// the name is taken and nothing is written.
+/// a file the user was never shown: the approved name is not the reviewed
+/// location then, and nothing is created at either.
 #[tokio::test]
 async fn test_sudo_path_refuses_an_absent_target_behind_a_link_at_the_approved_name() {
     let sftp = MockSftpSession::new().with_link("/f", "/g");
-    // What the exclusive creation reports for a link at the name.
-    let taken = CommandOutput {
-        exit_code: Some(1),
-        ..output("")
-    };
-    let (step, executed) = sudo_write(&sftp, false, &absent("/g"), taken).await;
+    let (step, executed) = sudo_write(&sftp, false, &absent("/g"), output("")).await;
     assert!(
         matches!(step, Ok(WriteStep::BaseChanged)),
         "{:?} {executed:?}",
         step.err()
     );
-    assert!(creates(&executed, "/f"), "{executed:?}");
-    assert!(!creates(&executed, "/g"), "{executed:?}");
+    assert!(executed.is_empty(), "{executed:?}");
+    assert!(without_temp_file(&sftp), "{:?}", sftp.paths());
 }
 
 /// Links in the folders are followed: root creates the approved name below
@@ -412,27 +417,62 @@ async fn test_sudo_path_creates_the_approved_name_below_the_resolved_folder() {
     let sftp = MockSftpSession::new()
         .with_file("/real/keep", b"x".to_vec())
         .with_link("/d", "/real");
-    let transport = sudo_transport(output(""));
-    let executed = transport.executed_handle();
-    let session = session_with(&sftp, transport).await;
-    let approval =
-        ApprovedFileWrite::new("/d/f".into(), "new".into(), EvaluatedOutgoing::default());
-    let step = write_via_sudo_fallback(
-        &approval,
-        &session,
-        "/d/f",
-        "new",
-        false,
-        None,
-        None,
-        &SecretString::from("pw".to_string()),
-        (None, None),
-        &absent("/real/f"),
-    )
-    .await;
+    let (step, executed) =
+        sudo_write_to(&sftp, "/d/f", false, &absent("/real/f"), output("")).await;
     assert!(matches!(step, Ok(WriteStep::Written(_))));
-    let executed = executed.lock().unwrap().clone();
     assert!(creates(&executed, "/real/f"), "{executed:?}");
+}
+
+/// `/d` is a folder for the two location checks of a new `/d/f`; the lookup
+/// after them, which names the path for root, gets `third`.
+fn folder_at_third_look(
+    third: impl Fn() -> Result<RemoteEntry, SshError> + Send + Sync + 'static,
+) -> MockSftpSession {
+    let looks = AtomicUsize::new(0);
+    MockSftpSession::new()
+        .with_file("/d/keep", b"x".to_vec())
+        .with_link("/d", "/e")
+        .with_lstat_rule(move |path| {
+            (path == "/d").then(|| {
+                if looks.fetch_add(1, Ordering::SeqCst) < 2 {
+                    Ok(lstat_entry(path, true, false))
+                } else {
+                    third()
+                }
+            })
+        })
+}
+
+/// The path root creates at is compared with the reviewed location: a folder
+/// swapped or a lookup failing after the last location check is refused.
+#[tokio::test]
+async fn test_sudo_path_refuses_a_folder_that_changes_after_the_last_location_check() {
+    let swapped = folder_at_third_look(|| Ok(lstat_entry("/d", false, true)));
+    let unresolvable =
+        folder_at_third_look(|| Err(SshError::SftpPermissionDenied("closed".to_string())));
+    for (case, sftp) in [("swapped", swapped), ("unresolvable", unresolvable)] {
+        let (step, executed) =
+            sudo_write_to(&sftp, "/d/f", false, &absent("/d/f"), output("")).await;
+        assert!(
+            matches!(step, Ok(WriteStep::BaseChanged)),
+            "{case}: {executed:?}"
+        );
+        assert!(executed.is_empty(), "{case}: {executed:?}");
+        assert!(without_temp_file(&sftp), "{case}: {:?}", sftp.paths());
+    }
+}
+
+/// Without a location recorded at the proposal, folders that cannot be resolved
+/// are left to root.
+#[tokio::test]
+async fn test_sudo_path_leaves_unresolvable_folders_to_root_without_a_location() {
+    let sftp = MockSftpSession::new().with_lstat_rule(|path| {
+        (path == "/closed").then(|| Err(SshError::SftpPermissionDenied("closed".to_string())))
+    });
+    let reviewed = ProposalBase::FileAbsent { location: None };
+    let (step, executed) = sudo_write_to(&sftp, "/closed/f", false, &reviewed, output("")).await;
+    assert!(matches!(step, Ok(WriteStep::Written(_))));
+    assert!(creates(&executed, "/closed/f"), "{executed:?}");
 }
 
 #[tokio::test]

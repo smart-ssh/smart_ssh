@@ -53,8 +53,9 @@ fn read(existed: bool, sha256: Option<&str>, (size, modified): StatRead) -> Read
 /// reviewed location is compared before the copy and again right before the
 /// write ([`location::moved`]). A file reviewed as absent is not `install`ed
 /// but created exclusively ([`create_via_sudo`]) under the approved name below
-/// the resolved folders ([`location::resolve_folders`]). The temp file with
-/// the new content is uploaded before the privileged copy.
+/// the resolved folders ([`location::resolve_folders`]), and only if that path
+/// is the reviewed location, where one was recorded. The temp file with the new
+/// content is uploaded before the privileged copy.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn write_via_sudo_fallback(
     approval: &ApprovedFileWrite,
@@ -126,7 +127,6 @@ pub(super) async fn write_via_sudo_fallback(
         path,
         temp_name: &temp_name,
         backup: backup_path.as_deref(),
-        existed,
         old_mode,
         old_size,
         reviewed,
@@ -155,8 +155,8 @@ pub(super) async fn write_via_sudo_fallback(
 struct SudoTarget<'a> {
     path: &'a str,
     temp_name: &'a str,
+    /// `Some` exactly when the target existed.
     backup: Option<&'a str>,
-    existed: bool,
     old_mode: Option<u32>,
     old_size: Option<u64>,
     reviewed: &'a ProposalBase,
@@ -182,7 +182,6 @@ async fn back_up_and_place(
         path,
         temp_name,
         backup: backup_path,
-        existed,
         old_mode,
         old_size,
         reviewed,
@@ -202,8 +201,9 @@ async fn back_up_and_place(
         // the write; without one, the copy's size and modification time must
         // match the reviewed ones, so a root-only file that changed after
         // the write flow's `stat` is caught too. A copy that reports no
-        // modification time although the reviewed file had one is refused;
-        // when neither side has one, only the sizes are compared.
+        // modification time although the reviewed file had one is refused, as
+        // is one that reports no size; when neither side has a modification
+        // time, only the sizes are compared.
         let (copy_hash, copy_stat) = {
             let mut guard = session.lock_sftp().await;
             match guard.sftp() {
@@ -221,7 +221,7 @@ async fn back_up_and_place(
                 None => (None, (None, None)),
             }
         };
-        if reviewed.differs_from_read(&read(existed, copy_hash.as_deref(), copy_stat)) {
+        if reviewed.differs_from_read(&read(true, copy_hash.as_deref(), copy_stat)) {
             remove_unused_sudo_backup(approval, session, Some(backup), password).await;
             return Ok(Placed::BaseChanged);
         }
@@ -238,8 +238,7 @@ async fn back_up_and_place(
         Placed::BaseChanged
     } else if matches!(reviewed, ProposalBase::FileAbsent { .. }) {
         // Root never creates under another name than the approved one: only
-        // the folders are resolved, so a link at the name itself makes the
-        // name taken. Unresolvable folders are left to root.
+        // the folders are resolved, never the name itself.
         let folders_resolved = {
             let mut guard = session.lock_sftp().await;
             match guard.sftp() {
@@ -247,10 +246,18 @@ async fn back_up_and_place(
                 None => None,
             }
         };
-        let create_at = folders_resolved.as_deref().unwrap_or(path);
-        match create_via_sudo(approval, session, temp_name, create_at, password).await? {
-            Created::Done => Placed::Written,
-            Created::Taken => Placed::BaseChanged,
+        // This is the path root gets, so with a reviewed location it has to
+        // be that location; a failed lookup or a link reviewed at the name
+        // differs too. Only without one are unresolvable folders left to root.
+        match reviewed.location() {
+            Some(before) if folders_resolved.as_deref() != Some(before) => Placed::BaseChanged,
+            _ => {
+                let create_at = folders_resolved.as_deref().unwrap_or(path);
+                match create_via_sudo(approval, session, temp_name, create_at, password).await? {
+                    Created::Done => Placed::Written,
+                    Created::Taken => Placed::BaseChanged,
+                }
+            }
         }
     } else {
         let install_cmd = sh_command_with_data_args(

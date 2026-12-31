@@ -33,6 +33,10 @@ pub(super) enum Created {
     Taken,
 }
 
+/// Creates `target` as root with the content of `source`, never over anything
+/// at that name. A failure counts as [`Created::Taken`] only if the command
+/// had not created the file and SFTP sees something at `target`; every other
+/// failure is an error, which can leave a partial file behind.
 pub(super) async fn create_via_sudo(
     approval: &ApprovedFileWrite,
     session: &Session,

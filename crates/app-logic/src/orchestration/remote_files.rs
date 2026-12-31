@@ -68,8 +68,9 @@ struct WriteDone {
 /// How a write attempt ended without an error.
 enum WriteStep {
     Written(WriteDone),
-    /// Issue #2110: the content the write path read before replacing the file
-    /// is not what the user reviewed. Nothing was replaced.
+    /// Issue #2110: the target is not what the user reviewed: its content
+    /// changed, the path leads elsewhere, or the name of a file reviewed as
+    /// absent is taken. Nothing was replaced or created.
     BaseChanged,
 }
 
@@ -488,9 +489,10 @@ async fn hash_old_content(
 /// (Spec 0020, Abschnitt 4.2, Punkt 4: "vor jedem Überschreiben"). Gibt
 /// `WriteStep::Written` mit Backup-Pfad, Größe und Hash der gesicherten Bytes
 /// zurück (falls ein Backup angelegt wurde) oder `WriteStep::BaseChanged`.
-/// Vor dem Schreiben wird der Hash der gesicherten Bytes (Backup-Lesung, sonst
-/// nur `stat` bzw. Nicht-Existenz) gegen die geprüfte Vorschau verglichen
-/// (`differs_from_read`); bei Abweichung wird ein angelegtes Backup wieder
+/// Vor dem Schreiben wird die Backup-Lesung (sonst nur `stat` bzw.
+/// Nicht-Existenz) gegen die geprüfte Vorschau verglichen
+/// (`differs_from_read`: der Hash, wenn die Vorschau einen hatte, sonst Größe
+/// und Änderungszeit); bei Abweichung wird ein angelegtes Backup wieder
 /// entfernt und nicht geschrieben. Vor dem Backup und vor dem Schreiben wird
 /// außerdem der Ort verglichen, zu dem `path` führt (`location::moved`); eine
 /// als fehlend geprüfte Datei wird exklusiv angelegt. Ein

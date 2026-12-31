@@ -240,7 +240,10 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    dort inzwischen entstanden ist, wird nicht überschrieben. Mit Sudo entsteht
    sie nur unter dem genehmigten Dateinamen (in dem Ordner, zu dem der Pfad
    führt): Ist dieser Name selbst ein Link, auch schon beim Vorschlag, wird
-   nicht geschrieben. Lässt sich der Ort
+   nicht geschrieben. Wurde beim Vorschlag ein Ort festgehalten, muss der Pfad,
+   unter dem root die Datei anlegt, genau dieser Ort sein; lässt er sich bei
+   der Genehmigung nicht bestimmen, wird nicht geschrieben (das gilt für jeden
+   Schritt, der schreibt). Lässt sich der Ort
    beim Vorschlag nicht bestimmen (ein Ordner auf dem Weg ist für den
    Login-Nutzer nicht durchsuchbar, ein Link nicht lesbar, eine Link-Schleife),
    wird er nicht verglichen und das Schreiben als nicht geprüft vermerkt.
@@ -251,8 +254,8 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    für die Sicherungskopie, die als Letztes vor dem Ersetzen entsteht: Ist
    ihr Inhalt nicht lesbar (etwa weil die Datei nur für root lesbar ist),
    vergleicht der Ablauf deren Größe und Änderungszeit mit der Vorschau; meldet
-   die Kopie keine Änderungszeit, obwohl die Vorschau eine hatte, wird nicht
-   geschrieben. Ungeprüft bleibt ein Schreiben außerdem in zwei Fällen: War bei der
+   die Kopie keine Größe oder keine Änderungszeit, obwohl die Vorschau eine
+   hatte, wird nicht geschrieben. Ungeprüft bleibt ein Schreiben außerdem in zwei Fällen: War bei der
    Vorschau nichts feststellbar, gilt das Verhalten wie bisher; ebenso, wenn
    der Server für die Datei keine Größe meldet und kein Inhalt lesbar ist.
    Die Ablehnung steht im Aktivitätsprotokoll als
@@ -284,7 +287,9 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    vorhanden (4.2, Punkt 5), wird sie statt mit `install` mit `sudo -S sh -c`
    exklusiv angelegt (Umleitung unter `set -C`, `umask 022`, also 0644): Liegt
    dort inzwischen eine Datei, ein Link oder ein Ordner, wird nicht
-   geschrieben. Dafür braucht die sudoers-Regel `sh`.
+   geschrieben. Dafür braucht die sudoers-Regel `sh`. Scheitert das Schreiben
+   selbst erst nach dem Anlegen, meldet die App einen Fehler; eine
+   unvollständige Datei kann zurückbleiben.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
    (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre. Auch
    hier wird ein schon vorhandener Name oder Symlink am Backup-Pfad nie
