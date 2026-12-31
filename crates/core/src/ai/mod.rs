@@ -31,16 +31,18 @@ mod redactor_netrc;
 mod redactor_property;
 #[cfg(test)]
 mod redactor_reference;
+mod redactor_trait;
 mod rejection;
 mod request_meta;
 mod second_opinion;
 mod terminal_escapes;
-pub use redactor_apply::mask_literal_values;
 pub use redactor_display::keeps_in_display_text;
 mod types;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_format_chars;
 #[cfg(test)]
 mod tests_issue270;
 #[cfg(test)]
@@ -78,6 +80,7 @@ pub use second_opinion::{
     truncate_for_second_opinion, truncate_streams_for_second_opinion,
     DEFAULT_SECOND_OPINION_MAX_LEN,
 };
+pub use terminal_escapes::{format_char_len, visible_form};
 pub use types::{
     default_action_schemas, english_action_schemas, sanitize_tool_name, ActionParameter,
     ActionParameterKind, ActionSchema, AiError, AiEvent, AiUsage, ChatMessage,

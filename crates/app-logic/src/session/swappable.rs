@@ -1,9 +1,12 @@
 //! Swappable sudo password and redactor of a session (Issue #355).
 
 use ssh_manager_core::sync::{read_tolerating_poison, write_tolerating_poison};
+use std::ops::Range;
 use std::sync::Arc;
 
-use ssh_manager_core::ai::{mask_literal_values, OutputRedactor};
+use super::literal_secrets::{cut_is_settled, mask_literals, Literal};
+
+use ssh_manager_core::ai::OutputRedactor;
 
 /// Issue #355: the stored sudo password of a session. Behind a lock so a
 /// reconnect can replace it together with the redactor.
@@ -42,8 +45,11 @@ pub struct SwappableRedactor {
     inner: std::sync::RwLock<Arc<dyn OutputRedactor>>,
     /// Issue #464: literal secret values inserted by an outgoing transform.
     /// They survive a reconnect (the swap only replaces `inner`) and are
-    /// masked before the pattern-based redactor runs.
-    literal_secrets: std::sync::RwLock<Vec<Vec<u8>>>,
+    /// masked before the pattern-based redactor runs; what is found beyond
+    /// that (issue #1956) is handed to it to mask on top, see
+    /// [`mask_literals`]; for the live view see [`cut_is_settled`]. Longest
+    /// first.
+    literal_secrets: std::sync::RwLock<Vec<Literal>>,
 }
 
 impl SwappableRedactor {
@@ -77,15 +83,15 @@ impl SwappableRedactor {
         // Build the complete new set first, then install it with a single
         // assignment under one write guard: a concurrent reader sees either
         // the old or the new set, never an empty one (no fail-open window).
-        let mut fresh: Vec<Vec<u8>> = Vec::new();
+        let mut fresh: Vec<Literal> = Vec::new();
         for secret in secrets {
-            let value = secret.expose_secret().as_bytes();
-            if !value.is_empty() && !fresh.iter().any(|k| k == value) {
-                fresh.push(value.to_vec());
+            let value = Literal::new(secret.expose_secret().as_bytes());
+            if !value.raw.is_empty() && !fresh.contains(&value) {
+                fresh.push(value);
             }
         }
         // Longest first, so a secret that contains another is masked whole.
-        fresh.sort_by_key(|k| std::cmp::Reverse(k.len()));
+        fresh.sort_by_key(|k| std::cmp::Reverse(k.raw.len()));
         let mut known = write_tolerating_poison(&self.literal_secrets);
         *known = fresh;
         drop(known);
@@ -100,18 +106,18 @@ impl SwappableRedactor {
         use secrecy::ExposeSecret;
         let mut known = write_tolerating_poison(&self.literal_secrets);
         for secret in secrets {
-            let value = secret.expose_secret().as_bytes();
-            if !value.is_empty() && !known.iter().any(|k| k == value) {
-                known.push(value.to_vec());
+            let value = Literal::new(secret.expose_secret().as_bytes());
+            if !value.raw.is_empty() && !known.contains(&value) {
+                known.push(value);
             }
         }
         // Longest first, so a secret that contains another is masked whole.
-        known.sort_by_key(|k| std::cmp::Reverse(k.len()));
+        known.sort_by_key(|k| std::cmp::Reverse(k.raw.len()));
     }
 
-    /// Replaces every literal secret in `bytes` with the redaction placeholder.
-    fn mask_literals(&self, bytes: &[u8]) -> Vec<u8> {
-        mask_literal_values(bytes, &read_tolerating_poison(&self.literal_secrets))
+    /// [`mask_literals`] with the current secret set.
+    pub(super) fn mask_literals(&self, bytes: &[u8]) -> (Vec<u8>, Vec<Range<usize>>) {
+        mask_literals(bytes, &read_tolerating_poison(&self.literal_secrets))
     }
 }
 
@@ -120,18 +126,39 @@ impl OutputRedactor for SwappableRedactor {
         &self,
         output: &ssh_manager_core::ssh::CommandOutput,
     ) -> ssh_manager_core::ssh::CommandOutput {
+        let (stdout, stdout_marked) = self.mask_literals(&output.stdout);
+        let (stderr, stderr_marked) = self.mask_literals(&output.stderr);
         let masked = ssh_manager_core::ssh::CommandOutput {
-            stdout: self.mask_literals(&output.stdout),
-            stderr: self.mask_literals(&output.stderr),
+            stdout,
+            stderr,
             exit_code: output.exit_code,
             truncated: output.truncated,
         };
-        self.current().redact(&masked)
+        let inner = self.current();
+        if stdout_marked.is_empty() && stderr_marked.is_empty() {
+            return inner.redact(&masked);
+        }
+        ssh_manager_core::ssh::CommandOutput {
+            stdout: inner.redact_marked(&masked.stdout, &stdout_marked),
+            stderr: inner.redact_marked(&masked.stderr, &stderr_marked),
+            ..masked
+        }
+    }
+
+    fn cut_is_settled(&self, text: &str, cut: usize) -> bool {
+        let inner = self.current();
+        let known = read_tolerating_poison(&self.literal_secrets);
+        cut_is_settled(text.as_bytes(), cut, &known, inner.as_ref())
+            && inner.cut_is_settled(text, cut)
     }
 
     fn redact_text(&self, text: &str) -> String {
-        let masked = String::from_utf8_lossy(&self.mask_literals(text.as_bytes())).into_owned();
-        self.current().redact_text(&masked)
+        let (masked, marked) = self.mask_literals(text.as_bytes());
+        let inner = self.current();
+        if marked.is_empty() {
+            return inner.redact_text(&String::from_utf8_lossy(&masked));
+        }
+        String::from_utf8_lossy(&inner.redact_marked(&masked, &marked)).into_owned()
     }
 
     fn redact_display_text(
@@ -141,7 +168,7 @@ impl OutputRedactor for SwappableRedactor {
         known: &[&[u8]],
     ) -> String {
         let literals = read_tolerating_poison(&self.literal_secrets).clone();
-        let mut all: Vec<&[u8]> = literals.iter().map(Vec::as_slice).collect();
+        let mut all: Vec<&[u8]> = literals.iter().map(|l| l.raw.as_slice()).collect();
         all.extend_from_slice(known);
         self.current().redact_display_text(text, reshape, &all)
     }

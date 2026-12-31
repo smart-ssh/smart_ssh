@@ -73,7 +73,7 @@ server, so filter, risk and confirmation apply identically.
 
 **Redactor / redaction** — Masking secrets in command output and text with
 placeholders before it is persisted, logged or sent to the AI, always and
-for every provider. `OutputRedactor` in `crates/core/src/ai/redactor.rs`;
+for every provider. `OutputRedactor` in `crates/core/src/ai/redactor_trait.rs`;
 Spec 0006.
 
 **Review priority ELEVATED** — A label on a change that touches

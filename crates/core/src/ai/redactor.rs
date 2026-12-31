@@ -1,46 +1,13 @@
 use regex::Regex;
 
+use std::ops::Range;
+
 use crate::ssh::CommandOutput;
 
-use super::redactor_apply::{mask_literal_values, redact_bytes};
+use super::redactor_apply::redact_bytes;
 use super::redactor_netrc;
 
-/// Läuft über einen [`CommandOutput`], bevor er als
-/// `MessageContent::CommandResult` in den Kontext für die nächste
-/// KI-Anfrage aufgenommen wird (Spec 0006, Abschnitt 5). Redaction passiert
-/// **immer**, unabhängig vom gewählten Provider, auch bei lokalen Modellen.
-pub trait OutputRedactor: Send + Sync {
-    fn redact(&self, output: &CommandOutput) -> CommandOutput;
-
-    /// Wendet dieselben Muster wie [`Self::redact`] auf eine reine
-    /// Textzeichenkette an — für Stellen, die kein `CommandOutput` haben
-    /// (z. B. das ausgeführte Kommando selbst).
-    fn redact_text(&self, text: &str) -> String;
-
-    /// The redacted form of an untrusted text for display and storage: its
-    /// control characters but line break and tab are dropped (see
-    /// [`keeps_in_display_text`](super::keeps_in_display_text)), it is
-    /// redacted, reshaped as `reshape` says (`None` drops a character) and
-    /// redacted again. `known` are literal secret values, masked in front of
-    /// each of the two redactions. An implementation may mask more, never
-    /// less; a wrapper has to forward this method.
-    fn redact_display_text(
-        &self,
-        text: &str,
-        reshape: &dyn Fn(char) -> Option<char>,
-        known: &[&[u8]],
-    ) -> String {
-        let redact = |text: String| {
-            let masked = mask_literal_values(text.as_bytes(), known);
-            self.redact_text(&String::from_utf8_lossy(&masked))
-        };
-        let shown: String = text
-            .chars()
-            .filter(|&c| super::keeps_in_display_text(c))
-            .collect();
-        redact(redact(shown).chars().filter_map(reshape).collect())
-    }
-}
+pub use super::redactor_trait::OutputRedactor;
 
 /// Platzhalter, der einen erkannten Treffer ersetzt.
 ///
@@ -1374,8 +1341,8 @@ fn htpasswd_patterns(value: &str) -> Vec<PatternRule> {
 impl OutputRedactor for DefaultOutputRedactor {
     fn redact(&self, output: &CommandOutput) -> CommandOutput {
         CommandOutput {
-            stdout: redact_bytes(&output.stdout, &self.patterns, &self.literals),
-            stderr: redact_bytes(&output.stderr, &self.patterns, &self.literals),
+            stdout: redact_bytes(&output.stdout, &self.patterns, &self.literals, &[]),
+            stderr: redact_bytes(&output.stderr, &self.patterns, &self.literals, &[]),
             exit_code: output.exit_code,
             truncated: output.truncated,
         }
@@ -1386,6 +1353,7 @@ impl OutputRedactor for DefaultOutputRedactor {
             text.as_bytes(),
             &self.patterns,
             &self.literals,
+            &[],
         ))
         .into_owned()
     }
@@ -1403,5 +1371,9 @@ impl OutputRedactor for DefaultOutputRedactor {
             reshape,
             known,
         )
+    }
+
+    fn redact_marked(&self, data: &[u8], marked: &[Range<usize>]) -> Vec<u8> {
+        redact_bytes(data, &self.patterns, &self.literals, marked)
     }
 }

@@ -67,7 +67,9 @@ maskiert.
 können (Schlüsselblöcke, ein Wert in Anführungszeichen mit Zeilenumbruch,
 Schlüssel und Wert auf zwei Zeilen), zeigt die Live-Ausgabe nur ganze
 Zeilen, und eine Zeile erst, wenn die nächste Zeile eingetroffen ist und
-sich die Maskierung dadurch nicht mehr ändert. Folgen daraus:
+sich die Maskierung dadurch nicht mehr ändert. Sie wartet auch, solange die
+Fundstelle eines Sitzungs-Geheimnisses über ihr Ende hinausreicht
+(Spec 0068). Folgen daraus:
 
 - Die jeweils letzte Zeile eines Stroms erscheint live erst, wenn die
   nächste folgt, spätestens mit dem Ergebnis.
