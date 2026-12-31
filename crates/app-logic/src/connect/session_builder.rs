@@ -662,7 +662,8 @@ pub async fn build_session(
 
 /// Reconnect (Spec 0105): the sudo password is read again so the redactor
 /// knows the current value. Returns the parts of the new redactor, whether it is
-/// "redaction incomplete" and the sudo password; the flag is raised when the redactor is swapped in.
+/// "redaction incomplete" and the sudo password; the flag is raised when the
+/// redactor is swapped in.
 pub async fn redaction_for_reconnect(
     state: &AppState,
     session: &Session,

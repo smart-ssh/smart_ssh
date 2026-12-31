@@ -89,9 +89,13 @@ des lokalen Pseudo-Servers, Gruppenkette von der Wurzel her, Tags):
   noch gespeichertes Sudo-Passwort bleiben maskiert, und der Hinweis
   erscheint. Ein bekanntes Secret, das Teil eines dieser Sudo-Passwörter ist,
   bleibt danach für den Rest der Sitzung maskiert, auch wenn die Erweiterung
-  es zurückzieht. Nur der lokale Pseudo-Server
+  es zurückzieht. Das gilt für Befehlsausgaben wie für angezeigte Texte, und
+  ein solcher Teilwert, der später noch einmal dazukommt, legt vom längeren
+  Wert nichts frei. Nur der lokale Pseudo-Server
   hat bauartbedingt keine gespeicherte Zeile; das ist kein Fehler und löst den
-  Hinweis nicht aus. Dieselbe Regel gilt für die
+  Hinweis nicht aus. Der Fall der gelöschten Zeile betrifft offene Sitzungen
+  und wird beim nächsten Neuaufbau der Redaction festgestellt. Für nicht
+  Lesbares gilt dieselbe Regel auch in der
   Notiz-Zusammenfassung („Jetzt zusammenfassen“), die ohne Sitzung läuft:
   Ist der Bereich oder das Sudo-Passwort nicht lesbar, bleiben die
   Server-Secrets maskiert, und der Nutzer sieht einmalig dieselbe Meldung
