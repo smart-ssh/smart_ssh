@@ -553,7 +553,7 @@ impl SqliteBackupStore {
     /// and the device state are never touched. Any failure, including
     /// `build`'s, rolls everything back.
     ///
-    /// Server changes narrow the MCP allow list; needs a finished settings move.
+    /// Adding or deleting servers narrows the MCP allow list and needs a finished settings move.
     ///
     /// `abort_after` is asked after "upsert" and "delete" and aborts the
     /// transaction when it returns `true` (tests inject a failure there).
