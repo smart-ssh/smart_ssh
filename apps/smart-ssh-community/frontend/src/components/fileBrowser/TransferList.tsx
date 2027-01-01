@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { escapeHiddenChars } from "../../lib/hiddenChars";
+import { withLeftoverPath } from "../../api/errorCodes";
 import type { TranslationKey } from "../../i18nTypes";
 import { useTranslation } from "react-i18next";
 import { sftpCancelTransfer } from "../../api/api";
@@ -128,7 +130,7 @@ function TransferRow({
             {transfer.incompleteRemotePath && (
               <span className="text-warning-fg-soft">
                 {" "}
-                {t("fileBrowser.transferIncomplete", { path: transfer.incompleteRemotePath })}
+                {t("fileBrowser.transferIncomplete", { path: escapeHiddenChars(transfer.incompleteRemotePath) })}
               </span>
             )}
           </>
@@ -145,13 +147,13 @@ function TransferRow({
         wrap
         title={
           <>
-            {transfer.fileName}: {translateErrorCode(t, transfer.errorCode, transfer.error)}
+            {transfer.fileName}: {failureText(t, transfer)}
             {transfer.entriesDone !== undefined &&
               ` — ${t("fileBrowser.entriesChanged", { count: transfer.entriesDone })}`}
-            {transfer.incompleteRemotePath && (
+            {transfer.incompleteRemotePath && !namesTempFile(transfer.errorCode) && (
               <span className="text-warning-fg-soft">
                 {" "}
-                {t("fileBrowser.transferIncomplete", { path: transfer.incompleteRemotePath })}
+                {t("fileBrowser.transferIncomplete", { path: escapeHiddenChars(transfer.incompleteRemotePath) })}
               </span>
             )}
           </>
@@ -251,6 +253,20 @@ function TransferRow({
 }
 
 /** Running and finished transfers with progress, cancel and result display. */
+/** Issue #2275: these errors speak of a temporary file, so the row names it
+ * with the error and not as an incomplete file. */
+function namesTempFile(code: string | undefined): boolean {
+  return code === "SFTP_REPLACE_RENAME_FAILED" || code === "SFTP_REPLACE_TEMP_LEFT";
+}
+
+function failureText(
+  t: Parameters<typeof translateErrorCode>[0],
+  row: { error?: string | null; errorCode?: string; incompleteRemotePath?: string },
+): string {
+  const text = translateErrorCode(t, row.errorCode, row.error ?? "");
+  return namesTempFile(row.errorCode) ? withLeftoverPath(t, text, row.errorCode, row.incompleteRemotePath) : text;
+}
+
 export function TransferList({ transfers, sessionId, onDismiss }: TransferListProps) {
   return (
     <div className="divide-y divide-border border-b border-border bg-surface-sunken/60">

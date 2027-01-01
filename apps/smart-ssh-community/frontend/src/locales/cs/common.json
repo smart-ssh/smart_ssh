@@ -758,14 +758,16 @@
     "SFTP_UNSAFE_FILE_NAME": "Tento název souboru ze serveru nelze použít jako název místního souboru, proto se soubor neotevře, nezkopíruje ani nestáhne. Přejmenujte soubor na serveru a zkuste to znovu.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows nedokáže uložit soubor pod tímto názvem, proto se soubor neotevře, nezkopíruje ani nestáhne. Přejmenujte soubor na serveru a zkuste to znovu.",
     "EDIT_COPY_NO_PROGRAM": "Žádný program v tomto počítači tento typ souboru neotevře. Nastavte pro tento typ aplikaci v části Nastavení → Soubory.",
-    "SFTP_REPLACE_LINK_UNRESOLVED": "Cíl tohoto odkazu se nepodařilo určit (neukazuje na žádný soubor nebo server neumí odkazy vyhodnotit). Nic nebylo nahráno.",
-    "SFTP_REPLACE_LINK_CHANGED": "Odkaz už neukazuje na potvrzený soubor. Nic nebylo nahráno; spusťte nahrávání znovu.",
-    "SFTP_REPLACE_NOT_A_FILE": "Nahradit lze jen běžný soubor, ne složku ani speciální soubor. Nic nebylo nahráno.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Cíl tohoto odkazu se nepodařilo určit (neukazuje na žádný soubor nebo server neumí odkazy vyhodnotit). Nic nebylo nahráno. Zkontrolujte odkaz na serveru nebo nahrajte přímo na soubor.",
+    "SFTP_REPLACE_LINK_CHANGED": "Cesta už nevede k potvrzenému souboru. Nic nebylo nahráno; spusťte nahrávání znovu.",
+    "SFTP_REPLACE_NOT_A_FILE": "Nahradit lze jen běžný soubor, ne složku ani speciální soubor. Nic nebylo nahráno. Zvolte jiný název nebo nejprve položku přesuňte.",
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Soubor teď lze pouze zapsat přímo, o čemž potvrzení neinformovalo. Nic nebylo nahráno; spusťte nahrávání znovu.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Se zvýšenými oprávněními se soubor nahrazuje jen jako celek, k čemuž je potřeba zapisovatelná složka a stejný vlastník i skupina. Soubor se nezměnil; nahrajte bez zvýšených oprávnění nebo zvolte jinou složku.",
-    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Novému souboru se nepodařilo nastavit oprávnění, vlastníka a skupinu starého. Starý soubor se nezměnil.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Novému souboru se nepodařilo nastavit oprávnění, vlastníka a skupinu starého. Starý soubor se nezměnil. Nahrajte pod jiným názvem nebo se obraťte na vlastníka souboru.",
     "SFTP_REPLACE_RENAME_FAILED": "Nový soubor se nepodařilo umístit na místo; starý už možná byl odstraněn. Nový obsah je pod dočasným názvem; přejmenujte jej na serveru",
-    "SFTP_REPLACE_TEMP_LEFT": "Dočasný soubor se nepodařilo odstranit; smažte jej na serveru"
+    "SFTP_REPLACE_TEMP_LEFT": "Dočasný soubor se nepodařilo odstranit; smažte jej na serveru",
+    "SFTP_REPLACE_TARGET_CHANGED": "Vlastník, skupina nebo oprávnění souboru se změnily. Soubor nebyl nahrazen; spusťte nahrávání znovu.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Dočasný soubor se nepodařilo zpřístupnit pouze vám, proto do něj nebylo nic zapsáno. Nahrajte do jiné složky."
   },
   "mcpServer": {
     "hint": "Externí klienti MCP mohou prostřednictvím toho navrhovat příkazy, čtení/zápisy souborů a aktualizace poznámek na povolených serverech — každý požadavek vždy vyžaduje potvrzení v aplikaci, bez ohledu na stávající pravidla povolení.",
@@ -1390,7 +1392,7 @@
     "transferChown": "Změna vlastníka {{name}}",
     "stopProgress": "Průběh",
     "noTextDiff": "Textový rozdíl nelze zobrazit (binární soubor nebo příliš velký).",
-    "overwriteLink": "Toto je odkaz. Nahrazuje se soubor, na který ukazuje: {{path}}",
+    "overwriteLink": "Cesta vede přes odkaz. Tento soubor bude nahrazen a odkaz zůstane:",
     "overwriteInPlace": "Soubor zde nelze nahradit jako celek, proto se nový obsah zapisuje přímo do něj. Zastavené nebo neúspěšné nahrávání jej může nechat neúplný."
   },
   "chat": {

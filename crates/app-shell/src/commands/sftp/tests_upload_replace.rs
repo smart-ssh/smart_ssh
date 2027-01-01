@@ -315,7 +315,11 @@ async fn test_2275_a_failed_rename_names_the_temporary_file() {
     );
     assert_eq!(remote.file_content(&temp[0]).unwrap(), b"new");
     assert_eq!(end(&s)["errorCode"], REPLACE_RENAME_FAILED);
-    assert!(end(&s)["incompleteRemotePath"].is_null(), "{}", end(&s));
+    assert_eq!(end(&s)["incompleteRemotePath"], temp[0], "{}", end(&s));
+    assert_eq!(
+        serde_json::to_value(&err).unwrap()["leftover_path"],
+        temp[0]
+    );
 }
 
 /// The two servers on which the file cannot be replaced as a whole.

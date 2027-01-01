@@ -1156,20 +1156,7 @@ impl SftpSession for MockSftpSession {
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
         self.writer_open_failure(format!("open_file_writer {path}"))?;
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner.calls.push(format!("open_file_writer {path}"));
-        if inner.permission_denied_paths.contains(path) {
-            return Err(SshError::SftpPermissionDenied(format!(
-                "keine Schreibrechte für {path}"
-            )));
-        }
-        if !inner.files.contains_key(path) {
-            return Err(Self::not_found(path));
-        }
-        Ok(Box::new(MockExclusiveWriter {
-            inner: Arc::clone(&self.inner),
-            path: path.to_string(),
-        }))
+        MockExclusiveWriter::open_existing(&self.inner, path)
     }
 
     /// Like `rename`, but refused if something is at `to`.

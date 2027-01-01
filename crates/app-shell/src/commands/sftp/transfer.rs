@@ -359,8 +359,11 @@ pub(super) enum Partial {
     Created { path: String, uid: Option<u32> },
     /// The existing file, written in place: it stays and the row names it.
     InPlace(String),
-    /// The temporary file of an exchange (issue #2275): always removed.
+    /// The temporary file of an exchange (issue #2275): removed.
     Temp(String),
+    /// The temporary file that holds the only copy after a failed rename
+    /// (issue #2275): stays.
+    Kept(String),
 }
 
 /// How the first part of an upload opened the remote file.
@@ -437,6 +440,38 @@ async fn open_sink(
         opened.partial = Partial::Created { path, uid };
     }
     Ok(())
+}
+
+/// Closes the handle after the last part (a pipelined write the server
+/// rejected surfaces here) and, for an exchange, puts the file in place.
+async fn complete_upload(
+    run: &FileRun<'_>,
+    sink: Sink,
+    remote_path: &str,
+    partial: &mut Partial,
+) -> CommandResult<TransferEnd> {
+    let mut guard = lock_browser_sftp(run.session, run.channel).await;
+    let mut sftp = guard.sftp().await?;
+    match sink {
+        Sink::Direct(writer) => writer.finish().await?,
+        Sink::Exchange(exchange) => {
+            // Last chance to leave the target as it is.
+            if run.should_stop() {
+                return Ok(TransferEnd::Stopped);
+            }
+            match finish_replacement(&mut sftp, remote_path, *exchange).await {
+                Ok(()) => {}
+                Err(FinishFailure::Discard(err)) => return Err(err),
+                Err(FinishFailure::Keep(err)) => {
+                    if let Partial::Temp(temp) = partial {
+                        *partial = Partial::Kept(temp.clone());
+                    }
+                    return Err(err);
+                }
+            }
+        }
+    }
+    Ok(TransferEnd::Completed)
 }
 
 /// Lädt `local_path` in Stücken nach `remote_path` hoch (Quelle ist ein
@@ -547,31 +582,10 @@ pub(super) async fn upload_file(
         if end != TransferEnd::Completed {
             return Ok(end);
         }
-        // Closing the handle (a pipelined write the server rejected surfaces
-        // here) and, for an exchange, putting the file in place.
-        let Some(sink) = opened.sink.take() else {
-            return Ok(end);
-        };
-        let mut guard = lock_browser_sftp(run.session, run.channel).await;
-        let mut sftp = guard.sftp().await?;
-        match sink {
-            Sink::Direct(writer) => writer.finish().await?,
-            Sink::Exchange(exchange) => {
-                // Last chance to leave the target as it is.
-                if run.should_stop() {
-                    return Ok(TransferEnd::Stopped);
-                }
-                match finish_replacement(&mut sftp, remote_path, *exchange).await {
-                    Ok(()) => {}
-                    Err(FinishFailure::Discard(err)) => return Err(err),
-                    Err(FinishFailure::Keep(err)) => {
-                        opened.partial = Partial::Nothing;
-                        return Err(err);
-                    }
-                }
-            }
+        match opened.sink.take() {
+            Some(sink) => complete_upload(run, sink, remote_path, &mut opened.partial).await,
+            None => Ok(end),
         }
-        Ok(end)
     }
     .await;
     opened.sink = None;
@@ -615,13 +629,17 @@ pub(super) async fn upload_file(
         }
         Ok(TransferEnd::Stopped) => {
             let incomplete = discard_partial_upload(run, &opened.partial).await;
+            let leftover = incomplete.clone();
             emit_sftp_transfer_finished(
                 run.emitter,
                 run.session_id,
                 transfer_id,
                 stop_end(run.stop_reason(), incomplete),
             );
-            Err(stopped_error())
+            Err(stopped_error().with_leftover_path(match opened.partial {
+                Partial::Temp(_) => leftover,
+                _ => None,
+            }))
         }
         Err(err) => end_failed_upload(run, transfer_id, err, &opened.partial).await,
     }
@@ -642,6 +660,11 @@ async fn end_failed_upload(
     // Issue #2270: what the upload could not finish is removed where that is
     // safe; when it stays (see [`discard_partial_upload`]), the row names it.
     let incomplete_remote_path = discard_partial_upload(run, partial).await;
+    // Issue #2275: a temporary file that stays is named by the command too.
+    let leftover = match partial {
+        Partial::Temp(_) | Partial::Kept(_) => incomplete_remote_path.clone(),
+        _ => None,
+    };
     if !matches!(partial, Partial::Nothing) && stopped {
         emit_sftp_transfer_finished(
             run.emitter,
@@ -649,7 +672,7 @@ async fn end_failed_upload(
             transfer_id,
             stop_end(run.op.stop_reason(), incomplete_remote_path),
         );
-        return Err(stopped_error());
+        return Err(stopped_error().with_leftover_path(leftover));
     }
     // Spec 0086, A2.1: the same text as in the command result when the
     // elevated mode was revoked in the middle of the transfer.
@@ -665,11 +688,12 @@ async fn end_failed_upload(
             incomplete_remote_path,
         },
     );
-    Err(err)
+    Err(err.with_leftover_path(leftover))
 }
 
 /// Räumt nach einem Stopp oder Fehler auf. Die temporäre Datei eines
-/// Austauschs wird immer entfernt (ihr Name ist zufällig). Eine neu angelegte
+/// Austauschs wird entfernt (ihr Name ist zufällig), außer sie ist nach einem
+/// gescheiterten Umbenennen die einzige Kopie. Eine neu angelegte
 /// Datei wird nur mit bekanntem Besitzer entfernt (im normalen Kanal) **und**
 /// nur, wenn der Pfad noch zu einer Datei dieses Besitzers führt, über Ordner,
 /// die kein anderer Nutzer austauschen kann (siehe [`remove_created_file`]).
@@ -679,7 +703,7 @@ async fn end_failed_upload(
 pub(super) async fn discard_partial_upload(run: &FileRun<'_>, partial: &Partial) -> Option<String> {
     let path = match partial {
         Partial::Nothing => return None,
-        Partial::InPlace(path) | Partial::Created { path, uid: None } => {
+        Partial::Kept(path) | Partial::InPlace(path) | Partial::Created { path, uid: None } => {
             return Some(path.clone());
         }
         Partial::Temp(path) | Partial::Created { path, .. } => path,

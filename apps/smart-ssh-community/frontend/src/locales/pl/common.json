@@ -758,14 +758,16 @@
     "SFTP_UNSAFE_FILE_NAME": "Tej nazwy pliku z serwera nie można użyć jako nazwy pliku lokalnego, więc plik nie zostanie otwarty, skopiowany ani pobrany. Zmień nazwę pliku na serwerze i spróbuj ponownie.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "System Windows nie może zapisać pliku pod tą nazwą, więc plik nie zostanie otwarty, skopiowany ani pobrany. Zmień nazwę pliku na serwerze i spróbuj ponownie.",
     "EDIT_COPY_NO_PROGRAM": "Żaden program na tym komputerze nie otwiera tego typu pliku. Ustaw aplikację dla tego typu w Ustawienia → Pliki.",
-    "SFTP_REPLACE_LINK_UNRESOLVED": "Nie udało się ustalić celu tego dowiązania (nie wskazuje na żaden plik albo serwer nie potrafi rozwiązywać dowiązań). Nic nie przesłano.",
-    "SFTP_REPLACE_LINK_CHANGED": "Dowiązanie nie wskazuje już na potwierdzony plik. Nic nie przesłano; rozpocznij przesyłanie ponownie.",
-    "SFTP_REPLACE_NOT_A_FILE": "Zastąpić można tylko zwykły plik, nie folder ani plik specjalny. Nic nie przesłano.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Nie udało się ustalić celu tego dowiązania (nie wskazuje na żaden plik albo serwer nie potrafi rozwiązywać dowiązań). Nic nie przesłano. Sprawdź dowiązanie na serwerze albo prześlij bezpośrednio na plik.",
+    "SFTP_REPLACE_LINK_CHANGED": "Ścieżka nie prowadzi już do potwierdzonego pliku. Nic nie przesłano; rozpocznij przesyłanie ponownie.",
+    "SFTP_REPLACE_NOT_A_FILE": "Zastąpić można tylko zwykły plik, nie folder ani plik specjalny. Nic nie przesłano. Wybierz inną nazwę albo najpierw przenieś ten element.",
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Teraz plik można tylko zapisać w miejscu, o czym potwierdzenie nie informowało. Nic nie przesłano; rozpocznij przesyłanie ponownie.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Z podwyższonymi uprawnieniami plik jest zastępowany tylko w całości, co wymaga folderu z prawem zapisu oraz tego samego właściciela i grupy. Plik pozostał bez zmian; prześlij bez podwyższonych uprawnień lub wybierz inny folder.",
-    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Nowemu plikowi nie udało się nadać uprawnień, właściciela i grupy starego. Stary plik pozostał bez zmian.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Nowemu plikowi nie udało się nadać uprawnień, właściciela i grupy starego. Stary plik pozostał bez zmian. Prześlij pod inną nazwą albo zwróć się do właściciela pliku.",
     "SFTP_REPLACE_RENAME_FAILED": "Nie udało się wstawić nowego pliku na miejsce; stary mógł już zostać usunięty. Nowa zawartość jest pod nazwą tymczasową; zmień ją na serwerze",
-    "SFTP_REPLACE_TEMP_LEFT": "Nie udało się usunąć pliku tymczasowego; usuń go na serwerze"
+    "SFTP_REPLACE_TEMP_LEFT": "Nie udało się usunąć pliku tymczasowego; usuń go na serwerze",
+    "SFTP_REPLACE_TARGET_CHANGED": "Zmienił się właściciel, grupa lub uprawnienia pliku. Plik nie został zastąpiony; rozpocznij przesyłanie ponownie.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Nie udało się ograniczyć odczytu pliku tymczasowego tylko do ciebie, więc nic do niego nie zapisano. Prześlij do innego folderu."
   },
   "mcpServer": {
     "hint": "Zewnętrzni klienci MCP mogą przez niego proponować polecenia, odczyty/zapisy plików i aktualizacje notatek na serwerach z listy dozwolonych — każde żądanie zawsze wymaga potwierdzenia w aplikacji, niezależnie od istniejących reguł zezwalających.",
@@ -1390,7 +1392,7 @@
     "transferChown": "Zmiana właściciela {{name}}",
     "stopProgress": "Postęp",
     "noTextDiff": "Porównanie tekstowe niemożliwe (plik binarny lub zbyt duży).",
-    "overwriteLink": "To jest dowiązanie. Zastępowany jest plik, na który wskazuje: {{path}}",
+    "overwriteLink": "Ścieżka prowadzi przez dowiązanie. Ten plik zostanie zastąpiony, a dowiązanie pozostanie:",
     "overwriteInPlace": "Tutaj pliku nie można zastąpić w całości, więc nowa zawartość jest zapisywana w nim. Przerwane lub nieudane przesyłanie może zostawić go niekompletnym."
   },
   "chat": {

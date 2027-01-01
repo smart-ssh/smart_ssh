@@ -1,20 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { confirmedOverwrite } from "../api/overwrite";
 import i18next from "i18next";
 import { detectFallbackPlatform, platformCapabilities } from "../lib/platform";
 import {
   closeEditSession,
-  commandErrorCode,
-  commandErrorMessage,
   localFileMtime,
   openEditCopy,
   readLocalTextPreview,
   sftpOpenForEditing,
   sftpReadText,
   sftpStat,
-  sftpOverwritePreview,
   sftpUpload,
 } from "../api/api";
-import { translateErrorCode } from "../api/errorCodes";
+import { commandErrorText } from "../api/errorCodes";
 import {
   type FileTypeAppSettings,
   loadFileTypeApps,
@@ -183,10 +181,7 @@ export function useLocalEditSession(sessionId: string) {
     // upload (see `confirmUpload`); `undefined` keeps the session's own.
     const user = asUser === undefined ? session.elevatedUser : asUser;
     // Issue #2275: first, and alone: it refuses what is never overwritten.
-    const overwrite = (await sftpOverwritePreview(sessionId, session.entry.path, user)) ?? {
-      linkTarget: null,
-      inPlace: false,
-    };
+    const overwrite = await confirmedOverwrite(sessionId, session.entry.path, user);
     const [localPreview, remoteEntry, remoteRead] = await Promise.all([
       readLocalTextPreview(sessionId, session.localPath),
       sftpStat(sessionId, session.entry.path, user).catch(() => null),
@@ -241,11 +236,8 @@ export function useLocalEditSession(sessionId: string) {
       );
       return null;
     } catch (err) {
-      const message = translateErrorCode(
-        (key, options) => i18next.t(key, options),
-        commandErrorCode(err),
-        commandErrorMessage(err),
-      );
+      // Also names a temporary file the upload may have left (issue #2275).
+      const message = commandErrorText((key, options) => i18next.t(key, options), err);
       setSession((prev) => (prev ? { ...prev, status: "changed", error: message } : prev));
       return message;
     }

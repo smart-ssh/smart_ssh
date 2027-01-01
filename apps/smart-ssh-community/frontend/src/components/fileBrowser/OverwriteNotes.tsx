@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { ConfirmedOverwriteDto } from "../../api/types";
+import { escapeHiddenChars } from "../../lib/hiddenChars";
 
 /** Issue #2275: what an overwrite confirmation says beyond the path: the file
  * a link leads to, and that the file is written in place. */
@@ -8,7 +9,10 @@ export function OverwriteNotes({ overwrite }: { overwrite: ConfirmedOverwriteDto
   return (
     <>
       {overwrite.linkTarget !== null && (
-        <p className="mb-3 break-all">{t("fileBrowser.overwriteLink", { path: overwrite.linkTarget })}</p>
+        <p className="mb-3">
+          {t("fileBrowser.overwriteLink")}
+          <span className="block font-mono text-xs break-all">{escapeHiddenChars(overwrite.linkTarget)}</span>
+        </p>
       )}
       {overwrite.inPlace && <InPlaceNotice />}
     </>

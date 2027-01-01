@@ -256,11 +256,20 @@ where
     let revoked = channel.revoked_mid_command.clone();
     let result = body(session, channel).await;
     if revoked.load(Ordering::SeqCst) {
+        // Issue #2275: a failed rename leaves the only copy of the new content
+        // under the temporary name; that message stays.
+        let leftover = match result {
+            Err(err) if matches!(err.code, Some(REPLACE_RENAME_FAILED | REPLACE_TEMP_LEFT)) => {
+                return Err(err)
+            }
+            Err(err) => err.leftover_path.map(|p| p.0),
+            Ok(_) => None,
+        };
         // Spec 0085, A1.2: wörtlich dieselbe Meldung wie bei einem Widerruf
         // vor dem ersten Zugriff — der Aufrufer soll den Abbruchgrund nicht
         // daran unterscheiden müssen, wie weit der Befehl gekommen war.
         // Schon geänderte Einträge bleiben geändert (§2, Nicht-Ziel).
-        return Err(elevated_inactive());
+        return Err(elevated_inactive().with_leftover_path(leftover));
     }
     result
 }

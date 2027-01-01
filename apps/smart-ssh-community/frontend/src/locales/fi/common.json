@@ -752,14 +752,16 @@
     "SFTP_UNSAFE_FILE_NAME": "Tätä palvelimelta saatua tiedostonimeä ei voi käyttää paikallisena tiedostonimenä, joten tiedostoa ei avata, kopioida eikä ladata. Nimeä tiedosto uudelleen palvelimella ja yritä uudelleen.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows ei voi tallentaa tiedostoa tällä nimellä, joten tiedostoa ei avata, kopioida eikä ladata. Nimeä tiedosto uudelleen palvelimella ja yritä uudelleen.",
     "EDIT_COPY_NO_PROGRAM": "Mikään tämän tietokoneen ohjelma ei avaa tätä tiedostotyyppiä. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot.",
-    "SFTP_REPLACE_LINK_UNRESOLVED": "Linkin kohdetta ei voitu määrittää (se ei osoita mihinkään tiedostoon, tai palvelin ei osaa selvittää linkkejä). Mitään ei lähetetty.",
-    "SFTP_REPLACE_LINK_CHANGED": "Linkki ei enää osoita vahvistettuun tiedostoon. Mitään ei lähetetty; aloita lähetys uudelleen.",
-    "SFTP_REPLACE_NOT_A_FILE": "Vain tavallisen tiedoston voi korvata, ei kansiota eikä erikoistiedostoa. Mitään ei lähetetty.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Linkin kohdetta ei voitu määrittää (se ei osoita mihinkään tiedostoon, tai palvelin ei osaa selvittää linkkejä). Mitään ei lähetetty. Tarkista linkki palvelimella tai lataa suoraan tiedostoon.",
+    "SFTP_REPLACE_LINK_CHANGED": "Polku ei enää vie vahvistamaasi tiedostoon. Mitään ei ladattu; aloita lataus uudelleen.",
+    "SFTP_REPLACE_NOT_A_FILE": "Vain tavallisen tiedoston voi korvata, ei kansiota eikä erikoistiedostoa. Mitään ei lähetetty. Valitse toinen nimi tai siirrä kohde ensin muualle.",
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Tiedoston voi nyt vain kirjoittaa suoraan, mitä vahvistus ei kertonut. Mitään ei lähetetty; aloita lähetys uudelleen.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Korotetuilla oikeuksilla tiedosto korvataan vain kokonaisena, mikä vaatii kirjoitettavan kansion sekä saman omistajan ja ryhmän. Tiedosto on ennallaan; lähetä ilman korotettuja oikeuksia tai valitse toinen kansio.",
-    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Uudelle tiedostolle ei voitu antaa vanhan oikeuksia, omistajaa ja ryhmää. Vanha tiedosto on ennallaan.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Uudelle tiedostolle ei voitu antaa vanhan oikeuksia, omistajaa ja ryhmää. Vanha tiedosto on ennallaan. Lataa toisella nimellä tai ota yhteyttä tiedoston omistajaan.",
     "SFTP_REPLACE_RENAME_FAILED": "Uutta tiedostoa ei voitu siirtää paikalleen; vanha on ehkä jo poistettu. Uusi sisältö on väliaikaisella nimellä; nimeä se uudelleen palvelimella",
-    "SFTP_REPLACE_TEMP_LEFT": "Väliaikaista tiedostoa ei voitu poistaa; poista se palvelimelta"
+    "SFTP_REPLACE_TEMP_LEFT": "Väliaikaista tiedostoa ei voitu poistaa; poista se palvelimelta",
+    "SFTP_REPLACE_TARGET_CHANGED": "Tiedoston omistaja, ryhmä tai oikeudet ovat muuttuneet. Tiedostoa ei korvattu; aloita lataus uudelleen.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Väliaikaista tiedostoa ei voitu rajata vain sinun luettavaksesi, joten siihen ei kirjoitettu mitään. Lataa toiseen kansioon."
   },
   "mcpServer": {
     "hint": "Ulkoiset MCP-asiakkaat voivat ehdottaa sen kautta komentoja, tiedostojen lukua ja kirjoitusta sekä muistiinpanojen päivityksiä sallituilla palvelimilla – jokainen pyyntö vaatii aina vahvistuksen sovelluksessa, voimassa olevista sallimissäännöistä riippumatta.",
@@ -1368,7 +1370,7 @@
     "transferChown": "Vaihdetaan kohteen {{name}} omistajaa",
     "stopProgress": "Eteneminen",
     "noTextDiff": "Tekstivertailu ei ole mahdollinen (binääritiedosto tai liian suuri).",
-    "overwriteLink": "Tämä on linkki. Tiedosto, johon se osoittaa, korvataan: {{path}}",
+    "overwriteLink": "Polku kulkee linkin kautta. Tämä tiedosto korvataan ja linkki säilyy:",
     "overwriteInPlace": "Tiedostoa ei voi korvata tässä kokonaisena, joten uusi sisältö kirjoitetaan siihen. Keskeytetty tai epäonnistunut lähetys voi jättää sen vajaaksi."
   },
   "chat": {

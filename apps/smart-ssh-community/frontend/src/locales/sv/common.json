@@ -752,14 +752,16 @@
     "SFTP_UNSAFE_FILE_NAME": "Det här filnamnet från servern kan inte användas som lokalt filnamn, så filen öppnas, kopieras eller laddas inte ned. Byt namn på filen på servern och försök igen.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows kan inte spara en fil med det här namnet, så filen öppnas, kopieras eller laddas inte ned. Byt namn på filen på servern och försök igen.",
     "EDIT_COPY_NO_PROGRAM": "Inget program på den här datorn öppnar den här filtypen. Välj ett program för den här filtypen under Inställningar → Filer.",
-    "SFTP_REPLACE_LINK_UNRESOLVED": "Länkens mål kunde inte fastställas (den pekar inte på någon fil, eller så kan servern inte lösa länkar). Inget laddades upp.",
-    "SFTP_REPLACE_LINK_CHANGED": "Länken pekar inte längre på den bekräftade filen. Inget laddades upp; starta uppladdningen igen.",
-    "SFTP_REPLACE_NOT_A_FILE": "Bara en vanlig fil kan ersättas, inte en mapp eller specialfil. Inget laddades upp.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Länkens mål kunde inte fastställas (den pekar inte på någon fil, eller så kan servern inte lösa länkar). Inget laddades upp. Kontrollera länken på servern eller ladda upp till själva filen.",
+    "SFTP_REPLACE_LINK_CHANGED": "Sökvägen leder inte längre till filen du bekräftade. Inget laddades upp; starta uppladdningen igen.",
+    "SFTP_REPLACE_NOT_A_FILE": "Bara en vanlig fil kan ersättas, inte en mapp eller specialfil. Inget laddades upp. Välj ett annat namn eller flytta posten först.",
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Filen kan nu bara skrivas direkt, vilket bekräftelsen inte sa. Inget laddades upp; starta uppladdningen igen.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Med förhöjda rättigheter ersätts en fil bara i sin helhet, vilket kräver en skrivbar mapp och samma ägare och grupp. Filen är oförändrad; ladda upp utan förhöjda rättigheter eller välj en annan mapp.",
-    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Den nya filen kunde inte få den gamlas rättigheter, ägare och grupp. Den gamla filen är oförändrad.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Den nya filen kunde inte få den gamlas rättigheter, ägare och grupp. Den gamla filen är oförändrad. Ladda upp under ett annat namn eller kontakta filens ägare.",
     "SFTP_REPLACE_RENAME_FAILED": "Den nya filen kunde inte läggas på plats; den gamla kan redan vara borttagen. Det nya innehållet ligger under det tillfälliga namnet; byt namn på servern",
-    "SFTP_REPLACE_TEMP_LEFT": "En tillfällig fil kunde inte tas bort; radera den på servern"
+    "SFTP_REPLACE_TEMP_LEFT": "En tillfällig fil kunde inte tas bort; radera den på servern",
+    "SFTP_REPLACE_TARGET_CHANGED": "Filens ägare, grupp eller behörigheter har ändrats. Filen ersattes inte; starta uppladdningen igen.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Den tillfälliga filen kunde inte göras läsbar bara för dig, så inget skrevs till den. Ladda upp till en annan mapp."
   },
   "mcpServer": {
     "hint": "Externa MCP-klienter kan använda detta för att föreslå kommandon, filläsningar/filskrivningar och anteckningsuppdateringar på tillåtlistade servrar — varje begäran kräver alltid bekräftelse i appen, oavsett befintliga tillåtregler.",
@@ -1368,7 +1370,7 @@
     "transferChown": "Ändrar ägare för {{name}}",
     "stopProgress": "Förlopp",
     "noTextDiff": "Ingen textdiff möjlig (binär fil eller för stor).",
-    "overwriteLink": "Det här är en länk. Filen den pekar på ersätts: {{path}}",
+    "overwriteLink": "Sökvägen går via en länk. Den här filen ersätts och länken finns kvar:",
     "overwriteInPlace": "Filen kan inte ersättas i sin helhet här, så det nya innehållet skrivs in i den. En avbruten eller misslyckad uppladdning kan lämna den ofullständig."
   },
   "chat": {

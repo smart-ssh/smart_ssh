@@ -510,6 +510,7 @@ fn temp_left(temp: &str) -> CommandError {
         format!("The temporary file could not be removed: '{temp}'"),
         REPLACE_TEMP_LEFT,
     )
+    .with_leftover_path(Some(temp.to_string()))
 }
 
 /// Gives the new file the owner, group and permissions of `old`, through the
@@ -618,6 +619,7 @@ pub async fn finish_replacement(
             ),
             REPLACE_RENAME_FAILED,
         )
+        .with_leftover_path(Some(temp.clone()))
     };
     if let Err(err) = sftp.remove(&target).await {
         // An unanswered removal may have happened: the temporary file is only

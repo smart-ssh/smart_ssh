@@ -437,6 +437,8 @@ export interface ConfirmedOverwriteDto {
   linkTarget: string | null;
   /** Written into the existing file: a stopped upload can leave it incomplete. */
   inPlace: boolean;
+  /** Owner, group and mode the preview saw; handed back unchanged. */
+  seen?: { uid: number | null; gid: number | null; permissions: number } | null;
 }
 
 /** One existing file a folder upload would overwrite. */

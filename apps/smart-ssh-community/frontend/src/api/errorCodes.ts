@@ -1,4 +1,5 @@
 import { commandErrorCode, commandErrorMessage } from "./api";
+import { escapeHiddenChars } from "../lib/hiddenChars";
 import { dynamicKey, type TranslateFn } from "../i18nTypes";
 import { isWindowsLike } from "../lib/platform";
 
@@ -68,6 +69,8 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "SFTP_REPLACE_ATTRIBUTES_FAILED",
   "SFTP_REPLACE_RENAME_FAILED",
   "SFTP_REPLACE_TEMP_LEFT",
+  "SFTP_REPLACE_TARGET_CHANGED",
+  "SFTP_REPLACE_TEMP_NOT_PRIVATE",
   // Opening an edit copy locally (Spec 0054, part 4)
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
@@ -371,13 +374,6 @@ export function translateErrorCode(
     const text = t(dynamicKey(`errors.${code}${windows ? "_WINDOWS" : ""}`), params);
     return name && fallback.includes(": '") ? `${text} (${name})` : text;
   }
-  // Issue #2275: the backend message ends in `: '<path>'`, the temporary file
-  // the user has to look for.
-  if (code === "SFTP_REPLACE_RENAME_FAILED" || code === "SFTP_REPLACE_TEMP_LEFT") {
-    const start = fallback.lastIndexOf(": '");
-    const text = t(dynamicKey(`errors.${code}`), params);
-    return start < 0 ? text : `${text} (${fallback.slice(start + 3, -1)})`;
-  }
   // `code` is in KNOWN_ERROR_CODES, so `errors.<code>` exists in every locale.
   const text = t(dynamicKey(`errors.${code}`), params);
   // Issue #2365: a cleanup that failed left entries on the server; the text
@@ -398,11 +394,28 @@ export function translateErrorCode(
   return text;
 }
 
+/** Issue #2275: the temporary file a failed upload may have left. */
+export function commandErrorLeftoverPath(err: unknown): string | undefined {
+  if (typeof err !== "object" || err === null || !("leftover_path" in err)) return undefined;
+  return typeof err.leftover_path === "string" ? err.leftover_path : undefined;
+}
+
+/** `text` with the file left on the server, if any. The texts of the two codes
+ * below already speak of it; any other one gets that sentence added. */
+export function withLeftoverPath(t: TranslateFn, text: string, code: string | null | undefined, path: string | undefined): string {
+  if (!path) return text;
+  const shown = escapeHiddenChars(path);
+  if (code === "SFTP_REPLACE_RENAME_FAILED" || code === "SFTP_REPLACE_TEMP_LEFT") return `${text} (${shown})`;
+  return `${text} ${t("errors.SFTP_REPLACE_TEMP_LEFT")} (${shown})`;
+}
+
 /** The display text for a rejected command: the translated error code, else
  * the backend's own message (Spec 0024, Abschnitt 5). */
 export function commandErrorText(
   t: TranslateFn,
   err: unknown,
 ): string {
-  return translateErrorCode(t, commandErrorCode(err), commandErrorMessage(err));
+  const code = commandErrorCode(err);
+  const text = translateErrorCode(t, code, commandErrorMessage(err));
+  return withLeftoverPath(t, text, code, commandErrorLeftoverPath(err));
 }

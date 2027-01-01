@@ -19,6 +19,29 @@ pub(super) struct MockExclusiveWriter {
     pub(super) path: String,
 }
 
+impl MockExclusiveWriter {
+    /// A writer on the existing file at `path`, left as it is.
+    pub(super) fn open_existing(
+        inner: &Arc<StdMutex<Inner>>,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let mut state = lock_tolerating_poison(inner);
+        state.calls.push(format!("open_file_writer {path}"));
+        if state.permission_denied_paths.contains(path) {
+            return Err(SshError::SftpPermissionDenied(format!(
+                "keine Schreibrechte für {path}"
+            )));
+        }
+        if !state.files.contains_key(path) {
+            return Err(MockSftpSession::not_found(path));
+        }
+        Ok(Box::new(Self {
+            inner: Arc::clone(inner),
+            path: path.to_string(),
+        }))
+    }
+}
+
 #[async_trait]
 impl ExclusiveFileWriter for MockExclusiveWriter {
     async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {

@@ -755,14 +755,16 @@
     "SFTP_UNSAFE_FILE_NAME": "Este nombre de archivo del servidor no puede usarse como nombre de archivo local, por lo que el archivo no se abre, copia ni descarga. Cambia el nombre del archivo en el servidor e inténtalo de nuevo.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows no puede guardar un archivo con este nombre, por lo que el archivo no se abre, copia ni descarga. Cambia el nombre del archivo en el servidor e inténtalo de nuevo.",
     "EDIT_COPY_NO_PROGRAM": "Ningún programa de este equipo abre este tipo de archivo. Asigna una aplicación para este tipo en Ajustes → Archivos.",
-    "SFTP_REPLACE_LINK_UNRESOLVED": "No se pudo determinar el destino de este enlace (no apunta a ningún archivo o el servidor no puede resolver enlaces). No se ha subido nada.",
-    "SFTP_REPLACE_LINK_CHANGED": "El enlace ya no apunta al archivo que confirmaste. No se ha subido nada; vuelve a iniciar la subida.",
-    "SFTP_REPLACE_NOT_A_FILE": "Solo se puede reemplazar un archivo normal, no una carpeta ni un archivo especial. No se ha subido nada.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "No se pudo determinar el destino de este enlace (no apunta a ningún archivo o el servidor no puede resolver enlaces). No se ha subido nada. Revise el enlace en el servidor o suba directamente al archivo.",
+    "SFTP_REPLACE_LINK_CHANGED": "La ruta ya no lleva al archivo que confirmó. No se subió nada; vuelva a iniciar la subida.",
+    "SFTP_REPLACE_NOT_A_FILE": "Solo se puede reemplazar un archivo normal, no una carpeta ni un archivo especial. No se ha subido nada. Elija otro nombre o mueva antes la entrada.",
     "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Ahora el archivo solo se puede escribir directamente, algo que la confirmación no decía. No se ha subido nada; vuelve a iniciar la subida.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Con permisos elevados un archivo solo se reemplaza entero, para lo que hace falta una carpeta con permiso de escritura y el mismo propietario y grupo. El archivo no ha cambiado; sube sin permisos elevados o elige otra carpeta.",
-    "SFTP_REPLACE_ATTRIBUTES_FAILED": "No se pudieron dar al archivo nuevo los permisos, el propietario y el grupo del anterior. El archivo anterior no ha cambiado.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "No se pudieron dar al archivo nuevo los permisos, el propietario y el grupo del anterior. El archivo anterior no ha cambiado. Suba con otro nombre o consulte al propietario del archivo.",
     "SFTP_REPLACE_RENAME_FAILED": "No se pudo colocar el archivo nuevo en su sitio; puede que el anterior ya se haya eliminado. El contenido nuevo está bajo su nombre temporal; renómbralo en el servidor",
-    "SFTP_REPLACE_TEMP_LEFT": "No se pudo eliminar un archivo temporal; bórralo en el servidor"
+    "SFTP_REPLACE_TEMP_LEFT": "No se pudo eliminar un archivo temporal; bórralo en el servidor",
+    "SFTP_REPLACE_TARGET_CHANGED": "El propietario, el grupo o los permisos del archivo han cambiado. El archivo no se reemplazó; vuelva a iniciar la subida.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "No se pudo hacer que solo usted pueda leer el archivo temporal, así que no se escribió nada en él. Suba a otra carpeta."
   },
   "mcpServer": {
     "hint": "Los clientes MCP externos pueden usarlo para proponer comandos, lecturas y escrituras de archivos y actualizaciones de notas en servidores de la lista de permitidos; cada solicitud requiere siempre confirmación en la aplicación, con independencia de las reglas de permiso existentes.",
@@ -1379,7 +1381,7 @@
     "transferChown": "Cambiando propietario de {{name}}",
     "stopProgress": "Progreso",
     "noTextDiff": "No es posible un diff de texto (archivo binario o demasiado grande).",
-    "overwriteLink": "Esto es un enlace. Se reemplaza el archivo al que apunta: {{path}}",
+    "overwriteLink": "La ruta pasa por un enlace. Se reemplaza este archivo y el enlace se mantiene:",
     "overwriteInPlace": "Aquí el archivo no se puede reemplazar entero, así que el contenido nuevo se escribe dentro de él. Una subida interrumpida o fallida puede dejarlo incompleto."
   },
   "chat": {

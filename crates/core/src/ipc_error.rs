@@ -36,7 +36,17 @@ pub struct CommandError {
     /// `code`/`message`, nie dieses Feld (Spec 0094).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connect_log: Option<Vec<ConnectStepRecord>>,
+    /// A file the failed operation may have left on the server (the temporary
+    /// file of an upload), as its own field so the frontend can name it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leftover_path: Option<Box<LeftoverPath>>,
 }
+
+/// [`CommandError::leftover_path`]; serializes as the plain string. Boxed to
+/// keep the error small.
+#[derive(Debug, Clone, Serialize)]
+#[serde(transparent)]
+pub struct LeftoverPath(pub String);
 
 impl CommandError {
     /// An error with the given stable `code` and no structured extras.
@@ -46,7 +56,14 @@ impl CommandError {
             code: Some(code),
             feature_locked: None,
             connect_log: None,
+            leftover_path: None,
         }
+    }
+
+    /// Names a file the operation may have left behind.
+    pub fn with_leftover_path(mut self, path: Option<String>) -> Self {
+        self.leftover_path = path.map(|path| Box::new(LeftoverPath(path)));
+        self
     }
 
     /// Hängt das Schritt-Protokoll eines Verbindungsversuchs an.
@@ -63,6 +80,7 @@ impl CommandError {
             code: Some("FEATURE_LOCKED"),
             feature_locked: Some(err),
             connect_log: None,
+            leftover_path: None,
         }
     }
 }

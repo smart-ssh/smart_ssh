@@ -372,6 +372,7 @@ pub async fn apply_import(
                     code: err.code,
                     feature_locked: None,
                     connect_log: None,
+                    leftover_path: err.leftover_path,
                 });
             }
         }

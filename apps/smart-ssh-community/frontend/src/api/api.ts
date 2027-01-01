@@ -76,6 +76,8 @@ export interface CommandErrorPayload {
   feature_locked?: FeatureLockedPayload | null;
   /** Issue #51: Schritt-Protokoll eines gescheiterten `connect`. */
   connect_log?: ConnectStepRecord[] | null;
+  /** Issue #2275: a file the failed operation may have left on the server. */
+  leftover_path?: string | null;
 }
 
 /** Issue #51: das Schritt-Protokoll aus einem abgelehnten `connect()`,

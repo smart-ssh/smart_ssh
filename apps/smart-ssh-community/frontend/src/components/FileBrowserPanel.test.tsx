@@ -2068,7 +2068,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
       await confirmDialog(/Lokale Änderungen als root hochladen\?/);
 
       expect(sftpUpload).toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", "root", { linkTarget: null, inPlace: false });
-      expect(sftpUpload).not.toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", null, true);
+      expect(sftpUpload).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

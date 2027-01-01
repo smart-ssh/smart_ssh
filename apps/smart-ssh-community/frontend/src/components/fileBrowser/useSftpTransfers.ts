@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { confirmedOverwrite } from "../../api/overwrite";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useTranslation } from "react-i18next";
 import {
@@ -8,7 +9,6 @@ import {
   pickUploadFolder,
   readLocalTextPreview,
   sftpExists,
-  sftpOverwritePreview,
   sftpLocalPathsAreFolders,
   sftpReadText,
   sftpUpload,
@@ -317,11 +317,7 @@ export function useSftpTransfers(
         }
       }
       // Issue #2275: first, and alone: it refuses what is never overwritten.
-      // `null`: the file is gone again, then the upload creates it.
-      const overwrite = (await sftpOverwritePreview(sessionId, remotePath, channelUser)) ?? {
-        linkTarget: null,
-        inPlace: false,
-      };
+      const overwrite = await confirmedOverwrite(sessionId, remotePath, channelUser);
       const [localPreview, remoteRead] = await Promise.all([
         readLocalTextPreview(sessionId, localPath),
         sftpReadText(sessionId, remotePath, channelUser).then(
