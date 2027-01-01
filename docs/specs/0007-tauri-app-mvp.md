@@ -244,10 +244,9 @@ bleibt er sichtbar, aber nicht wählbar, und der gespeicherte Wert bleibt
 unverändert, bis ein anderer gewählt wird. „Zugangsdaten testen“ ist für eine
 beigesteuerte Art gesperrt, solange ihr Formular ungültige Einstellungen meldet.
 
-Ist kein Anbieter aktiv, steht im Chat statt der Eingabezeile ein Hinweis, den
-Anbieter zuerst in den Einstellungen einzurichten, statt eine Eingabe
-anzubieten, die ohnehin fehlschlüge. Die Hauptansicht zeigt einen entsprechenden
-Hinweis.
+Ist kein Anbieter aktiv, zeigt die Hauptansicht einen Hinweis, den Anbieter
+zuerst in den Einstellungen einzurichten. Eine dann verbundene Sitzung hat
+keinen Chat (Abschnitt 8.4).
 
 ### 8.4 Sitzung ohne KI
 

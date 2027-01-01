@@ -39,8 +39,8 @@ vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 vi.mock("../lib/startDirectory", () => ({ notifyMissingStartDirectory: () => {} }));
 vi.mock("./ChatPanel", () => ({
-  ChatPanel: ({ readOnlyHint }: { readOnlyHint?: string }) => (
-    <div data-testid="chat-panel-stub">{readOnlyHint ?? "chat-panel-stub"}</div>
+  ChatPanel: ({ readOnlyHint, provider }: { readOnlyHint?: string; provider?: { model: string } | null }) => (
+    <div data-testid="chat-panel-stub">{readOnlyHint ?? `chat-panel-stub ${provider?.model ?? "no model"}`}</div>
   ),
 }));
 vi.mock("./FileBrowserPanel", () => ({ FileBrowserPanel: () => <div>file-browser-stub</div> }));
@@ -181,6 +181,8 @@ describe("SessionView while the provider answer is pending", () => {
     expect(screen.queryByText(t("session.aiTab"))).toBeNull();
     expect(screen.queryByText(t("errors.AI_NO_ACTIVE_PROVIDER"))).toBeNull();
     expect(screen.queryByRole("separator")).toBeNull();
+    expect(screen.queryByRole("group", { name: t("session.paneSwitch") })).toBeNull();
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
     expect(screen.queryByTestId("terminal-surface")).toBeNull();
     expect(api.openTerminal).not.toHaveBeenCalled();
     await act(async () => resolve(answer));
@@ -196,7 +198,7 @@ describe("SessionView with AI", () => {
     renderView();
     const group = await paneSwitch();
     await screen.findByText("file-browser-stub");
-    expect(screen.getByTestId("chat-panel-stub")).toBeInTheDocument();
+    expect(screen.getByTestId("chat-panel-stub")).toHaveTextContent("chat-panel-stub claude");
     expect(screen.getByRole("separator")).toBeInTheDocument();
     expect(within(group).getByText(t("session.aiTab"))).toBeInTheDocument();
     await waitFor(() => expect(rightPanel().style.width).toBe("500px"));
