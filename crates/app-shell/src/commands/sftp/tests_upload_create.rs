@@ -123,7 +123,7 @@ async fn test_2270_confirmed_overwrite_replaces_content_and_empty_file_works() {
         .remote
         .calls()
         .iter()
-        .all(|c| c != "create_file_writer /t/a.txt"));
+        .all(|c| c != "open_file_writer /t/a.txt"));
 
     let empty = granted_file(&s, "empty.txt", b"");
     upload_with(&s, &empty, "/t/empty.txt", false)
@@ -293,6 +293,7 @@ async fn test_2270_a_failed_confirmed_overwrite_names_the_incomplete_file() {
     let in_place = ConfirmedOverwrite {
         link_target: None,
         in_place: true,
+        ..Default::default()
     };
     upload_impl(
         &s.emitter,

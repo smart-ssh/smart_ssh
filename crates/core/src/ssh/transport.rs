@@ -419,7 +419,7 @@ pub trait SftpSession: Send {
     /// first; without it the existing file is opened as is. Nothing keeps two
     /// calls on the same file: the upload does not use it but writes every
     /// part through one handle ([`Self::create_file_exclusive_writer`],
-    /// [`Self::create_private_file_writer`] or [`Self::create_file_writer`],
+    /// [`Self::create_private_file_writer`] or [`Self::open_file_writer`],
     /// issues #2270 and #2275).
     async fn write_range(
         &mut self,
@@ -505,7 +505,7 @@ pub trait SftpSession: Send {
     /// that replaces the name afterwards (a symlink) can redirect them
     /// (issue #1785). A failing create (existing name of any kind) returns
     /// the same errors as `create_file_exclusive` and creates nothing.
-    /// Here and in [`create_file_writer`](Self::create_file_writer), a refusal
+    /// Here and in [`open_file_writer`](Self::open_file_writer), a refusal
     /// the server answered with is one of the errors of
     /// [`SshError::is_refused_open`], and a failure before the request was sent
     /// is one of [`SshError::is_unsent_open`].
@@ -521,17 +521,21 @@ pub trait SftpSession: Send {
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
-    /// Opens `path` for a full rewrite and keeps the handle open: SFTP `OPEN`
-    /// with CREATE|TRUNC|WRITE, so an existing file is emptied and a missing
-    /// one created. Like the exclusive writer, writes go through the handle,
-    /// never through a second open by name. Used by an upload whose overwrite
-    /// the user confirmed (issue #2270); without that confirmation callers use
-    /// [`create_file_exclusive_writer`](Self::create_file_exclusive_writer).
-    /// There is no fallback to another open mode when a server refuses this one.
-    async fn create_file_writer(
+    /// Opens the existing file at `path` for writing and keeps the handle
+    /// open: SFTP `OPEN` with WRITE only, so nothing is created or emptied by
+    /// the open. Used by an upload that writes into the existing file (issue
+    /// #2275): the caller checks the handle, then calls
+    /// [`ExclusiveFileWriter::truncate`].
+    async fn open_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
+    /// Renames `from`, a regular file, to `to` only if nothing is at `to`. The
+    /// default is [`SftpSession::rename`], which SFTP defines that way; an
+    /// implementation whose `rename` replaces overrides it.
+    async fn rename_new(&mut self, from: &str, to: &str) -> Result<(), SshError> {
+        self.rename(from, to).await
+    }
     /// Löscht ein **leeres** Verzeichnis (SFTP `RMDIR`) — Gegenstück zu
     /// `remove()`, das nur auf Dateien wirkt (Spec 0054, Teil 3: rekursives
     /// Ordner-Löschen im Aufrufer baut darauf auf, indem zuerst alle
@@ -562,7 +566,7 @@ pub struct OpenFileAttributes {
 }
 
 /// Handle of a file opened by [`SftpSession::create_file_exclusive_writer`]
-/// (issue #1785), [`SftpSession::create_file_writer`] (issue #2270) or
+/// (issue #1785), [`SftpSession::open_file_writer`] (issue #2270) or
 /// [`SftpSession::create_private_file_writer`] (issue #2275).
 #[async_trait]
 pub trait ExclusiveFileWriter: Send {
@@ -574,6 +578,8 @@ pub trait ExclusiveFileWriter: Send {
     async fn set_owner(&mut self, uid: u32, gid: u32) -> Result<(), SshError>;
     /// Sets the permission bits through the open handle, never by name.
     async fn set_permissions(&mut self, mode: u32) -> Result<(), SshError>;
+    /// Empties the file through the open handle.
+    async fn truncate(&mut self) -> Result<(), SshError>;
     /// Flushes and closes the handle. Dropping the writer without `finish`
     /// leaves the file as written so far.
     async fn finish(self: Box<Self>) -> Result<(), SshError>;

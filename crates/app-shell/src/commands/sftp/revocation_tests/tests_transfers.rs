@@ -1020,7 +1020,7 @@ async fn test_2270_an_elevated_writer_refuses_a_write_after_the_revocation() {
     let channel = s.elevated_channel();
     let mut guard = lock_browser_sftp(&s.session, &channel).await;
     let mut sftp = guard.sftp().await.unwrap();
-    let mut writer = sftp.create_file_writer("/t/w.bin").await.unwrap();
+    let mut writer = sftp.open_file_writer("/t/w.bin").await.unwrap();
     writer.write(0, b"first").await.unwrap();
 
     s.registry.remove_session(&s.sessions, s.session_id);

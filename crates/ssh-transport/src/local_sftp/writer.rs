@@ -6,7 +6,8 @@ use ssh_manager_core::ssh::{ExclusiveFileWriter, OpenFileAttributes, SshError};
 use super::{io_err, owner_ids, permission_bits};
 
 /// Writer over the handle of an exclusively created file (issue #1785) or of
-/// a file opened for a full rewrite (issue #2270).
+/// an existing file opened for writing in place
+/// (issue #2275).
 pub(super) struct LocalExclusiveWriter {
     pub(super) file: tokio::fs::File,
     pub(super) path: String,
@@ -120,6 +121,15 @@ impl ExclusiveFileWriter for LocalExclusiveWriter {
                 std::io::Error::from(std::io::ErrorKind::Unsupported),
             ))
         }
+    }
+
+    async fn truncate(&mut self) -> Result<(), SshError> {
+        use tokio::io::AsyncWriteExt;
+        self.file.flush().await.map_err(|e| io_err(&self.path, e))?;
+        self.file
+            .set_len(0)
+            .await
+            .map_err(|e| io_err(&self.path, e))
     }
 
     async fn finish(mut self: Box<Self>) -> Result<(), SshError> {

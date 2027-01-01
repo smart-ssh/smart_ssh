@@ -327,7 +327,7 @@ pub(crate) mod test_stubs {
         > {
             unreachable!()
         }
-        async fn create_file_writer(
+        async fn open_file_writer(
             &mut self,
             _: &str,
         ) -> Result<

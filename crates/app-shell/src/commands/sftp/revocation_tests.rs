@@ -744,12 +744,12 @@ impl SftpSession for GatedSftp {
     {
         unreachable!()
     }
-    async fn create_file_writer(
+    async fn open_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
     {
-        self.record(format!("create_file_writer {path}")).await;
+        self.record(format!("open_file_writer {path}")).await;
         self.write_at(path, 0, &[], true).await?;
         Ok(Box::new(GatedWriter {
             sftp: self.clone(),

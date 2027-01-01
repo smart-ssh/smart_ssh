@@ -407,6 +407,17 @@ impl SftpSession for LocalFileSession {
             .map_err(|e| io_err(from, e))
     }
 
+    /// `fs::rename` replaces, so the new name is made with a hard link, which
+    /// fails if something is there. File systems without hard links refuse.
+    async fn rename_new(&mut self, from: &str, to: &str) -> Result<(), SshError> {
+        tokio::fs::hard_link(self.resolve(from), self.resolve(to))
+            .await
+            .map_err(|e| io_err(to, e))?;
+        tokio::fs::remove_file(self.resolve(from))
+            .await
+            .map_err(|e| io_err(from, e))
+    }
+
     async fn posix_rename(&mut self, from: &str, to: &str) -> Result<bool, SshError> {
         // `fs::rename` ersetzt ein vorhandenes Ziel atomar (POSIX `rename(2)`).
         self.rename(from, to).await?;
@@ -469,11 +480,13 @@ impl SftpSession for LocalFileSession {
         Ok(target)
     }
 
-    async fn create_file_writer(
+    async fn open_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
-        let file = tokio::fs::File::create(self.resolve(path))
+        let file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(self.resolve(path))
             .await
             .map_err(|e| open_err(path, e))?;
         Ok(Box::new(LocalExclusiveWriter {
@@ -790,7 +803,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir(home.path().join("dir")).unwrap();
         let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
-        let rewrite = session.create_file_writer("dir").await.map(drop);
+        let rewrite = session.open_file_writer("dir").await.map(drop);
         assert!(rewrite.unwrap_err().is_refused_open());
         // A parent that is a file: not the "name taken" refusal.
         std::fs::write(home.path().join("file"), b"x").unwrap();
@@ -801,15 +814,35 @@ mod tests {
         assert!(create.unwrap_err().is_refused_open());
     }
 
-    /// Issue #2270: `create_file_writer` empties an existing file and keeps
-    /// one handle; a name that is moved away or replaced while parts are
+    /// Issue #2275: unlike `rename`, `rename_new` leaves what is at the target.
+    #[tokio::test]
+    async fn test_2275_local_rename_new_replaces_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("new"), b"new").unwrap();
+        std::fs::write(home.path().join("a"), b"old").unwrap();
+        let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
+        assert!(session.rename_new("new", "a").await.is_err());
+        assert_eq!(std::fs::read(home.path().join("a")).unwrap(), b"old");
+        session.rename_new("new", "b").await.unwrap();
+        assert_eq!(std::fs::read(home.path().join("b")).unwrap(), b"new");
+        assert!(!home.path().join("new").exists());
+    }
+
+    /// Issue #2270: `open_file_writer` keeps one handle, through which the
+    /// file is emptied and written; a name that is moved away or replaced while parts are
     /// written has no effect on where the parts go.
     #[tokio::test]
     async fn test_file_writer_rewrites_through_one_handle_whatever_the_name_does() {
         let home = tempfile::tempdir().unwrap();
         std::fs::write(home.path().join("f.bin"), b"old content that is longer").unwrap();
         let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
-        let mut writer = session.create_file_writer("f.bin").await.unwrap();
+        let mut writer = session.open_file_writer("f.bin").await.unwrap();
+        // The open alone changes nothing.
+        assert_eq!(
+            std::fs::read(home.path().join("f.bin")).unwrap(),
+            b"old content that is longer"
+        );
+        writer.truncate().await.unwrap();
         writer.write(0, b"abc").await.unwrap();
         // The name now belongs to something else; later parts must not follow it.
         std::fs::rename(home.path().join("f.bin"), home.path().join("moved.bin")).unwrap();

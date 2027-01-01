@@ -30,7 +30,6 @@ use super::transport::{
     ChunkControl, ChunkSource, ExclusiveFileWriter, SftpReadHandle, SftpSession, TransferEnd,
 };
 use super::types::RemoteEntry;
-pub use handles::lstat_entry;
 use handles::{MockExclusiveWriter, MockReadHandle};
 
 mod handles;
@@ -305,7 +304,7 @@ impl MockSftpSession {
     }
 
     /// Makes writes to `path` (`write_file`, `write_file_chunked`, `write_range`,
-    /// `create_file_exclusive`, `create_file_writer`) fail with
+    /// `create_file_exclusive`, `open_file_writer`) fail with
     /// `SshError::SftpPermissionDenied`.
     pub fn with_permission_denied(self, path: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
@@ -366,7 +365,7 @@ impl MockSftpSession {
         self
     }
 
-    /// Issue #2270: `create_file_writer` and `create_file_exclusive_writer`
+    /// Issue #2270: `open_file_writer` and `create_file_exclusive_writer`
     /// log their call and fail with `error`, changing nothing.
     pub fn with_writer_open_error(self, error: fn() -> SshError) -> Self {
         lock_tolerating_poison(&self.inner).writer_open_error = Some(error);
@@ -1150,32 +1149,35 @@ impl SftpSession for MockSftpSession {
         Ok(writer)
     }
 
-    /// Like `write_file`'s create-or-empty; the writer logs `exclusive_write
-    /// <path> <offset>` per write, like the exclusive one.
-    async fn create_file_writer(
+    /// Opens an existing file without emptying it; the writer logs
+    /// `exclusive_write <path> <offset>` per write, like the exclusive one.
+    async fn open_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
-        self.writer_open_failure(format!("create_file_writer {path}"))?;
+        self.writer_open_failure(format!("open_file_writer {path}"))?;
         let mut inner = lock_tolerating_poison(&self.inner);
-        inner.calls.push(format!("create_file_writer {path}"));
+        inner.calls.push(format!("open_file_writer {path}"));
         if inner.permission_denied_paths.contains(path) {
             return Err(SshError::SftpPermissionDenied(format!(
                 "keine Schreibrechte für {path}"
             )));
         }
-        inner.files.insert(
-            path.to_string(),
-            MockFile {
-                content: Vec::new(),
-                permissions: 0o644,
-                modified: Some(Utc::now()),
-            },
-        );
+        if !inner.files.contains_key(path) {
+            return Err(Self::not_found(path));
+        }
         Ok(Box::new(MockExclusiveWriter {
             inner: Arc::clone(&self.inner),
             path: path.to_string(),
         }))
+    }
+
+    /// Like `rename`, but refused if something is at `to`.
+    async fn rename_new(&mut self, from: &str, to: &str) -> Result<(), SshError> {
+        if lock_tolerating_poison(&self.inner).files.contains_key(to) {
+            return Err(SshError::SftpAlreadyExists(to.to_string()));
+        }
+        self.rename(from, to).await
     }
 
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {

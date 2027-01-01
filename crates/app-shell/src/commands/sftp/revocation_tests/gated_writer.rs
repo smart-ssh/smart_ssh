@@ -24,7 +24,8 @@ impl ssh_manager_core::ssh::ExclusiveFileWriter for GatedWriter {
     }
 
     async fn attributes(&mut self) -> Result<ssh_manager_core::ssh::OpenFileAttributes, SshError> {
-        unreachable!()
+        // Nothing reported: nothing to compare before writing in place.
+        Ok(Default::default())
     }
 
     async fn set_owner(&mut self, _: u32, _: u32) -> Result<(), SshError> {
@@ -35,6 +36,9 @@ impl ssh_manager_core::ssh::ExclusiveFileWriter for GatedWriter {
         unreachable!()
     }
 
+    async fn truncate(&mut self) -> Result<(), SshError> {
+        Ok(())
+    }
     async fn finish(self: Box<Self>) -> Result<(), SshError> {
         Ok(())
     }

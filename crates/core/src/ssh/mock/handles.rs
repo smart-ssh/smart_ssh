@@ -1,4 +1,4 @@
-//! The write and read handles of [`MockSftpSession`] and the entry builder.
+//! The write and read handles of [`MockSftpSession`].
 
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -13,7 +13,7 @@ use crate::sync::lock_tolerating_poison;
 
 /// Writer returned by [`MockSftpSession::create_file_exclusive_writer`],
 /// [`MockSftpSession::create_private_file_writer`] and
-/// [`MockSftpSession::create_file_writer`].
+/// [`MockSftpSession::open_file_writer`].
 pub(super) struct MockExclusiveWriter {
     pub(super) inner: Arc<StdMutex<Inner>>,
     pub(super) path: String,
@@ -87,6 +87,17 @@ impl ExclusiveFileWriter for MockExclusiveWriter {
         if let Some(file) = inner.files.get_mut(&self.path) {
             file.permissions = mode;
         }
+        Ok(())
+    }
+
+    async fn truncate(&mut self) -> Result<(), SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("ftruncate {}", self.path));
+        let file = inner
+            .files
+            .get_mut(&self.path)
+            .ok_or_else(|| MockSftpSession::not_found(&self.path))?;
+        file.content.clear();
         Ok(())
     }
 
@@ -171,25 +182,5 @@ impl SftpReadHandle for MockReadHandle {
             is_regular_file: Some(true),
             size_reported: true,
         })
-    }
-}
-
-/// A mock entry for `lstat` with the given kind: a directory, a symlink or,
-/// with both `false`, a regular file whose type is reported.
-pub fn lstat_entry(path: &str, is_dir: bool, is_symlink: bool) -> RemoteEntry {
-    RemoteEntry {
-        name: path.rsplit('/').next().unwrap_or(path).to_string(),
-        path: path.to_string(),
-        is_dir,
-        size: 0,
-        permissions: 0o644,
-        modified: chrono::DateTime::from_timestamp(1_700_000_000, 0),
-        uid: Some(0),
-        gid: Some(0),
-        owner: None,
-        group: None,
-        is_symlink,
-        is_regular_file: Some(!is_dir && !is_symlink),
-        size_reported: true,
     }
 }

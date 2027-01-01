@@ -149,6 +149,14 @@ impl ExclusiveFileWriter for RusshExclusiveWriter {
         .await
     }
 
+    async fn truncate(&mut self) -> Result<(), SshError> {
+        self.fsetstat(FileAttributes {
+            size: Some(0),
+            ..FileAttributes::empty()
+        })
+        .await
+    }
+
     async fn finish(mut self: Box<Self>) -> Result<(), SshError> {
         self.file
             .shutdown()
@@ -814,14 +822,13 @@ impl SftpSession for RusshSftpSession {
         }))
     }
 
-    async fn create_file_writer(
+    async fn open_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
-        // `create()` is CREATE|TRUNCATE|WRITE, as in `write_file`.
         let file = self
             .inner
-            .create(path)
+            .open_with_flags(path, OpenFlags::WRITE)
             .await
             .map_err(|e| map_open_error(path, e, self.session.is_closed()))?;
         Ok(Box::new(RusshExclusiveWriter {

@@ -26,8 +26,8 @@ use app_logic::events::{
 use app_logic::session::Session;
 use app_logic::sftp_ops::remove_created_file;
 use app_logic::sftp_ops::replace::{
-    begin_replacement, finish_replacement, remove_temp, ConfirmedOverwrite, Exchange,
-    FinishFailure, Replacement,
+    begin_replacement, finish_replacement, remove_temp, truncate_checked, ConfirmedOverwrite,
+    Exchange, FinishFailure, Replacement,
 };
 use app_logic::state::SessionId;
 use ssh_manager_core::ssh::{SftpSession, SshError, TransferEnd};
@@ -406,29 +406,31 @@ async fn open_sink(
             opened.sink = Some(Sink::Exchange(exchange));
             return Ok(());
         }
-        Replacement::Create { path } => (path, true),
-        Replacement::InPlace { path } => (path, false),
+        Replacement::Create { path } => (path, None),
+        Replacement::InPlace { path, checked } => (path, Some(checked)),
     };
     opened.target.clone_from(&path);
-    let writer = if create {
-        sftp.create_file_exclusive_writer(&path).await
-    } else {
-        sftp.create_file_writer(&path).await
-    };
+    if let Some(checked) = create {
+        // Nothing is changed until the handle is seen to be the checked file.
+        let writer = sftp.open_file_writer(&path).await;
+        opened.sent = open_effects(writer.as_ref().err()).0;
+        let mut writer = writer?;
+        truncate_checked(writer.as_mut(), &path, &checked).await?;
+        opened.partial = Partial::InPlace(path);
+        opened.sink = Some(Sink::Direct(writer));
+        return Ok(());
+    }
+    let writer = sftp.create_file_exclusive_writer(&path).await;
     let (sent, may_exist) = open_effects(writer.as_ref().err());
     opened.sent = sent;
     if may_exist {
-        opened.partial = if create {
-            Partial::Created {
-                path: path.clone(),
-                uid: None,
-            }
-        } else {
-            Partial::InPlace(path.clone())
+        opened.partial = Partial::Created {
+            path: path.clone(),
+            uid: None,
         };
     }
     opened.sink = Some(Sink::Direct(writer?));
-    if create && !elevated {
+    if !elevated {
         // A failed lookup keeps the file: nothing is removed without knowing
         // whose it was.
         let uid = sftp.lstat(&path).await.ok().and_then(|e| e.uid);

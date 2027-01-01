@@ -161,7 +161,7 @@ async fn test_2270_an_answered_failure_of_a_writer_open_is_a_refusal() {
     let (stream, tap) = crate::sftp_tap::tap(client, None);
     let inner = RusshSftpClient::new(stream).await.unwrap();
     let mut session = RusshSftpSession::new(inner, SessionProbe(Weak::new()), tap);
-    let rewrite = session.create_file_writer("/tmp/backup").await.map(drop);
+    let rewrite = session.open_file_writer("/tmp/backup").await.map(drop);
     let create = session
         .create_file_exclusive_writer("/tmp/backup")
         .await

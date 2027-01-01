@@ -253,7 +253,8 @@ async fn test_2275_permissions_owner_and_group_are_kept() {
         .unwrap();
 
         assert_eq!(remote.file_content(TARGET).unwrap(), large());
-        assert_eq!(remote.file_permissions(TARGET), Some(0o2750));
+        // New content does not inherit set-gid.
+        assert_eq!(remote.file_permissions(TARGET), Some(0o750));
         assert_eq!(remote.file_owner(TARGET), (Some(owner.0), Some(owner.1)));
         let private = ((Some(login.0), Some(login.1)), Some(0o600));
         let during = during.lock().unwrap();
@@ -346,7 +347,7 @@ async fn test_2275_an_unreplaceable_file_is_written_in_place_after_the_notice() 
         assert!(remote
             .calls()
             .iter()
-            .any(|c| c == "create_file_writer /t/a.txt"));
+            .any(|c| c == "open_file_writer /t/a.txt"));
     }
 }
 
@@ -382,6 +383,7 @@ async fn test_2275_elevated_an_unreplaceable_file_ends_with_an_error() {
         let in_place = ConfirmedOverwrite {
             link_target: None,
             in_place: true,
+            ..Default::default()
         };
         let err = upload(&s, &channel, b"new", TARGET, &in_place)
             .await
@@ -416,7 +418,7 @@ async fn test_2275_a_link_keeps_being_a_link_and_its_target_is_replaced() {
     assert!(
         calls.iter().all(|c| !c.ends_with("-> /t/link")
             && c != "remove /t/link"
-            && c != "create_file_writer /t/link"),
+            && c != "open_file_writer /t/link"),
         "{calls:?}"
     );
 }
@@ -427,6 +429,7 @@ async fn test_2275_a_changed_or_unresolvable_link_writes_nothing() {
     let confirmed = ConfirmedOverwrite {
         link_target: Some(TARGET.to_string()),
         in_place: false,
+        ..Default::default()
     };
     let cases = [
         (
@@ -478,6 +481,7 @@ async fn test_2275_a_link_that_changes_during_the_upload_replaces_nothing() {
     let confirmed = ConfirmedOverwrite {
         link_target: Some(TARGET.to_string()),
         in_place: false,
+        ..Default::default()
     };
     let err = upload(&s, &normal(&s), b"new", "/t/link", &confirmed)
         .await
@@ -525,11 +529,15 @@ async fn test_2275_a_folder_upload_follows_the_same_rules() {
         .unwrap();
     let mut listed: Vec<_> = preview.overwrites.clone();
     listed.sort_by(|a, b| a.path.cmp(&b.path));
+    // The attributes seen go along with each entry.
+    assert!(listed.iter().all(|o| o.shown.seen.is_some()));
+    listed.iter_mut().for_each(|o| o.shown.seen = None);
     let target = |path: &str, link: Option<&str>| OverwriteTarget {
         path: path.to_string(),
         shown: ConfirmedOverwrite {
             link_target: link.map(str::to_string),
             in_place: false,
+            ..Default::default()
         },
     };
     assert_eq!(
@@ -571,7 +579,7 @@ async fn test_2275_a_folder_upload_follows_the_same_rules() {
         remote
             .calls()
             .iter()
-            .all(|c| !c.starts_with("create_file_writer")),
+            .all(|c| !c.starts_with("open_file_writer")),
         "no file is emptied first"
     );
 }
