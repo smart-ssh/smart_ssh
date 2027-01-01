@@ -89,7 +89,7 @@ struct Inner {
     on_write: Option<WriteHook>,
     rename_fails_containing: Option<String>,
     finish_fails_containing: Option<String>,
-    /// Issue #2270: what the two writer opens fail with.
+    /// Issue #2270: what the writer opens fail with.
     writer_open_error: Option<fn() -> SshError>,
     /// Path -> (number of `read_range` calls served first, new content, kind
     /// of change): simulates the file being replaced or rewritten during a

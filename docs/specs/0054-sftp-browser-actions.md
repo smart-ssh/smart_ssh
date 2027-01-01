@@ -405,9 +405,13 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     unverändert, bis der neue Inhalt vollständig angekommen ist. Vier Fälle:
     1. **Normalfall:** Der Inhalt geht in eine neue Datei mit zufälligem Namen
        (`.smartssh-tmp-…`) im Ordner des Ziels. Bis zum Schluss darf nur der
-       hochladende Nutzer sie lesen (unter Windows
-       gelten beim lokalen Pseudo-Server die Rechte des Ordners). Danach bekommt sie Rechte, Besitzer und
-       Gruppe der alten Datei und ersetzt sie in einem Schritt
+       hochladende Nutzer sie lesen; das wird vor dem ersten Schreiben
+       geprüft, sonst wird nichts geschrieben (unter Windows
+       gelten beim lokalen Pseudo-Server die Rechte des Ordners). Ob
+       Besitzer und Gruppe zu halten sind, wird an einer eigenen Datei
+       erprobt; in eine Datei, die einem anderen gehörte, kommt nie Inhalt.
+       Danach bekommt sie Rechte, Besitzer und Gruppe der alten Datei
+       (ohne Set-UID und Set-GID: neuer Inhalt erbt sie nicht) und ersetzt sie in einem Schritt
        (`posix-rename@openssh.com`). Nach Stopp oder Fehler wird die
        temporäre Datei entfernt, auch im erhöhten Modus; das Ziel ist
        unverändert. Gelingt das Entfernen nicht, nennt die App die temporäre
@@ -418,7 +422,11 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
        Inhalt unter dem temporären Namen, und die Meldung nennt ihn.
     3. **Ordner nicht beschreibbar, oder Besitzer und Gruppe nicht zu
        halten:** Die App schreibt in die bestehende Datei, nur bei einer
-       normalen Datei. Die Überschreib-Vorschau sagt vorher, dass ein
+       normalen Datei. „Nicht zu halten“ heißt: Der Server verweigert die
+       Änderung mit „keine Berechtigung“ oder wendet sie nicht an; jeder
+       andere Fehler beendet den Upload. Geleert wird die Datei erst, wenn
+       die geöffnete Datei noch Besitzer, Gruppe und Rechte der geprüften
+       hat. Die Überschreib-Vorschau sagt vorher, dass ein
        abgebrochener Upload die Datei unvollständig lassen kann; war das
        nicht angekündigt, wird nichts geschrieben. Im erhöhten Modus gibt es
        diesen Weg nicht: Der Upload endet mit einem Fehler, das Ziel ist
@@ -430,10 +438,23 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
        `expand-path@openssh.com`), wird nichts hochgeladen, und die Meldung
        nennt den Grund.
 
+    **Bestätigt ist genau eine Datei:** Führt ein verlinkter Ordner auf dem
+    Weg zum Ziel woandershin, nennt die Vorschau auch dann die wirkliche
+    Datei (sofern der Server Links auflösen kann), und alle Schritte
+    geschehen dort. Führt der Pfad beim Start oder vor dem Austausch zu
+    einer anderen Datei, oder haben sich Besitzer, Gruppe oder Rechte seit
+    der Vorschau geändert, wird nichts ersetzt. Im erhöhten Modus muss der
+    Ordner der Datei außerdem frei von Links sein; lässt sich das nicht
+    feststellen, endet der Upload.
+
     Ein Ordner oder eine Sonderdatei wird nie ersetzt. Ist das Ziel
     inzwischen weg, wird die Datei exklusiv neu angelegt. **Nicht erhalten
     bleiben** beim Ersetzen: harte Links auf die alte Datei (sie behalten den
-    alten Inhalt), Zugriffslisten (ACLs) und erweiterte Attribute.
+    alten Inhalt), Zugriffslisten (ACLs) und erweiterte Attribute; die neue
+    Datei bekommt stattdessen die vererbten ACL-Einträge des Ordners. Beim
+    Schreiben an Ort und Stelle (Fall 3) ändert sich der Inhalt unter allen
+    harten Links. Eine temporäre Datei, die nicht (sicher) entfernt werden
+    konnte, auch weil sie nicht mehr gefunden wird, nennt die Meldung.
     Um zu wissen, ob der Austausch möglich ist, legt die Vorschau ohne
     erhöhte Rechte kurz eine leere temporäre Datei neben dem Ziel an und
     entfernt sie wieder. Der lokale Pseudo-Server verhält sich genauso.

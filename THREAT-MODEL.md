@@ -728,7 +728,9 @@ overwrite; the existence check uses `lstat`, so a link counts as taken and only
 
 1. The content goes into a new file with a random name next to the target,
    readable only by the uploading user (the local
-   pseudo-server on Windows gives it the permissions of the folder instead). At the end it gets permissions, owner
+   pseudo-server on Windows gives it the permissions of the folder instead), which is checked before the first
+   write. Whether owner and group can be kept is tried on a separate empty file. At the end it gets permissions
+   (without set-uid and set-gid), owner
    and group of the old file through the open handle and replaces it in one
    step (`posix-rename@openssh.com`). After a stop or error it is removed, also
    with elevated rights, and the target is unchanged; a file that cannot be
@@ -740,6 +742,9 @@ overwrite; the existence check uses `lstat`, so a link counts as taken and only
    the app writes into the existing regular file, but only if the confirmation
    said that a stopped upload can leave it incomplete. With elevated rights
    there is no such fallback: the upload fails and the target is unchanged.
+   Only a refused or not applied change of owner leads here, and the file is
+   opened without truncating and emptied only if the handle still has the
+   checked owner, group and mode.
 4. For a link the confirmation names the file it leads to; that file is
    replaced and the link stays. A link that leads elsewhere afterwards, or
    whose target cannot be determined, ends the upload before anything is
@@ -747,10 +752,18 @@ overwrite; the existence check uses `lstat`, so a link counts as taken and only
 
 Not kept by a replacement: hard links (they keep the old content), access
 control lists and extended attributes, so an ACL that restricted the old file
-no longer applies to the new one. Folders and special files are never replaced.
-The link and the file type are checked again right before the exchange, but the
-exchange is a separate request: whoever can write the folder can still swap the
-name in between. Without elevated rights the confirmation creates an empty file
+no longer applies to the new one, which takes the folder's inherited entries.
+Writing in place changes the content under every hard link. Folders and special files are never replaced.
+The confirmation is bound to the resolved path (linked folders included) and to
+owner, group and mode as the preview saw them; all requests use that path.
+Both are checked again right before the exchange, and with elevated rights the
+folder of the file must be free of links. What remains: the requests are made by
+path, so whoever can write a folder on the way can still swap it in between; a
+server without `expand-path@openssh.com` cannot tell where a linked folder
+leads (without elevated rights the chosen path is then used as it is); and a
+file replaced by another with the same owner, group and mode is not told apart,
+also when writing in place. The local pseudo-server never renames over a
+vanished target (it uses a hard link, and fails where there are none). Without elevated rights the confirmation creates an empty file
 next to the target and removes it again, to learn which way is possible.
 
 One writer handle serves the whole upload, and
