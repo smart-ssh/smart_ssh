@@ -28,6 +28,7 @@ export function errorCardText(
     date: d?.accessReturns,
     paths: d?.leftoverPaths?.map((p) => `'${p}'`).join(", "),
     count: d?.leftoverPaths?.length,
+    path: d?.path,
   });
 }
 

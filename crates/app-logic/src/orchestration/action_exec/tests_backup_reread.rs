@@ -277,3 +277,26 @@ async fn test_backup_content_mismatch_wins_over_a_permission_error_after_the_cop
         assert_failed_backup_left_nothing(&sftp);
     }
 }
+
+/// Issue #2031: a `stat` that fails with something other than "no such file"
+/// also stops a write that needs no sudo: the existing file is not
+/// overwritten without a backup.
+#[tokio::test]
+async fn test_regular_write_stops_when_the_target_cannot_be_checked() {
+    for denied in [false, true] {
+        let path = "/home/deploy/unchecked.conf";
+        let sftp = MockSftpSession::new().with_file(path, b"old".to_vec());
+        let sftp = if denied {
+            sftp.with_stat_permission_denied_after(path, 0)
+        } else {
+            sftp.with_stat_failure_after(path, 0)
+        };
+        let error = failed_write_error(&sftp, path).await;
+        assert_eq!(error["code"], "SSH_SFTP_EXISTENCE_UNKNOWN", "{error}");
+        assert_eq!(sftp.file_content(path), Some(b"old".to_vec()));
+        // Nothing was read, copied or written: the `stat` is the last request.
+        let calls = sftp.calls();
+        assert_eq!(calls.last(), Some(&format!("stat {path}")), "{calls:?}");
+        assert_eq!(sftp.paths(), vec![path.to_string()]);
+    }
+}

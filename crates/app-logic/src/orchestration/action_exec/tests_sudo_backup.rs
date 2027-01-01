@@ -16,6 +16,10 @@ use super::*;
 struct SudoWriteRun {
     commands: Vec<String>,
     errors: Vec<String>,
+    /// The whole `chat-error` payloads.
+    error_payloads: Vec<serde_json::Value>,
+    /// The content of the target afterwards.
+    target: Option<Vec<u8>>,
 }
 
 /// Issue #1787: runs one confirmed sudo-fallback write on a server whose `ln`
@@ -69,7 +73,9 @@ async fn sudo_write_with_ln(
             .with_permission_denied(path),
         path,
     );
-    session.set_sftp_for_tests(Box::new(mock_sftp)).await;
+    session
+        .set_sftp_for_tests(Box::new(mock_sftp.clone()))
+        .await;
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
@@ -88,15 +94,24 @@ async fn sudo_write_with_ln(
         .iter()
         .map(|(cmd, _)| under_posix_sh_inner(cmd))
         .collect();
-    let errors = emitter
+    let error_payloads: Vec<serde_json::Value> = emitter
         .events
         .lock()
         .unwrap()
         .iter()
         .filter(|(name, _)| name == crate::event_names::CHAT_ERROR)
-        .map(|(_, payload)| payload["message"].as_str().unwrap_or_default().to_string())
+        .map(|(_, payload)| payload.clone())
         .collect();
-    SudoWriteRun { commands, errors }
+    let errors = error_payloads
+        .iter()
+        .map(|p| p["message"].as_str().unwrap_or_default().to_string())
+        .collect();
+    SudoWriteRun {
+        commands,
+        errors,
+        error_payloads,
+        target: mock_sftp.file_content(path),
+    }
 }
 
 /// The sudo commands of a write where `lstat` of the backup name reports
@@ -538,4 +553,53 @@ async fn test_sudo_fallback_backup_missing_mtime_fails_closed() {
         },
     )
     .await;
+}
+
+/// Issue #2031: only "no such file" means there is no target. The sudo write
+/// of a new file makes no backup and installs it.
+#[tokio::test]
+async fn test_sudo_write_of_a_missing_target_installs_without_backup() {
+    let run =
+        sudo_write_with_lstat(|_, path| MockSftpSession::new().with_permission_denied(path)).await;
+    assert_eq!(run.commands.len(), 1, "{:?}", run.commands);
+    assert!(
+        run.commands[0].contains("sudo -S install -m 644 -- "),
+        "{:?}",
+        run.commands
+    );
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+}
+
+/// Issue #2031: a `stat` of an existing target that fails with "permission
+/// denied" or a transport error stops the write before any privileged command,
+/// with an error that names the path.
+#[tokio::test]
+async fn test_sudo_write_stops_when_the_target_cannot_be_checked() {
+    type Failure = fn(MockSftpSession, &str) -> MockSftpSession;
+    let cases: [(&str, Failure); 2] = [
+        ("stat denied", |sftp, path| {
+            sftp.with_stat_permission_denied_after(path, 0)
+        }),
+        ("stat failed", |sftp, path| {
+            sftp.with_stat_failure_after(path, 0)
+        }),
+    ];
+    for (server_text, failure) in cases {
+        let run = sudo_write_with_lstat(failure).await;
+        assert!(run.commands.is_empty(), "{server_text}: {:?}", run.commands);
+        assert_eq!(run.target, Some(b"alte config".to_vec()), "{server_text}");
+        assert_eq!(run.error_payloads.len(), 1, "{:?}", run.errors);
+        let error = &run.error_payloads[0];
+        assert_eq!(error["code"], "SSH_SFTP_EXISTENCE_UNKNOWN", "{error}");
+        assert_eq!(error["path"], "/etc/nginx/nginx.conf", "{error}");
+        assert!(
+            run.errors[0].contains("'/etc/nginx/nginx.conf'")
+                && run.errors[0].contains(server_text),
+            "{:?}",
+            run.errors
+        );
+        // Spec 0039: the AI's form names the path only as the fence's source.
+        let ai_text = error["aiText"].as_str().unwrap();
+        assert!(ai_text.starts_with("Datei nicht geschrieben:"), "{ai_text}");
+    }
 }

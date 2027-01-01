@@ -23,6 +23,7 @@ fn test_chat_error_payload_shape_with_and_without_details() {
             timeout_secs: Some(30),
             access_returns: Some("later".into()),
             leftover_paths: Some(vec!["/etc/x".into()]),
+            path: Some("/etc/y".into()),
             ai_text: None,
         },
     );
@@ -38,7 +39,7 @@ fn test_chat_error_payload_shape_with_and_without_details() {
             "sessionId": sid.to_string(), "message": "limit", "code": "ai_rate_limited",
             "providerErrorType": "t", "httpStatus": 429, "providerMessage": "m",
             "providerName": "p", "timeoutSecs": 30, "accessReturns": "later",
-            "leftoverPaths": ["/etc/x"]
+            "leftoverPaths": ["/etc/x"], "path": "/etc/y"
         })
     );
 }

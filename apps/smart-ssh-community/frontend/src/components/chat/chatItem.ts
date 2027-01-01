@@ -108,6 +108,7 @@ export type ChatItem =
         timeoutSecs?: number | null;
         accessReturns?: string | null;
         leftoverPaths?: string[] | null;
+        path?: string | null;
       };
       retryable?: boolean;
     }

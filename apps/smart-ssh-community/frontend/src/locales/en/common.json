@@ -741,6 +741,7 @@
     "LEFTOVER_ON_SERVER_one": "{{error}}. Removing a temporary copy failed, so it may still be on the server: {{paths}}. Check it, then delete it yourself.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Removing temporary copies failed, so they may still be on the server: {{paths}}. Check them, then delete them yourself.",
     "SSH_SFTP_BACKUP_CHANGED": "The file changed while it was being backed up, so the backup was aborted and the file was not written",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "'{{path}}' was not written: whether the file already exists could not be checked, so no backup could be made. Check the access rights and the connection and try again, or write the file yourself in the terminal.",
     "OUTGOING_PREVIEW_CHANGED": "The text that would be sent changed after the preview was shown, so nothing was run. Check the new preview and run the command again.",
     "EDIT_RULES_UNAVAILABLE": "The filter rules could not be read for the edited command, so nothing was run. The command can be proposed again.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "The server's current data could not be read, or changed while the edited command was checked, so nothing was run. The command can be proposed again.",

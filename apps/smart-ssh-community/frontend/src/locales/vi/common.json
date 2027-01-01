@@ -738,6 +738,7 @@
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tệp lớn hơn kích thước được báo cáo (ví dụ tệp đặc biệt trong /proc); đã hủy sao lưu và tệp không bị thay đổi",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Không xóa được bản sao tạm thời nên có thể vẫn còn trên máy chủ: {{paths}}. Hãy kiểm tra rồi tự xóa.",
     "SSH_SFTP_BACKUP_CHANGED": "Tệp đã thay đổi trong lúc sao lưu nên quá trình sao lưu bị hủy và tệp không được ghi",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "Chưa ghi “{{path}}”: không kiểm tra được tệp đã tồn tại hay chưa nên không thể sao lưu. Hãy kiểm tra quyền truy cập và kết nối rồi thử lại, hoặc tự ghi tệp trong terminal.",
     "OUTGOING_PREVIEW_CHANGED": "Văn bản sẽ được gửi đã thay đổi sau khi bản xem trước được hiển thị, nên không có gì được chạy. Hãy kiểm tra bản xem trước mới và chạy lại lệnh.",
     "EDIT_RULES_UNAVAILABLE": "Không đọc được quy tắc bộ lọc cho lệnh đã chỉnh sửa, nên không có gì được chạy. Có thể đề xuất lại lệnh.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Không đọc được dữ liệu hiện tại của máy chủ, hoặc dữ liệu đã thay đổi khi lệnh đã chỉnh sửa được kiểm tra, nên không có gì được chạy. Có thể đề xuất lại lệnh.",

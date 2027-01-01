@@ -168,6 +168,11 @@ the proposed command or path text as is**, without redaction
   ([`crates/app-logic/src/orchestration/remote_files.rs`](crates/app-logic/src/orchestration/remote_files.rs),
   [`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).
+  Before either write path, the target is looked up with SFTP `stat`, and only
+  "no such file" counts as "there is no file to back up". Any other failure
+  (permission denied, transport or server error) ends the action before
+  anything is written or any `sudo` command runs, so an existing file is not
+  overwritten without a backup because its lookup failed.
   The elevated file browser ([Spec 0067](docs/specs/0067-sftp-elevated-and-toasts.md))
   uses it too, but only when `sudo -n -l` says a password is required: the
   channel runs `sudo -S -k -p '<random marker>' …`, and the password is

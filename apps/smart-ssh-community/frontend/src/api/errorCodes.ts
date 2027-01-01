@@ -95,6 +95,7 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_SFTP_BACKUP_SIZE_MISMATCH",
   // Issue #1790: backup before a write aborted, the file changed meanwhile.
   "SSH_SFTP_BACKUP_CHANGED",
+  "SSH_SFTP_EXISTENCE_UNKNOWN",
   // Spec 0069, Teil A3:
   "SSH_CONNECTION_REFUSED",
   "SSH_HOST_NOT_FOUND",

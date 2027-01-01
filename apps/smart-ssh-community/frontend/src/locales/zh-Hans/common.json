@@ -738,6 +738,7 @@
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "文件大于其报告的大小（例如 /proc 下的特殊文件），备份已中止，文件未被修改",
     "LEFTOVER_ON_SERVER_other": "{{error}}。临时副本删除失败，可能仍留在服务器上：{{paths}}。请检查后自行删除。",
     "SSH_SFTP_BACKUP_CHANGED": "备份期间文件发生了变化，因此备份已中止，文件未被写入",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "未写入“{{path}}”：无法检查该文件是否已存在，因此无法创建备份。请检查访问权限和连接后重试，或在终端中自行写入该文件。",
     "OUTGOING_PREVIEW_CHANGED": "显示预览之后，将要发送的文本发生了变化，因此没有运行任何内容。请查看新的预览，然后再次运行该命令。",
     "EDIT_RULES_UNAVAILABLE": "无法读取编辑后命令所需的过滤规则，因此没有运行任何内容。该命令可以重新提议。",
     "EDIT_SERVER_DATA_UNAVAILABLE": "无法读取服务器的当前数据，或其在检查编辑后的命令时发生了变化，因此没有运行任何内容。该命令可以重新提议。",

@@ -744,6 +744,7 @@
     "LEFTOVER_ON_SERVER_many": "{{error}}. No se pudieron eliminar copias temporales y puede que sigan en el servidor: {{paths}}. Compruébalas y elimínalas tú mismo.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. No se pudieron eliminar copias temporales y puede que sigan en el servidor: {{paths}}. Compruébalas y elimínalas tú mismo.",
     "SSH_SFTP_BACKUP_CHANGED": "El archivo cambió durante la copia de seguridad, por lo que se canceló y el archivo no se escribió",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "No se ha escrito «{{path}}»: no se pudo comprobar si el archivo ya existe, así que no se podía hacer una copia de seguridad. Comprueba los permisos y la conexión e inténtalo de nuevo, o escribe el archivo tú mismo en el terminal.",
     "OUTGOING_PREVIEW_CHANGED": "El texto que se enviaría cambió después de mostrar la vista previa, así que no se ejecutó nada. Revisa la nueva vista previa y vuelve a ejecutar el comando.",
     "EDIT_RULES_UNAVAILABLE": "No se pudieron leer las reglas de filtrado para el comando editado, así que no se ejecutó nada. El comando se puede proponer de nuevo.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "No se pudieron leer los datos actuales del servidor o cambiaron mientras se comprobaba el comando editado, así que no se ejecutó nada. El comando se puede proponer de nuevo.",

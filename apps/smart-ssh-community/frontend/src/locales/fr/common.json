@@ -744,6 +744,7 @@
     "LEFTOVER_ON_SERVER_many": "{{error}}. Des copies temporaires n'ont pas pu être supprimées et se trouvent peut-être encore sur le serveur : {{paths}}. Vérifiez-les, puis supprimez-les vous-même.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Des copies temporaires n'ont pas pu être supprimées et se trouvent peut-être encore sur le serveur : {{paths}}. Vérifiez-les, puis supprimez-les vous-même.",
     "SSH_SFTP_BACKUP_CHANGED": "Le fichier a changé pendant la sauvegarde ; la sauvegarde a été interrompue, le fichier n'a pas été écrit",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "« {{path}} » n’a pas été écrit : impossible de vérifier si le fichier existe déjà, donc aucune sauvegarde n’était possible. Vérifiez les droits d’accès et la connexion puis réessayez, ou écrivez le fichier vous-même dans le terminal.",
     "OUTGOING_PREVIEW_CHANGED": "Le texte qui serait envoyé a changé depuis l'affichage de l'aperçu, donc rien n'a été exécuté. Vérifiez le nouvel aperçu et relancez la commande.",
     "EDIT_RULES_UNAVAILABLE": "Les règles de filtrage n'ont pas pu être lues pour la commande modifiée, donc rien n'a été exécuté. La commande peut être proposée à nouveau.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Les données actuelles du serveur n'ont pas pu être lues ou ont changé pendant la vérification de la commande modifiée, donc rien n'a été exécuté. La commande peut être proposée à nouveau.",

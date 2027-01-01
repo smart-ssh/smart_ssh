@@ -738,6 +738,7 @@
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Berkas lebih besar dari ukuran yang dilaporkan (misalnya berkas khusus di /proc); pencadangan dibatalkan dan berkas tidak diubah",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Salinan sementara gagal dihapus dan mungkin masih ada di server: {{paths}}. Periksa, lalu hapus sendiri.",
     "SSH_SFTP_BACKUP_CHANGED": "File berubah saat dicadangkan, sehingga pencadangan dibatalkan dan file tidak ditulis",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "“{{path}}” tidak ditulis: tidak dapat diperiksa apakah berkas sudah ada, sehingga cadangan tidak dapat dibuat. Periksa hak akses dan koneksi lalu coba lagi, atau tulis berkas itu sendiri di terminal.",
     "OUTGOING_PREVIEW_CHANGED": "Teks yang akan dikirim berubah setelah pratinjau ditampilkan, jadi tidak ada yang dijalankan. Periksa pratinjau yang baru dan jalankan perintah lagi.",
     "EDIT_RULES_UNAVAILABLE": "Aturan filter tidak dapat dibaca untuk perintah yang diedit, jadi tidak ada yang dijalankan. Perintah dapat diusulkan lagi.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Data server saat ini tidak dapat dibaca atau berubah saat perintah yang diedit diperiksa, jadi tidak ada yang dijalankan. Perintah dapat diusulkan lagi.",

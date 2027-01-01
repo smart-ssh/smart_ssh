@@ -509,6 +509,10 @@ pub struct ChatErrorDetails {
     /// names them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub leftover_paths: Option<Vec<String>>,
+    /// Issue #2031: the file the error is about, redacted; the translated
+    /// text of `SSH_SFTP_EXISTENCE_UNKNOWN` names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     /// Spec 0039, §3: the error as the AI gets it: the server's text, when
     /// there is one, fenced, and no name the server or the AI chose outside
     /// the fence. MCP passes this form on to its client instead of `message`.

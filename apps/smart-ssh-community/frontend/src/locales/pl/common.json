@@ -747,6 +747,7 @@
     "LEFTOVER_ON_SERVER_many": "{{error}}. Nie udało się usunąć tymczasowych kopii i mogą nadal znajdować się na serwerze: {{paths}}. Sprawdź je, a potem usuń samodzielnie.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Nie udało się usunąć tymczasowych kopii i mogą nadal znajdować się na serwerze: {{paths}}. Sprawdź je, a potem usuń samodzielnie.",
     "SSH_SFTP_BACKUP_CHANGED": "Plik zmienił się podczas tworzenia kopii zapasowej; kopię przerwano, a plik nie został zapisany",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "Nie zapisano „{{path}}”: nie udało się sprawdzić, czy plik już istnieje, więc nie można było utworzyć kopii zapasowej. Sprawdź uprawnienia i połączenie i spróbuj ponownie albo zapisz plik samodzielnie w terminalu.",
     "OUTGOING_PREVIEW_CHANGED": "Tekst, który zostałby wysłany, zmienił się po wyświetleniu podglądu, więc nic nie zostało uruchomione. Sprawdź nowy podgląd i uruchom polecenie ponownie.",
     "EDIT_RULES_UNAVAILABLE": "Nie udało się odczytać reguł filtra dla edytowanego polecenia, więc nic nie zostało uruchomione. Polecenie można zaproponować ponownie.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Nie udało się odczytać bieżących danych serwera lub zmieniły się podczas sprawdzania edytowanego polecenia, więc nic nie zostało uruchomione. Polecenie można zaproponować ponownie.",

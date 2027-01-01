@@ -744,6 +744,7 @@
     "LEFTOVER_ON_SERVER_many": "{{error}}. Não foi possível remover cópias temporárias, e elas podem continuar no servidor: {{paths}}. Confira-as e depois exclua-as você mesmo.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Não foi possível remover cópias temporárias, e elas podem continuar no servidor: {{paths}}. Confira-as e depois exclua-as você mesmo.",
     "SSH_SFTP_BACKUP_CHANGED": "O arquivo mudou durante o backup; o backup foi cancelado e o arquivo não foi gravado",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "“{{path}}” não foi gravado: não foi possível verificar se o arquivo já existe, portanto não dava para criar um backup. Verifique as permissões e a conexão e tente novamente, ou grave o arquivo você mesmo no terminal.",
     "OUTGOING_PREVIEW_CHANGED": "O texto que seria enviado mudou depois de a pré-visualização ser exibida, então nada foi executado. Confira a nova pré-visualização e execute o comando de novo.",
     "EDIT_RULES_UNAVAILABLE": "Não foi possível ler as regras de filtro para o comando editado, então nada foi executado. O comando pode ser proposto novamente.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Não foi possível ler os dados atuais do servidor, ou eles mudaram durante a verificação do comando editado, então nada foi executado. O comando pode ser proposto novamente.",
