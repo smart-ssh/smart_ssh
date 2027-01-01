@@ -12,10 +12,12 @@ import { FolderConfirmDialog } from "./FolderConfirmDialog";
 import { FolderSummaryDialog } from "./FolderSummaryDialog";
 import { UploadConflictDialog } from "./UploadConflictDialog";
 
-const linked: ConfirmedOverwriteDto = { linkTarget: "/srv/real.bin", inPlace: true };
+// The target holds a zero-width space, which is shown as its escape.
+const linked: ConfirmedOverwriteDto = { linkTarget: "/srv/real\u200b.bin", inPlace: true };
+const shownTarget = "/srv/real\\u200b.bin";
 const plain: ConfirmedOverwriteDto = { linkTarget: null, inPlace: false };
 
-const linkText = (path: string) => testI18n.t("fileBrowser.overwriteLink", { path });
+const linkText = () => testI18n.t("fileBrowser.overwriteLink");
 const inPlaceText = () => testI18n.t("fileBrowser.overwriteInPlace");
 const severalText = () => testI18n.t("fileBrowser.folderUpload.inPlaceNotice");
 
@@ -69,14 +71,15 @@ describe.each(dialogs)("%s dialog", (_name, dialog) => {
   it("names the link target and the in-place write", () => {
     wrap(dialog(linked));
     const shown = screen.getByRole("dialog");
-    expect(within(shown).getByText(linkText("/srv/real.bin"))).toBeInTheDocument();
+    expect(within(shown).getByText(linkText())).toBeInTheDocument();
+    expect(within(shown).getByText(shownTarget)).toBeInTheDocument();
     expect(within(shown).getByText(inPlaceText())).toBeInTheDocument();
   });
 
   it("says neither for a plain file that is replaced as a whole", () => {
     wrap(dialog(plain));
     const shown = screen.getByRole("dialog");
-    expect(within(shown).queryByText(linkText("/srv/real.bin"))).not.toBeInTheDocument();
+    expect(within(shown).queryByText(linkText())).not.toBeInTheDocument();
     expect(within(shown).queryByText(inPlaceText())).not.toBeInTheDocument();
   });
 });
@@ -97,14 +100,15 @@ describe("folder upload confirmation", () => {
   it("marks each file with its link target and its in-place write", () => {
     wrap(
       folder([
-        { path: "/srv/site/link", linkTarget: "/srv/real.bin", inPlace: false },
+        { path: "/srv/site/link", linkTarget: linked.linkTarget, inPlace: false },
         { path: "/srv/site/locked", linkTarget: null, inPlace: true },
         { path: "/srv/site/plain", ...plain },
       ]),
     );
     const [link, locked, other] = within(screen.getByRole("dialog")).getAllByRole("listitem");
     const entry = testI18n.t("fileBrowser.folderUpload.inPlaceEntry");
-    expect(within(link).getByText(linkText("/srv/real.bin"))).toBeInTheDocument();
+    expect(within(link).getByText(linkText())).toBeInTheDocument();
+    expect(within(link).getByText(shownTarget)).toBeInTheDocument();
     expect(within(link).queryByText(entry)).not.toBeInTheDocument();
     expect(within(locked).getByText(entry)).toBeInTheDocument();
     expect(other.textContent).toBe("/srv/site/plain");

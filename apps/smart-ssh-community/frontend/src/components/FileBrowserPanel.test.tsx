@@ -3300,6 +3300,20 @@ describe("FileBrowserPanel edit flow errors (issue #655)", () => {
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "error" }));
   }, 15000);
 
+  it("a failed edit upload names the file left on the server (issue #2275)", async () => {
+    await openChangedEdit(() => Promise.resolve("alt"));
+    vi.mocked(sftpUpload).mockRejectedValue({
+      code: "SFTP_REPLACE_RENAME_FAILED",
+      message: "raw",
+      leftover_path: "/srv/.tmp\u200b",
+    });
+
+    await uploadFromFooter();
+    await waitFor(() =>
+      expect(screen.getByText("/srv/.tmp\\u200b", { exact: false })).toBeVisible(),
+    );
+  }, 15000);
+
   it("a normal upload keeps its transfer row", async () => {
     await openChangedEdit(() => Promise.resolve("alt"));
     // A different file is uploaded while the edit session is idle.
