@@ -822,7 +822,7 @@ fn answer(fx: &Fixture, prompt: &serde_json::Value, decision: HostKeyUserDecisio
     answer_host_key_prompt(&fx.confirmations, fx.session_id, prompt_id, decision).unwrap();
 }
 
-/// The key stored for the host is replaced while the dialog is open, before or
+/// Spec 0100, T15: the key stored for the host is replaced while the dialog is open, before or
 /// after the running store reloaded: the shown key is not stored and the user
 /// is asked again with the current finding.
 #[tokio::test(flavor = "multi_thread")]

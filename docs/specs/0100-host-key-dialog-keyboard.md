@@ -129,8 +129,8 @@ Aufbaus bleibt stehen.
 
 ## 4. Prüffälle
 
-Die Komponententests verweisen mit diesen Kennungen auf die Anforderungen;
-jeder Fall läuft für beide Zweige.
+Die Tests verweisen mit diesen Kennungen auf die Anforderungen. Die
+Komponententests zu T1 bis T13 laufen für beide Zweige.
 
 - **T1** Ansage (A1).
 - **T2** Anfangsfokus, auch nach Ereignis- und Zweigwechsel (A2).

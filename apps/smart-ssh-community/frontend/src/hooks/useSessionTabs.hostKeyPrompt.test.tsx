@@ -28,7 +28,7 @@ describe("two parallel connection attempts", () => {
   it.each([
     { outcome: "fails", settle: "reject" as const },
     { outcome: "connects", settle: "resolve" as const },
-  ])("keeps the other attempt's question when one $outcome", async ({ settle }) => {
+  ])("T16: keeps the other attempt's question when one $outcome", async ({ settle }) => {
     const attempts: { resolve: (id: string) => void; reject: (e: unknown) => void }[] = [];
     vi.mocked(connect).mockImplementation(
       () => new Promise<string>((resolve, reject) => attempts.push({ resolve, reject })),

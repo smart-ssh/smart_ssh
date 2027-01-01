@@ -292,6 +292,44 @@ async fn test_trust_if_unchanged_stores_while_the_shown_finding_holds() {
     assert_eq!(again.unwrap(), TrustOutcome::Stored);
 }
 
+/// Issue #2557: reading, comparing and writing share one write transaction, so
+/// a writer on another connection cannot commit in between (its key would be
+/// overwritten unseen). It runs while the compare is in progress and gives up
+/// after the database's busy timeout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_upsert_host_key_if_blocks_other_writers_until_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = security_store(dir.path()).await;
+    let other = security_store(dir.path()).await;
+    let (ours, theirs) = (
+        fake_key("ssh-ed25519", "ours"),
+        fake_key("ssh-ed25519", "theirs"),
+    );
+
+    let mut between = None;
+    let (written, _) = db
+        .upsert_host_key_if("h.invalid", 22, "ssh-ed25519", &ours, |_| {
+            between = Some(std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        other.upsert_host_key_blocking("h.invalid", 22, "ssh-ed25519", &theirs)
+                    })
+                    .join()
+                    .unwrap()
+            }));
+            true
+        })
+        .await
+        .unwrap();
+
+    assert!(written);
+    assert!(
+        between.expect("the compare ran").is_err(),
+        "the other writer committed between compare and write"
+    );
+    assert_eq!(db.host_keys().await.unwrap()[0].3, ours);
+}
+
 /// Issue #2557: every change of the keys the finding rests on refuses the
 /// write and leaves the database as it is, also while the map is stale.
 #[tokio::test(flavor = "multi_thread")]

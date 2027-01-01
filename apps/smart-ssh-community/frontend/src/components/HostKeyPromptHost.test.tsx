@@ -57,7 +57,7 @@ describe("HostKeyPromptHost: one dialog per question", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("does not answer a second question that arrives between two clicks", async () => {
+  it("T14: does not answer a second question that arrives between two clicks", async () => {
     const ask = await renderHost();
     await ask(question("a", 1));
     await wait(TRUST_ENABLE_DELAY_MS);
@@ -73,7 +73,7 @@ describe("HostKeyPromptHost: one dialog per question", () => {
     expect(confirmHostKey).toHaveBeenCalledWith("a", 1, { decision: "trust" });
   });
 
-  it("disables trust again for a question that replaces the shown one", async () => {
+  it("T14: disables trust again for a question that replaces the shown one", async () => {
     const ask = await renderHost();
     await ask(question("a", 1));
     await wait(TRUST_ENABLE_DELAY_MS);

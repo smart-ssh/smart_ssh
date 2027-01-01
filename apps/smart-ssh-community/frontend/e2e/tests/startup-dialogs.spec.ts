@@ -215,5 +215,9 @@ test("screenshots of the host key dialog before Trust is enabled", async ({ app 
   });
   await app.page.getByRole("button", { name: /^fresh-host\b/ }).click();
   await expect(app.page.getByRole("dialog")).toBeVisible();
+  // The "before" run shows the base, which has no delay.
+  if (process.env.SCREENSHOT_LABEL?.startsWith("after")) {
+    await expect(app.page.getByRole("button", { name: "Trust", exact: true })).toBeDisabled();
+  }
   await captureScreen(app.page, "host-key-unknown-just-opened");
 });
