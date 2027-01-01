@@ -491,6 +491,7 @@ describe("ChatPanel red-risk escalation (Spec 0092, A3.2/U1)", () => {
         reason:
           "Daten-Risiko rot (KI-Zweitmeinung) – erfordert immer Bestätigung",
         code: "FILTER_RED_RISK_REQUIRES_CONFIRM",
+        denied: false,
       });
     });
 
@@ -539,6 +540,7 @@ describe("ChatPanel red-risk escalation (Spec 0092, A3.2/U1)", () => {
         actionId: "some-other-action",
         reason: "irrelevant",
         code: "FILTER_RED_RISK_REQUIRES_CONFIRM",
+        denied: false,
       });
     });
 

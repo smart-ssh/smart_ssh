@@ -183,6 +183,23 @@ pub(crate) async fn prepare_for_send(
     text: &str,
     evaluated: &EvaluatedOutgoing,
 ) -> Result<Option<SecretString>, String> {
+    let Some(scope) = check_binding(session, profile_store, kind, text, evaluated).await? else {
+        return Ok(None);
+    };
+    prepare_in_scope(session, &scope, kind, text, evaluated.confirm_asked).await
+}
+
+/// The comparison half of [`prepare_for_send`]: the current scope if it (and,
+/// for a command, the preview under it) is still the evaluated one,
+/// `Ok(None)` without a transform. Issue #2554: also asked again with the lock
+/// of the send held, since the wait for it can be long.
+pub(crate) async fn check_binding(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    kind: OutgoingKind,
+    text: &str,
+    evaluated: &EvaluatedOutgoing,
+) -> Result<Option<ServerScope>, String> {
     if session.safety.outgoing_transform.is_none() {
         // A transform that was registered at the decision cannot vanish
         // (the session's safety state is fixed); `None` here means none was.
@@ -197,7 +214,7 @@ pub(crate) async fn prepare_for_send(
     {
         return Err(PREVIEW_CHANGED_MESSAGE.to_string());
     }
-    prepare_in_scope(session, &scope, kind, text, evaluated.confirm_asked).await
+    Ok(Some(scope))
 }
 
 /// The binding a decision made now would have; for tests that approve right away.

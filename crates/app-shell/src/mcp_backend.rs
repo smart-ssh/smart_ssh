@@ -475,6 +475,11 @@ impl EventEmitter for CaptureEmitter<'_> {
                 }
                 *lock_tolerating_poison(&self.decision) = Some(payload["decision"].clone());
             }
+            // Issue #2554: a rule added while the command waited blocks it.
+            "action-decision-escalated" if payload["denied"].as_bool() == Some(true) => {
+                *lock_tolerating_poison(&self.decision) =
+                    Some(serde_json::json!({ "Deny": { "reason": payload["reason"] } }));
+            }
             // Issue #1632: already redacted by the live-output redactor.
             "chat-action-output" => {
                 if let Some(feed) = self.command.as_ref().filter(|f| {

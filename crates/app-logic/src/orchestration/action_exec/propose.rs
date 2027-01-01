@@ -12,8 +12,9 @@ use crate::confirmation::ConfirmationRegistry;
 use crate::confirmation_settled::emit_settled_for_rejection;
 use crate::dto::{ActionOrigin, ActionUserDecision};
 use crate::events::{
-    emit_action_decision_escalated, emit_chat_action_proposed, emit_chat_action_result,
-    emit_risk_assessment_updated, ActionResultPayload, ChatActionProposedPayload, EventEmitter,
+    emit_action_decision_denied, emit_action_decision_escalated, emit_chat_action_proposed,
+    emit_chat_action_result, emit_risk_assessment_updated, ActionResultPayload,
+    ChatActionProposedPayload, EventEmitter,
 };
 use crate::pending_request_notifier::{
     ActionCategory, PendingRequestGuard, PendingRequestKind, RequestSource,
@@ -21,7 +22,7 @@ use crate::pending_request_notifier::{
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::super::approval::{ActionRun, ApprovedAction, AutoScope};
+use super::super::approval::{ActionRun, ApprovedAction, AutoScope, Halt};
 use super::super::chat_turn::{
     emit_activity_event, ledger_source_for_origin, push_history_scoped, wait_for_ai_request_slot,
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT,
@@ -210,7 +211,7 @@ pub(crate) async fn handle_action_proposed(
             .await
         }
         PreparedDecision::AutoExec => {
-            run_approved(
+            Box::pin(run_approved(
                 &ctx,
                 action,
                 matched_rule,
@@ -219,7 +220,7 @@ pub(crate) async fn handle_action_proposed(
                 evaluated,
                 eval_ctx.map(|c| c.tags),
                 proposed_payload,
-            )
+            ))
             .await
         }
         PreparedDecision::Deny { reason, code } => {
@@ -781,11 +782,9 @@ fn begin_confirmation_request(
 /// entry "auto approved" precedes the send (a command records it under the
 /// run's locks, see `AutoScope`); this path builds its `ApprovedAction` only
 /// through `from_auto_exec` (the user-approval path in `decision.rs` uses
-/// `from_user_approval`). The run re-checks the server scope with the command
-/// slot and the transport lock (or the SFTP lock) held; when it is lost,
-/// nothing was sent and no automatic approval was recorded. A Stop since then
-/// skips the action; otherwise it takes the confirmation path with
-/// `FILTER_SERVER_TAGS_UNAVAILABLE` (issue #2258).
+/// `from_user_approval`). The run re-checks Stop, rules and server scope with
+/// the command slot and the transport lock (or the SFTP lock) held
+/// ([`AutoScope::recheck`]); a halted run is handled by [`handle_halt`].
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn run_approved(
     ctx: &ProposeCtx<'_>,
@@ -797,9 +796,9 @@ async fn run_approved(
     tags: Option<Vec<String>>,
     proposed_payload: Option<serde_json::Value>,
 ) -> bool {
-    // The "auto approved" entry precedes the send. For a command it is
-    // recorded by the scope check itself, once the scope holds with the locks
-    // held, so an action turned into a confirmation never carries one; any
+    // The "auto approved" entry precedes the send. For a command or file read
+    // it is recorded by the scope check itself, once it passes with the locks
+    // held, so a command turned into a confirmation never carries one; any
     // other action that records a decision does it up front.
     let approval = records_decision(&action).then(|| {
         (
@@ -815,7 +814,7 @@ async fn run_approved(
         )
     });
     let (scope_approval, up_front) = match &action {
-        AiAction::SuggestCommand { .. } => (approval, None),
+        AiAction::SuggestCommand { .. } | AiAction::ReadRemoteFile { .. } => (approval, None),
         _ => (None, approval),
     };
     if let Some((source, content, action_id)) = up_front {
@@ -828,7 +827,12 @@ async fn run_approved(
         ApprovedAction::from_auto_exec(
             action.clone(),
             evaluated.clone(),
-            AutoScope::new(tags, scope_approval),
+            AutoScope::new(
+                action.clone(),
+                evaluated.preview.clone(),
+                tags,
+                scope_approval,
+            ),
         ),
         ctx.emitter,
         ctx.profile_store,
@@ -838,55 +842,92 @@ async fn run_approved(
         ctx.is_mcp(),
     )
     .await;
-    let ActionRun::Finished(executed) = run else {
-        // Nothing was sent. A Stop during the lock wait still means "run
-        // nothing more by itself": no confirmation either.
-        if auto_exec_stopped(ctx) {
-            return skip_auto_exec_after_stop(
-                ctx.session,
-                ctx.session_id,
-                ctx.action_id,
-                &action,
-                ctx.emitter,
-                ctx.persist,
+    match run {
+        ActionRun::Finished(executed) => executed,
+        ActionRun::Halted(halt) => {
+            handle_halt(
+                ctx,
+                action,
+                halt,
+                (matched_rule, matched_rule_origin),
+                uses_password,
+                evaluated,
+                proposed_payload,
             )
-            .await;
+            .await
         }
-        return confirm_after_scope_loss(
-            ctx,
-            action,
-            (matched_rule, matched_rule_origin),
-            uses_password,
-            evaluated,
-            proposed_payload,
-        )
-        .await;
-    };
-    executed
+    }
 }
 
-/// The server scope was lost under the run's locks (issue #2258): asks the
-/// user with `FILTER_SERVER_TAGS_UNAVAILABLE` instead.
-async fn confirm_after_scope_loss(
+/// An automatic run that was halted right before its start (issues #2258,
+/// #2554). After a Stop it is reported as cancelled; a new `Deny` rule blocks
+/// it; anything else asks the user: with the new rules' reason, or with
+/// `FILTER_SERVER_TAGS_UNAVAILABLE` when the server's scope was lost.
+async fn handle_halt(
     ctx: &ProposeCtx<'_>,
     action: AiAction,
+    halt: Halt,
     matched: MatchedRule,
     uses_password: bool,
     evaluated: EvaluatedOutgoing,
     proposed_payload: Option<serde_json::Value>,
 ) -> bool {
+    // A Stop also means "ask nothing more by itself".
+    if matches!(halt, Halt::Stopped) || auto_exec_stopped(ctx) {
+        return skip_auto_exec_after_stop(
+            ctx.session,
+            ctx.session_id,
+            ctx.action_id,
+            &action,
+            ctx.emitter,
+            ctx.persist,
+        )
+        .await;
+    }
+    let (reason, code, matched) = match halt {
+        Halt::Rules(trace) => match trace.decision {
+            Decision::Deny { reason, code } => {
+                emit_action_decision_denied(
+                    ctx.emitter,
+                    ctx.session_id,
+                    ctx.action_id,
+                    reason.clone(),
+                    code.clone(),
+                );
+                return report_denied(
+                    ctx,
+                    &action,
+                    reason,
+                    code,
+                    trace.matched_rule,
+                    trace.matched_rule_origin,
+                )
+                .await;
+            }
+            Decision::Confirm { reason, code } => (
+                reason,
+                code,
+                (trace.matched_rule, trace.matched_rule_origin),
+            ),
+            // Not a halt reason (`AutoScope::recheck`); ask anyway.
+            Decision::AutoExec => (
+                SERVER_TAGS_UNAVAILABLE_REASON.to_string(),
+                SERVER_TAGS_UNAVAILABLE_CODE.to_string(),
+                matched,
+            ),
+        },
+        Halt::ScopeLost | Halt::Stopped => (
+            SERVER_TAGS_UNAVAILABLE_REASON.to_string(),
+            SERVER_TAGS_UNAVAILABLE_CODE.to_string(),
+            matched,
+        ),
+    };
     let Ok(PreparedDecision::Confirm {
         reason,
         code,
         pending,
         notice,
-    }) = escalate_to_confirmation(
-        ctx,
-        &action,
-        SERVER_TAGS_UNAVAILABLE_REASON.to_string(),
-        SERVER_TAGS_UNAVAILABLE_CODE.to_string(),
-        proposed_payload,
-    )
+    }) = escalate_to_confirmation(ctx, &action, reason, code, proposed_payload)
     else {
         return report_confirmation_conflict(ctx).await;
     };

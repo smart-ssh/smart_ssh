@@ -534,8 +534,10 @@ eine Eskalation nach der Zweitmeinung zur Bestätigung
 Das gilt für jede Aktion, die automatisch laufen könnte. Die Prüfung verschärft
 nur: `Confirm` und `Deny` bleiben, und ein Stopp der automatischen Ausführung
 hat Vorrang (keine Bestätigung). Hat die Zweitmeinung selbst eskaliert, gilt
-deren Code. Ohne Änderung am Server ändert sich nichts. Eine vom Nutzer
-bestätigte Aktion wird nicht erneut geprüft.
+deren Code. Ohne Änderung am Server ändert sich nichts. Unmittelbar vor dem
+Senden werden außerdem die Regeln erneut ausgewertet und der Stopp geprüft
+(Spec 0066, Abschnitt 1). Tags und Regeln werden bei einer vom Nutzer
+bestätigten Aktion nicht erneut geprüft.
 
 Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
 Sitzung ausführt: über ein festes internes Kommando, das nicht durch den

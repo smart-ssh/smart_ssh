@@ -555,6 +555,28 @@ pub(super) async fn evaluate_action(
     }
 }
 
+/// Issue #2554: the engine's verdict on an already decided command or file
+/// read, evaluated again right before it starts by itself. `preview` is the
+/// outgoing transform's preview the decision evaluated too; the stricter of
+/// both wins. The flag says that the server's data could not be read.
+pub(crate) async fn evaluate_again(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    action: &AiAction,
+    preview: Option<&str>,
+) -> (EvaluationTrace, bool) {
+    let (trace, unavailable, _) = evaluate_action(session, action, profile_store).await;
+    let Some(preview) = preview else {
+        return (trace, unavailable);
+    };
+    let (preview_trace, preview_unavailable, _) =
+        evaluate_for_server(session, profile_store, EvaluatedText::Command(preview)).await;
+    (
+        crate::confirmation_explain::stricter_trace(trace, preview_trace),
+        unavailable || preview_unavailable,
+    )
+}
+
 /// Aktuelle Tags des Servers dieser Session, für die Filter-Engine-Auswertung
 /// (`EvalContext::tags`) — bevorzugt frisch aus dem `ProfileStore` gelesen
 /// (Tags können sich seit Sitzungsbeginn geändert haben), fällt auf die bei

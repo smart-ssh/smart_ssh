@@ -344,6 +344,8 @@ export function useSessionTabs() {
       // Tab-Hinweis aus, und "Tab schließen" würde weiterhin nichts
       // ablehnen, obwohl eine Bestätigung wartet.
       onActionDecisionEscalated((event) => {
+        // Issue #2554: a late block waits for nothing.
+        if (event.denied) return;
         setTabs((prev) =>
           prev.map((t) =>
             t.sessionId === event.sessionId

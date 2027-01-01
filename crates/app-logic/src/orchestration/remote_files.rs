@@ -4,6 +4,7 @@
 use uuid::Uuid;
 
 use super::approval::{ActionRun, ApprovedFileWrite, AutoScope};
+use super::outgoing::EvaluatedOutgoing;
 
 use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, UntrustedKind};
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
@@ -229,8 +230,8 @@ pub(crate) async fn execute_read_remote_file(
     emitter: &dyn EventEmitter,
     persist: bool,
     ledger_source: LedgerSource,
-    // Issue #2258: set for an automatic run, re-checked with the SFTP lock
-    // held; a lost scope sends and reports nothing (the caller asks the user, or skips after a Stop).
+    // Issues #2258, #2554: set for an automatic run, re-checked with the SFTP
+    // lock held; a halted run reads and reports nothing (the caller decides).
     scope: Option<&AutoScope>,
     profile_store: &dyn ProfileStore,
 ) -> ActionRun {
@@ -256,11 +257,11 @@ pub(crate) async fn execute_read_remote_file(
     let size = {
         let mut guard = session.lock_sftp().await;
         if let Some(scope) = scope {
-            if !scope
-                .check_and_record_approval(session, profile_store)
+            if let Err(halt) = scope
+                .recheck_and_record_approval(session, profile_store)
                 .await
             {
-                return ActionRun::ScopeLost;
+                return ActionRun::Halted(halt);
             }
         }
         // Spec 0088, A3.2: `sftp_or_err` statt `expect` — wäre der Kanal
@@ -305,11 +306,8 @@ pub(crate) async fn execute_read_remote_file(
     let raw = {
         let mut guard = session.lock_sftp().await;
         if let Some(scope) = scope {
-            if !scope
-                .check_and_record_approval(session, profile_store)
-                .await
-            {
-                return ActionRun::ScopeLost;
+            if let Err(halt) = scope.recheck(session, profile_store).await {
+                return ActionRun::Halted(halt);
             }
         }
         match guard.sftp_or_err() {
@@ -470,6 +468,60 @@ async fn hash_old_content(
     }
 }
 
+/// Why a write did not finish.
+enum WriteFailure {
+    /// The outgoing transform's binding no longer holds (issue #2554).
+    OutgoingChanged(String),
+    Ssh(SshError),
+}
+
+impl From<SshError> for WriteFailure {
+    fn from(err: SshError) -> Self {
+        Self::Ssh(err)
+    }
+}
+
+/// Issue #2554: the binding of an approved write to the outgoing transform's
+/// scope, asked again with the lock of each send held.
+struct WriteBinding<'a> {
+    session: &'a Session,
+    profile_store: &'a dyn ProfileStore,
+    content: &'a str,
+    evaluated: &'a EvaluatedOutgoing,
+}
+
+impl WriteBinding<'_> {
+    async fn check(&self) -> Result<(), WriteFailure> {
+        super::outgoing::check_binding(
+            self.session,
+            self.profile_store,
+            ssh_manager_core::outgoing::OutgoingKind::FileContent,
+            self.content,
+            self.evaluated,
+        )
+        .await
+        .map(|_| ())
+        .map_err(WriteFailure::OutgoingChanged)
+    }
+}
+
+/// Whether the write's target exists, with its mode and size. The binding is
+/// checked first, so a changed one leaves the server untouched (issue #2554).
+/// Errors are reported by the caller, after the SFTP lock is released (s.
+/// [`execute_read_remote_file`]).
+async fn stat_target(
+    binding: &WriteBinding<'_>,
+    path: &str,
+) -> Result<(bool, Option<u32>, Option<u64>), WriteFailure> {
+    let mut guard = binding.session.lock_sftp().await;
+    Box::pin(binding.check()).await?;
+    let sftp = guard.sftp_or_err()?;
+    Ok(match sftp.stat(path).await {
+        Ok(entry) => (true, Some(entry.permissions), Some(entry.size)),
+        Err(_) => (false, None, None),
+    })
+}
+
 /// Regulärer (nicht-privilegierter) Schreibversuch per SFTP: Backup (falls
 /// die Datei existiert) + eigentliches Schreiben, in dieser Reihenfolge
 /// (Spec 0020, Abschnitt 4.2, Punkt 4: "vor jedem Überschreiben"). Gibt den
@@ -481,7 +533,8 @@ async fn write_via_sftp_with_backup(
     path: &str,
     content: &str,
     existed: bool,
-) -> Result<WriteDone, SshError> {
+    binding: &WriteBinding<'_>,
+) -> Result<WriteDone, WriteFailure> {
     let backup_path = if existed {
         Some(backup_path_for(path))
     } else {
@@ -500,6 +553,7 @@ async fn write_via_sftp_with_backup(
     };
 
     let mut guard = session.lock_sftp().await;
+    Box::pin(binding.check()).await?;
     let sftp = guard.sftp_or_err()?;
     sftp.write_file(path, content.as_bytes()).await?;
 
@@ -534,10 +588,19 @@ async fn run_privileged(
     command: &str,
     password: &secrecy::SecretString,
 ) -> Result<CommandOutput, SshError> {
+    let mut transport = session.transport.lock().await;
+    run_privileged_on(&mut *transport, command, password).await
+}
+
+/// [`run_privileged`] on a transport the caller already holds.
+async fn run_privileged_on(
+    transport: &mut dyn ssh_manager_core::ssh::SshTransport,
+    command: &str,
+    password: &secrecy::SecretString,
+) -> Result<CommandOutput, SshError> {
     use secrecy::ExposeSecret;
     let mut stdin = password.expose_secret().as_bytes().to_vec();
     stdin.push(b'\n');
-    let mut transport = session.transport.lock().await;
     transport.execute_with_stdin(command, &stdin).await
 }
 
@@ -595,14 +658,16 @@ async fn write_via_sudo_fallback(
     old_mode: Option<u32>,
     old_size: Option<u64>,
     password: &secrecy::SecretString,
-) -> Result<WriteDone, SshError> {
+    binding: &WriteBinding<'_>,
+) -> Result<WriteDone, WriteFailure> {
     // The commands below carry the paths as octal digits (see
     // `sh_command_with_data_args`), which every login shell reads the same
     // way; only a NUL byte cannot be passed on.
     if path.contains('\0') {
         return Err(SshError::ChannelError(
             "Der Pfad enthält ein NUL-Zeichen; erhöhtes Schreiben ist dafür nicht möglich".into(),
-        ));
+        )
+        .into());
     }
     let backup_path = if existed {
         Some(backup_path_for(path))
@@ -622,7 +687,7 @@ async fn write_via_sudo_fallback(
                 OldContentHash::Hash(hash) => sha256_before = Some(hash),
                 OldContentHash::Unreadable => {}
                 OldContentHash::Exceeded => {
-                    return Err(backup_size_mismatch(path));
+                    return Err(backup_size_mismatch(path).into());
                 }
             }
         }
@@ -644,6 +709,7 @@ async fn write_via_sudo_fallback(
     let temp_name = format!(".smartssh-tmp-{}", Uuid::new_v4());
     {
         let mut guard = session.lock_sftp().await;
+        Box::pin(binding.check()).await?;
         let sftp = guard.sftp_or_err()?;
         sftp.write_file(&temp_name, content.as_bytes())
             .await
@@ -656,7 +722,13 @@ async fn write_via_sudo_fallback(
         &format!("sudo -S install -m {mode:o} -- \"$1\" \"$2\""),
         &[&temp_name, path],
     );
-    let install_result = execute_privileged(approval, session, &install_cmd, password).await;
+    let install_result: Result<(), WriteFailure> = async {
+        let mut transport = session.transport.lock().await;
+        Box::pin(binding.check()).await?;
+        let output = run_privileged_on(&mut *transport, &install_cmd, password).await?;
+        Ok(privileged_exit_result(&output)?)
+    }
+    .await;
 
     // Temp-Datei aufräumen, unabhängig vom Ergebnis des `install`-Aufrufs.
     {
@@ -735,20 +807,18 @@ pub(crate) async fn execute_write_remote_file(
         .await;
     }
 
-    let stat_result = {
-        let mut guard = session.lock_sftp().await;
-        match guard.sftp_or_err() {
-            Ok(sftp) => Ok(match sftp.stat(&path).await {
-                Ok(entry) => (true, Some(entry.permissions), Some(entry.size)),
-                Err(_) => (false, None, None),
-            }),
-            // s. `execute_read_remote_file`: melden erst nach dem Block.
-            Err(err) => Err(err),
-        }
+    let binding = WriteBinding {
+        session,
+        profile_store,
+        content: &content,
+        evaluated: approved.evaluated(),
     };
-    let (existed, old_mode, stat_size) = match stat_result {
+    let (existed, old_mode, stat_size) = match stat_target(&binding, &path).await {
         Ok(found) => found,
-        Err(err) => {
+        Err(WriteFailure::OutgoingChanged(message)) => {
+            return emit_action_error(session, emitter, session_id, message, None, persist).await;
+        }
+        Err(WriteFailure::Ssh(err)) => {
             return emit_sftp_channel_error(
                 session,
                 emitter,
@@ -761,11 +831,11 @@ pub(crate) async fn execute_write_remote_file(
         }
     };
 
-    let regular = write_via_sftp_with_backup(session, &path, wire_content, existed).await;
+    let regular = write_via_sftp_with_backup(session, &path, wire_content, existed, &binding).await;
 
     let (done, used_sudo_password) = match regular {
         Ok(done) => (done, false),
-        Err(SshError::SftpPermissionDenied(original)) => {
+        Err(WriteFailure::Ssh(SshError::SftpPermissionDenied(original))) => {
             // Spec 0068, Teil 3: Sudo-Fallback nur, wenn der Dialog ihn vorab
             // angekündigt hat — genau der im Event gesendete Wert, keine
             // Neuberechnung, die auseinanderlaufen könnte.
@@ -843,11 +913,16 @@ pub(crate) async fn execute_write_remote_file(
                 old_mode,
                 stat_size,
                 &password,
+                &binding,
             )
             .await
             {
                 Ok(done) => (done, true),
-                Err(err) => {
+                Err(WriteFailure::OutgoingChanged(message)) => {
+                    return emit_action_error(session, emitter, session_id, message, None, persist)
+                        .await;
+                }
+                Err(WriteFailure::Ssh(err)) => {
                     let code = err.code();
                     session
                         .emit_file_write_failed(ledger_source, action_id, &path, code)
@@ -870,7 +945,10 @@ pub(crate) async fn execute_write_remote_file(
                 }
             }
         }
-        Err(err) => {
+        Err(WriteFailure::OutgoingChanged(message)) => {
+            return emit_action_error(session, emitter, session_id, message, None, persist).await;
+        }
+        Err(WriteFailure::Ssh(err)) => {
             let code = err.code();
             session
                 .emit_file_write_failed(ledger_source, action_id, &path, code)

@@ -113,7 +113,7 @@ async fn sudo_write_with_backup_kind(backup_kind: (bool, bool)) -> Vec<String> {
 /// Backup name (absent before `ln`, then `backup`) and sibling (`sibling`)
 /// as `lstat` reports them; `None` for the backup stands for an `lstat` error
 /// after `ln`.
-fn lstat_backup_and_sibling(
+pub(super) fn lstat_backup_and_sibling(
     sftp: MockSftpSession,
     path: &str,
     backup: Option<fn(RemoteEntry) -> RemoteEntry>,

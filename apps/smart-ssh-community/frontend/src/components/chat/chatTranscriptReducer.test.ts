@@ -110,9 +110,23 @@ describe("chatTranscriptReducer", () => {
       actionId: "a",
       reason: "r2",
       code: "c2",
+      denied: false,
     });
     const it = s.items[0] as ActionItem;
     expect(it.decision).toEqual({ Confirm: { reason: "r2", code: "c2" } });
+    expect(it.startedAt).toBeNull();
+  });
+
+  it("a late block becomes Deny", () => {
+    const s = run({ ...base(), items: [actionItem("a", { decision: "AutoExec", startedAt: 5 })] }, {
+      type: "decisionEscalated",
+      actionId: "a",
+      reason: "r3",
+      code: "c3",
+      denied: true,
+    });
+    const it = s.items[0] as ActionItem;
+    expect(it.decision).toEqual({ Deny: { reason: "r3", code: "c3" } });
     expect(it.startedAt).toBeNull();
   });
 

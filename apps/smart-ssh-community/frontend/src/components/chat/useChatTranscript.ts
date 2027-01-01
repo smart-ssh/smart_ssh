@@ -167,7 +167,13 @@ export function useChatTranscript(
         });
       }),
       onSession(onActionDecisionEscalated, (e) => {
-        dispatch({ type: "decisionEscalated", actionId: e.actionId, reason: e.reason, code: e.code });
+        dispatch({
+          type: "decisionEscalated",
+          actionId: e.actionId,
+          reason: e.reason,
+          code: e.code,
+          denied: e.denied,
+        });
       }),
       onSession(onChatActionOutput, (e) => {
         dispatch({ type: "actionOutput", actionId: e.actionId, event: e });
