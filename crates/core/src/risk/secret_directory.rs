@@ -2,8 +2,11 @@
 //! (issue #1725): the directory names and how arguments are resolved
 //! against `cd` targets and `tar -C`.
 
-use super::classifier::{normalize_path, ShellWord};
+use super::classifier::ShellWord;
+use super::lexical_path::normalize_word_path;
 use super::patterns::SECRET_DIRECTORY_NAMES;
+use super::work_budget::WorkBudget;
+use super::working_directory::below_unknown_directory;
 
 /// Ein ganzes Verzeichnis mit Zugangsdaten (`~/.ssh`, `.gnupg`, `.aws`,
 /// `.kube`, `.docker`, `.azure`, `.terraform.d`, `.config/gcloud`,
@@ -33,7 +36,7 @@ fn has_glob_chars(word: &str) -> bool {
 /// never matches a leading dot (shell rule). A segment with a bracket
 /// expression is not emulated (classes, negation and ranges): it matches
 /// everything, which only errs towards asking.
-fn glob_segment_matches(pattern: &str, segment: &str) -> bool {
+pub(super) fn glob_segment_matches(pattern: &str, segment: &str) -> bool {
     if pattern.contains('[') {
         return true;
     }
@@ -79,44 +82,6 @@ fn glob_names_secret_directory(path: &str) -> bool {
 
 /// Most candidate base directories followed before the check gives up and asks.
 const MAX_BASES: usize = 512;
-
-/// Work (bytes of paths built, normalised and matched) all archive checks of
-/// one command may spend before they give up and ask, so a long crafted
-/// command cannot stall the classifier.
-const WORK_BUDGET: usize = 4_000_000;
-
-/// Counts the work of one command (shared by all its segments and nested code
-/// strings); `spend` is false once the budget is gone.
-pub(super) struct WorkBudget(std::cell::Cell<usize>);
-
-impl Default for WorkBudget {
-    fn default() -> Self {
-        Self(std::cell::Cell::new(WORK_BUDGET))
-    }
-}
-
-impl WorkBudget {
-    fn spend(&self, amount: usize) -> bool {
-        match self.0.get().checked_sub(amount.max(1)) {
-            Some(rest) => {
-                self.0.set(rest);
-                true
-            }
-            None => {
-                self.0.set(0);
-                false
-            }
-        }
-    }
-
-    /// Normalises `path`, charging its real cost: every `..` or `//`
-    /// can cost one more pass over the whole path. `None` once the budget is gone.
-    fn normalized(&self, path: &str) -> Option<String> {
-        let passes = 1 + path.matches("..").count() + path.matches("//").count();
-        self.spend(path.len().saturating_mul(passes))
-            .then(|| normalize_path(path))
-    }
-}
 
 /// Is this word a plain literal for sure? Only then can the window be counted
 /// word by word. Anything else may change how many words reach `tar` (a
@@ -242,8 +207,21 @@ pub(super) fn archives_secret_directory(
         let Some(normalized) = budget.normalized(&word.text) else {
             return true;
         };
-        if names_secret(&normalized) {
+        // Quoted operator characters are part of a path component.
+        if names_secret(&normalized) || names_secret(&normalize_word_path(&word.text)) {
             return true;
+        }
+        // Below a short form of the working directory, the rest may start
+        // from one of the `cd` targets (`cd ~/.config && tar c ~+/gcloud`).
+        if let Some(rest) = below_unknown_directory(&word.text) {
+            for base in &bases {
+                let Some(joined) = budget.normalized(&format!("{base}{rest}")) else {
+                    return true;
+                };
+                if names_secret(&joined) {
+                    return true;
+                }
+            }
         }
         if word.text.starts_with(['/', '~', '-']) {
             continue;

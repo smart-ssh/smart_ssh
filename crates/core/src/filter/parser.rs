@@ -14,7 +14,10 @@ mod program_options;
 #[cfg(test)]
 pub(super) use builtin_code::DeferredCode;
 pub(super) use builtin_code::{deferred_code, eval_code, eval_codes, DeferredCodeKind};
+pub(crate) use program_options::is_shell_name;
 use program_options::is_shell_program;
+#[cfg(test)]
+pub(crate) use program_options::shell_names;
 pub(crate) use program_options::{program_source, program_source_in_forms, ProgramSource};
 
 /// Maximale Verschachtelungstiefe für `$(...)`/`<(...)`/`>(...)`/Backtick-

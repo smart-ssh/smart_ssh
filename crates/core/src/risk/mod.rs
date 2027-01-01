@@ -21,12 +21,15 @@
 
 mod classifier;
 mod glob_pattern;
+mod lexical_path;
 mod patterns;
 mod secret_directory;
 mod sftp_word_check;
 mod sql_statement;
 mod types;
 mod unquoted_forms;
+mod work_budget;
+mod working_directory;
 mod wrapper_state;
 
 #[cfg(test)]
@@ -39,6 +42,8 @@ mod property_tests;
 mod tests_chaining;
 #[cfg(test)]
 mod tests_destructive_families;
+#[cfg(test)]
+mod tests_secret_path_spellings;
 #[cfg(test)]
 mod tests_sftp_server_args;
 #[cfg(test)]

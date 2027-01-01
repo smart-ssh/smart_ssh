@@ -2,10 +2,10 @@
 //! (issue #1725, ADR 0167): text without quotes and backslashes, and `dd`
 //! writing a block device through a relative path after a `cd`.
 
-use super::classifier::cd_prefixes;
 use super::patterns::{best_match, server_risk_patterns};
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::RiskLevel;
+use super::working_directory::cd_targets;
 use crate::filter::resolve_effective_command;
 
 fn strip_quotes_and_escapes(text: &str) -> String {
@@ -29,26 +29,30 @@ fn unquoted_forms(segments: &[String]) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// Does a `cd`/`pushd` of `command` lead into a path with a component named
-/// `dev` (`..` is not resolved)? A bare `cd` goes to `$HOME`, which the
+/// Does a `cd`/`chdir`/`pushd` of `command` lead into a path with a component
+/// named `dev` (`..` is resolved lexically; targets below an unknown directory
+/// or through `dev/fd/..` are also kept as written)? A bare `cd` goes to `$HOME`, which the
 /// command may have set (`HOME=/dev cd`), so it counts when the command
-/// assigns `HOME`. Used for relative `dd` targets (issue #1725).
+/// assigns `HOME`. It also counts when there are too many targets to follow.
+/// Used for relative `dd` targets (issue #1725).
 pub(super) fn cd_into_dev(command: &str) -> bool {
-    cd_prefixes(command).is_some_and(|prefixes| {
-        prefixes
+    let targets = cd_targets(command);
+    let prefixes = &targets.prefixes;
+    targets.incomplete
+        || prefixes
             .iter()
             .any(|p| p.split('/').any(|component| component == "dev"))
-            || (command.to_lowercase().contains("home=") && prefixes.iter().any(|p| p == "~/"))
-    })
+        || (command.to_lowercase().contains("home=") && prefixes.iter().any(|p| p == "~/"))
 }
 
 /// Issue #1725: `cd /dev && dd if=x of=sdb` writes a block device through a
 /// relative path. Rated when a `cd` of the command (or of an enclosing
 /// command, `outer_cd_into_dev`) leads into a `dev` directory (see
 /// [`cd_into_dev`]) and a `dd` segment has a relative `of=` target, also in
-/// its quote- and backslash-free form. A `cd` whose target cannot be
-/// determined does not count here (it would rate every `dd of=file` after
-/// `cd "$dir"`); the absolute form is covered by the `dd` pattern.
+/// its quote- and backslash-free form. An undetermined target counts
+/// only if its written text has a `dev` component (`cd "$dir"` does not, it
+/// would rate every `dd of=file` after it); the absolute form is covered by
+/// the `dd` pattern.
 pub(super) fn dd_writes_relative_device(
     command: &str,
     segments: &[String],
