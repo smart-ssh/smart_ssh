@@ -227,6 +227,8 @@ pub(crate) struct ActionDecisionEscalatedPayload {
     action_id: ActionId,
     reason: String,
     code: String,
+    /// Issue #2554: the new decision is `Deny` (blocked), not `Confirm`.
+    denied: bool,
 }
 
 /// Spec 0092, A3.2: Die Entscheidung zu einer bereits vorgeschlagenen
@@ -259,6 +261,30 @@ pub fn emit_action_decision_escalated(
             action_id,
             reason,
             code,
+            denied: false,
+        },
+    );
+}
+
+/// Issue #2554: a rule added while an automatic run waited for its turn blocks
+/// it. Same event as [`emit_action_decision_escalated`]; the card shows the
+/// block, and no confirmation waits.
+pub fn emit_action_decision_denied(
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    action_id: ActionId,
+    reason: String,
+    code: String,
+) {
+    emit(
+        emitter,
+        names::ACTION_DECISION_ESCALATED,
+        &ActionDecisionEscalatedPayload {
+            session_id,
+            action_id,
+            reason,
+            code,
+            denied: true,
         },
     );
 }

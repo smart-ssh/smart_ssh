@@ -10,10 +10,16 @@
 //! `exec_call_sites_are_allowlisted_and_not_stale` (in `tests_exec_guard.rs`) covers new call sites
 //! elsewhere.
 
-use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
-use ssh_manager_core::profiles::AiAction;
+use std::sync::atomic::Ordering;
 
+use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
+use ssh_manager_core::filter::{Decision, EvaluationTrace};
+use ssh_manager_core::profiles::{AiAction, ProfileStore};
+
+use crate::session::Session;
 use crate::state::ActionId;
+
+use super::action_exec::{evaluate_again, server_scope_still_holds};
 
 use super::outgoing::EvaluatedOutgoing;
 
@@ -43,15 +49,22 @@ pub struct ApprovedCommand {
     scope: Option<AutoScope>,
 }
 
-/// Issue #2258: what an automatic run is bound to once more at the last
-/// moment, with the command slot and the transport lock (or the SFTP lock)
-/// held: the server must still be readable with the tags the filter decision
-/// was made under. A user-approved action has none (the user saw and
-/// approved it). A passing check also records the "auto approved" entry
-/// (`check_and_record_approval`). The check only stops a run: the executor then reports
-/// [`ActionRun::ScopeLost`]; nothing was sent to the server.
+/// Issues #2258, #2554: what an automatic run is bound to once more at the
+/// last moment, with the command slot and the transport lock (or the SFTP
+/// lock) held: the server must still be readable with the tags the filter
+/// decision was made under, the rules must still allow the action to run by
+/// itself, and the user must not have pressed Stop. A user-approved action has
+/// none (the user saw and approved it). The check only stops a run: the
+/// executor then reports [`ActionRun::Halted`].
 #[derive(Debug, Clone)]
 pub(super) struct AutoScope {
+    /// The command or file read to evaluate again.
+    action: AiAction,
+    /// The outgoing transform's filter preview the decision also evaluated.
+    preview: Option<String>,
+    /// Whether a Stop keeps the action from starting (own chat, not MCP;
+    /// Spec 0066 §1).
+    honours_stop: bool,
     /// The tags of the evaluation; `None` (no evaluation context) only
     /// checks that the server is readable.
     tags: Option<Vec<String>>,
@@ -62,19 +75,32 @@ pub(super) struct AutoScope {
 }
 
 /// How an executed action ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(super) enum ActionRun {
     /// The action ran (or failed in a way that was reported); `true` when a
     /// result for the AI was recorded.
     Finished(bool),
-    /// An automatic run whose [`AutoScope`] no longer holds: nothing was sent
-    /// and nothing was reported. The caller decides what happens instead.
+    /// An automatic run whose [`AutoScope`] no longer holds: it was not
+    /// started (a file read may have been `stat`ed) and nothing was reported.
+    /// The caller decides what happens instead.
+    Halted(Halt),
+}
+
+/// Why an [`AutoScope`] no longer lets an automatic run start.
+#[derive(Debug, Clone)]
+pub(super) enum Halt {
+    /// The user pressed Stop.
+    Stopped,
+    /// The server cannot be read, or its tags are not the evaluated ones.
     ScopeLost,
+    /// The rules as they are now no longer let the action run by itself: the
+    /// new evaluation, whose decision is `Deny` or `Confirm`.
+    Rules(Box<EvaluationTrace>),
 }
 
 impl ActionRun {
-    /// The result flag of a run that cannot lose its scope (a user-approved
-    /// action has none); a lost scope sent nothing and recorded no result.
+    /// The result flag of a run that cannot be halted (a user-approved action
+    /// has no [`AutoScope`]); a halted one recorded no result.
     pub(super) fn finished(self) -> bool {
         matches!(self, Self::Finished(true))
     }
@@ -82,30 +108,68 @@ impl ActionRun {
 
 impl AutoScope {
     pub(super) fn new(
+        action: AiAction,
+        preview: Option<String>,
+        honours_stop: bool,
         tags: Option<Vec<String>>,
         approval: Option<(LedgerSource, LedgerEntryContent, ActionId)>,
     ) -> Self {
-        Self { tags, approval }
+        Self {
+            action,
+            preview,
+            honours_stop,
+            tags,
+            approval,
+        }
     }
 
-    /// Reads the server again. `false` when it is unreadable or its tags
-    /// differ from the evaluation's; otherwise the automatic approval is
-    /// recorded and `true` returned. Despite the question form this writes:
-    /// call it only right before the send.
-    pub(super) async fn check_and_record_approval(
+    /// Whether a Stop keeps this run from starting now.
+    pub(super) fn stopped(&self, session: &Session) -> bool {
+        self.honours_stop && session.conn.auto_continue_stop.load(Ordering::SeqCst)
+    }
+
+    /// The re-check right before the send, for commands and file reads alike:
+    /// the rules are evaluated again (the preview too, the stricter result
+    /// wins), the server's tags are compared with the decision's, and the Stop
+    /// flag is read last, after everything that awaits. A new `Deny` wins over
+    /// the other reasons.
+    pub(super) async fn recheck(
         &self,
-        session: &crate::session::Session,
-        profile_store: &dyn ssh_manager_core::profiles::ProfileStore,
-    ) -> bool {
-        if !super::action_exec::server_scope_still_holds(
+        session: &Session,
+        profile_store: &dyn ProfileStore,
+    ) -> Result<(), Halt> {
+        // Boxed: keeps the run futures small.
+        let (trace, unavailable) = Box::pin(evaluate_again(
             session,
             profile_store,
-            self.tags.as_deref(),
-        )
-        .await
-        {
-            return false;
+            &self.action,
+            self.preview.as_deref(),
+        ))
+        .await;
+        let holds = server_scope_still_holds(session, profile_store, self.tags.as_deref()).await;
+        if matches!(trace.decision, Decision::Deny { .. }) {
+            return Err(Halt::Rules(Box::new(trace)));
         }
+        if unavailable || !holds {
+            return Err(Halt::ScopeLost);
+        }
+        if !matches!(trace.decision, Decision::AutoExec) {
+            return Err(Halt::Rules(Box::new(trace)));
+        }
+        if self.stopped(session) {
+            return Err(Halt::Stopped);
+        }
+        Ok(())
+    }
+
+    /// [`Self::recheck`]; when it passes, the automatic approval is recorded.
+    /// Call it only right before the send.
+    pub(super) async fn recheck_and_record_approval(
+        &self,
+        session: &Session,
+        profile_store: &dyn ProfileStore,
+    ) -> Result<(), Halt> {
+        self.recheck(session, profile_store).await?;
         if let Some((source, content, action_id)) = &self.approval {
             super::chat_turn::emit_activity_event(
                 session,
@@ -115,7 +179,7 @@ impl AutoScope {
             )
             .await;
         }
-        true
+        Ok(())
     }
 }
 

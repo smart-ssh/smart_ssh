@@ -735,3 +735,23 @@ fn test_capture_emitter_forwards_every_event_to_wrapped_emitter() {
     let names: Vec<&str> = events.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names, vec!["chat-action-proposed", "chat-action-result"]);
 }
+
+/// Issue #2554: a rule added while the command waited blocks it; the client
+/// gets the filter rejection, not "rejected by the user".
+#[test]
+fn test_late_block_is_reported_as_denied_by_the_filter() {
+    let inner = TestEmitter::default();
+    let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
+    capture.emit_event(
+        "chat-action-proposed",
+        serde_json::json!({ "decision": "AutoExec" }),
+    );
+    capture.emit_event(
+        "action-decision-escalated",
+        serde_json::json!({ "denied": true, "reason": "no", "code": "FILTER_RULE_DENY" }),
+    );
+    match capture.into_outcome(false) {
+        ActionOutcome::Denied { reason } => assert!(reason.ends_with(": no"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+}

@@ -97,7 +97,7 @@ export type ChatTranscriptAction =
       reason: string | null;
       secondOpinionUnavailable?: boolean;
     }
-  | { type: "decisionEscalated"; actionId: string; reason: string; code: string }
+  | { type: "decisionEscalated"; actionId: string; reason: string; code: string; denied: boolean }
   | { type: "actionOutput"; actionId: string; event: Parameters<typeof appendLiveOutput>[1] }
   | { type: "actionWaitingInput"; actionId: string; waiting: boolean }
   | { type: "confirmationSettled"; actionId: string; reason: ActionItem["settled"] }
@@ -224,7 +224,9 @@ export function chatTranscriptReducer(
         ...state,
         items: mapAction(state.items, action.actionId, (item) => ({
           ...item,
-          decision: { Confirm: { reason: action.reason, code: action.code } },
+          decision: action.denied
+            ? { Deny: { reason: action.reason, code: action.code } }
+            : { Confirm: { reason: action.reason, code: action.code } },
           startedAt: null,
         })),
       };

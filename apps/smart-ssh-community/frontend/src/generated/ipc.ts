@@ -4,7 +4,7 @@
 
 export type ActionConfirmationSettledPayload = { sessionId: string, actionId: string, reason: ConfirmationSettledReason, };
 
-export type ActionDecisionEscalatedPayload = { sessionId: string, actionId: string, reason: string, code: string, };
+export type ActionDecisionEscalatedPayload = { sessionId: string, actionId: string, reason: string, code: string, denied: boolean, };
 
 export type ActionOrigin = { "kind": "internal" } | { "kind": "mcp", clientName: string | null, };
 

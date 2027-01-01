@@ -39,7 +39,19 @@ Spec 0020 (Remote-Datei lesen), Spec 0036 (Verschlüsselung), ADR 0057.
   Entscheidung folgt keine weitere Runde.
 - Ein schon abgeholter, aber noch nicht gestarteter automatisch auszuführender
   Vorschlag wird nach einem Stopp nicht mehr ausgeführt und als abgebrochen
-  gemeldet (nur im eigenen Chat, nicht bei MCP).
+  gemeldet (nur im eigenen Chat, nicht bei MCP). Das gilt auch, während er auf
+  die KI-Zweitmeinung, den Befehlsplatz oder die Verbindung (bzw. den
+  SFTP-Kanal) wartet: Der Stopp wird unmittelbar vor dem Start noch einmal
+  geprüft.
+- An derselben Stelle gelten die Regeln, wie sie jetzt sind: Eine automatische
+  Aktion (Befehl oder Datei lesen) wird erneut bewertet. Verbietet inzwischen
+  eine Regel sie, wird sie blockiert, und ihre Karte zeigt das. Läuft sie nicht
+  mehr von selbst (z. B. die passende Allow-Regel wurde gelöscht), wird
+  nachgefragt. Eine von Hand bestätigte Aktion ist vom Stopp und vom
+  Regelvergleich nicht betroffen.
+- Ist der Server inzwischen so geändert, dass die ausgehende Umwandlung eine
+  andere wäre als die geprüfte (Spec 0038), wird nichts gesendet; das gilt auch
+  für von Hand bestätigte Befehle und Dateischreibvorgänge.
 - Ein laufendes Remote-Kommando läuft zu Ende (Entscheidung 2); sein
   Ergebnis wird angezeigt, aber **nicht** mehr automatisch an die KI
   zurückgegeben (keine neue Runde nach Stopp).
@@ -105,6 +117,8 @@ Der System-Prompt des Haupt-Chats enthält einen Absatz, sinngemäß:
 - Stopp nach einem vollständigen Vorschlags-Block, aber vor dem Abbruchgrund:
   kein Bestätigungsdialog.
 - Stopp während der Wartezeit eines Retries: keine zweite Anfrage.
+- Stopp, neue Deny-Regel oder gelöschte Allow-Regel, während ein automatischer
+  Befehl auf seinen Start wartet: Er startet nicht.
 - Eingabefeld ist während der Antwort nicht gesperrt; eine währenddessen
   gesendete Nachricht landet im nächsten Request als eigener Block außerhalb
   der Umzäunung, bzw. nach Turn-Ende als normale Nachricht.

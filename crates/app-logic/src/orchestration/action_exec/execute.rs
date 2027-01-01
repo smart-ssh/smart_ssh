@@ -9,14 +9,14 @@ use crate::events::{emit_chat_action_result, emit_chat_error, ActionResultPayloa
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::super::approval::{ActionRun, ApprovedAction, ApprovedCommand, AutoScope};
+use super::super::approval::{ActionRun, ApprovedAction, ApprovedCommand, AutoScope, Halt};
 use super::super::chat_turn::{emit_activity_event, push_history_scoped};
 use super::super::notes::execute_note_update;
 use super::super::remote_files::under_posix_sh;
 use super::super::remote_files::{execute_read_remote_file, execute_write_remote_file};
 
 /// Gibt `ActionRun::Finished(true)` zurück, wenn der KI ein Ergebnis im
-/// Kontext hinterlegt wurde (`ScopeLost`: nichts gesendet, nichts gemeldet). Das gilt
+/// Kontext hinterlegt wurde (`Halted`: nicht gestartet, nichts gemeldet). Das gilt
 /// auch für einen Fehlschlag (`SshError`/`ProfileError`): er wird als
 /// `ActionError` aufgezeichnet (`emit_action_error`), damit die KI in der
 /// automatischen Folgerunde (s. Moduldoc) etwas Neues erfährt statt
@@ -734,10 +734,12 @@ pub(super) enum RunFailure {
     /// The login shell kind is not the decided one (or none was decided);
     /// nothing was sent to the server.
     ShellChanged,
-    /// An automatic run whose server scope (tags) is not the evaluated one
-    /// any more (issue #2258); nothing was sent. The caller asks the user instead,
-    /// or skips the action after a Stop.
-    ScopeLost,
+    /// An automatic run that may no longer start (issues #2258, #2554);
+    /// nothing was sent.
+    Halted(Halt),
+    /// The outgoing transform's scope or preview is not the evaluated one any
+    /// more (issue #2554); nothing was sent. Carries the message.
+    OutgoingChanged(String),
     Transport(ssh_manager_core::ssh::SshError),
 }
 
@@ -749,12 +751,11 @@ impl From<ssh_manager_core::ssh::SshError> for RunFailure {
 
 /// Starts the command, streams its live output and waits for the result.
 /// Also returns the "waiting for input" flag set by the live forwarder.
-/// `decided` is the shell kind of the decision: with the command slot and the
-/// transport lock held, right before the exec request, it is compared with the
-/// current one; any difference (or none decided) stops the run. For an
-/// automatic run (`scope` set) the server's tags are re-read at the same place
-/// and compared with those of the evaluation (issue #2258). The checks can
-/// only stop a run.
+/// With the command slot and the transport lock held, right before the exec
+/// request, the decision is checked once more: the login shell kind and the
+/// outgoing transform's binding in `evaluated`, and for an automatic run
+/// (`scope` set) [`AutoScope::recheck_and_record_approval`] (issues #2258,
+/// #2554). The checks can only stop a run.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn run_prepared_command(
     session: &Session,
@@ -762,9 +763,10 @@ async fn run_prepared_command(
     action_id: ActionId,
     emitter: &dyn EventEmitter,
     prepared: &PreparedCommand,
-    decided: Option<CommandShell>,
+    evaluated: &EvaluatedOutgoing,
     from_mcp: bool,
-    scope: Option<(&AutoScope, &dyn ProfileStore)>,
+    scope: Option<&AutoScope>,
+    profile_store: &dyn ProfileStore,
 ) -> (
     Result<ExecOutcome, RunFailure>,
     std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -806,16 +808,27 @@ async fn run_prepared_command(
         // Spec 0114 §4: keep the device awake while the command runs.
         let _activity = crate::background_keepalive::background_activity();
         let mut transport = session.transport.lock().await;
-        if decided != Some(session.safety.command_shell()) {
+        if evaluated.shell != Some(session.safety.command_shell()) {
             return Err(RunFailure::ShellChanged);
         }
-        if let Some((scope, profile_store)) = scope {
-            if !scope
-                .check_and_record_approval(session, profile_store)
+        // A stopped run is reported as stopped, whatever else changed.
+        if scope.is_some_and(|scope| scope.stopped(session)) {
+            return Err(RunFailure::Halted(Halt::Stopped));
+        }
+        // Boxed: keeps the command future small.
+        Box::pin(super::super::outgoing::check_binding(
+            session,
+            profile_store,
+            ssh_manager_core::outgoing::OutgoingKind::Command,
+            &prepared.command,
+            evaluated,
+        ))
+        .await
+        .map_err(RunFailure::OutgoingChanged)?;
+        if let Some(scope) = scope {
+            Box::pin(scope.recheck_and_record_approval(session, profile_store))
                 .await
-            {
-                return Err(RunFailure::ScopeLost);
-            }
+                .map_err(RunFailure::Halted)?;
         }
         // Spec 0018, Abschnitt 5: the password goes only to sudo's own
         // prompt. A transport that cannot wait for it never gets it; stdin
@@ -1046,9 +1059,10 @@ pub(super) async fn run_suggested_command(
         action_id,
         emitter,
         &prepared,
-        approved.evaluated().shell,
+        approved.evaluated(),
         from_mcp,
-        approved.scope().map(|scope| (scope, profile_store)),
+        approved.scope(),
+        profile_store,
     )
     .await;
     let prepared_facts = SudoFeedFacts::of(&prepared);
@@ -1084,9 +1098,12 @@ pub(super) async fn run_suggested_command(
             true
         }
         Err(RunFailure::Transport(err)) => report.failure(command, err).await,
-        // Nothing was sent and nothing is reported: the caller asks the
-        // user instead, or skips the action after a Stop (issue #2258).
-        Err(RunFailure::ScopeLost) => return ActionRun::ScopeLost,
+        // Nothing was sent and nothing is reported: the caller decides what
+        // happens instead (issues #2258, #2554).
+        Err(RunFailure::Halted(halt)) => return ActionRun::Halted(halt),
+        Err(RunFailure::OutgoingChanged(message)) => {
+            emit_action_error(session, emitter, session_id, message, None, persist).await
+        }
         // Nothing reached the server: no ledger entry for an execution.
         Err(RunFailure::ShellChanged) => {
             emit_action_error(

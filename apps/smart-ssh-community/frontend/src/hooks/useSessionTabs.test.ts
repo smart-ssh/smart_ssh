@@ -92,7 +92,7 @@ async function renderWithOneTab() {
 
 describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
   it("marks the tab as having a pending action once the event fires", async () => {
-    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string }) => void) | null =
+    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string; denied: boolean }) => void) | null =
       null;
     vi.mocked(onActionDecisionEscalated).mockImplementation((h) => {
       handler = h;
@@ -103,15 +103,30 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
     expect(result.current.tabs[0].hasPendingAction).toBe(false);
 
     act(() => {
-      handler!({ sessionId: "session-1", actionId: "action-1", reason: "rot", code: "FILTER_RED_RISK_REQUIRES_CONFIRM" });
+      handler!({ sessionId: "session-1", actionId: "action-1", reason: "rot", code: "FILTER_RED_RISK_REQUIRES_CONFIRM", denied: false });
     });
 
     expect(result.current.tabs[0].hasPendingAction).toBe(true);
     expect(result.current.tabs[0].pendingActionId).toBe("action-1");
   });
 
+  it("marks nothing for a late block (issue #2554)", async () => {
+    let handler: ((event: { sessionId: string; actionId: string; denied: boolean }) => void) | null = null;
+    vi.mocked(onActionDecisionEscalated).mockImplementation((h) => {
+      handler = h as typeof handler;
+      return Promise.resolve(() => {});
+    });
+
+    const { result } = await renderWithOneTab();
+    act(() => {
+      handler!({ sessionId: "session-1", actionId: "action-1", denied: true });
+    });
+
+    expect(result.current.tabs[0].hasPendingAction).toBe(false);
+  });
+
   it("rejects exactly that action when the tab is closed afterwards", async () => {
-    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string }) => void) | null =
+    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string; denied: boolean }) => void) | null =
       null;
     vi.mocked(onActionDecisionEscalated).mockImplementation((h) => {
       handler = h;
@@ -120,7 +135,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
 
     const { result } = await renderWithOneTab();
     act(() => {
-      handler!({ sessionId: "session-1", actionId: "action-1", reason: "rot", code: "FILTER_RED_RISK_REQUIRES_CONFIRM" });
+      handler!({ sessionId: "session-1", actionId: "action-1", reason: "rot", code: "FILTER_RED_RISK_REQUIRES_CONFIRM", denied: false });
     });
 
     await act(async () => {
@@ -143,7 +158,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
 
   it("keeps the tab and the waiting action when the user cancels the close", async () => {
     answerConfirmDialog(false);
-    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string }) => void) | null =
+    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string; denied: boolean }) => void) | null =
       null;
     vi.mocked(onActionDecisionEscalated).mockImplementation((h) => {
       handler = h;
@@ -152,7 +167,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
 
     const { result } = await renderWithOneTab();
     act(() => {
-      handler!({ sessionId: "session-1", actionId: "action-1", reason: "rot", code: "FILTER_RED_RISK_REQUIRES_CONFIRM" });
+      handler!({ sessionId: "session-1", actionId: "action-1", reason: "rot", code: "FILTER_RED_RISK_REQUIRES_CONFIRM", denied: false });
     });
 
     await act(async () => {
@@ -169,7 +184,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
   it("keeps the tab when the confirmation dialog cannot be shown", async () => {
     vi.mocked(confirmNativeDialog).mockRejectedValue(new Error("dialog unavailable"));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string }) => void) | null =
+    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string; denied: boolean }) => void) | null =
       null;
     vi.mocked(onActionDecisionEscalated).mockImplementation((h) => {
       handler = h;
@@ -179,7 +194,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
     try {
       const { result } = await renderWithOneTab();
       act(() => {
-        handler!({ sessionId: "session-1", actionId: "action-1", reason: "rot", code: "FILTER_RED_RISK_REQUIRES_CONFIRM" });
+        handler!({ sessionId: "session-1", actionId: "action-1", reason: "rot", code: "FILTER_RED_RISK_REQUIRES_CONFIRM", denied: false });
       });
 
       await act(async () => {
@@ -195,7 +210,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
   });
 
   it("ignores the event for a different session (strict sessionId match)", async () => {
-    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string }) => void) | null =
+    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string; denied: boolean }) => void) | null =
       null;
     vi.mocked(onActionDecisionEscalated).mockImplementation((h) => {
       handler = h;
@@ -209,6 +224,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
         actionId: "action-1",
         reason: "rot",
         code: "FILTER_RED_RISK_REQUIRES_CONFIRM",
+        denied: false,
       });
     });
 
