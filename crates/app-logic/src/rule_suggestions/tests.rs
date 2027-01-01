@@ -939,3 +939,52 @@ fn test_container_exec_subcommand_is_not_offered() {
         assert!(all.iter().any(|s| values(s) == ["docker *"]), "{all:?}");
     }
 }
+
+/// A wrapper in one part of a chain keeps its exact pattern there and does not
+/// cost the other part its subcommand and program suggestions.
+#[test]
+fn test_wrapper_in_a_chain_keeps_the_other_parts_suggestions() {
+    let all = suggest_rule_patterns("/usr/bin/ENV ls && git pull origin");
+    let patterns: Vec<_> = all.iter().map(|s| (s.kind, values(s))).collect();
+    for expected in [
+        (
+            SuggestionKind::Subcommand,
+            vec!["/usr/bin/ENV ls", "git pull", "git pull *"],
+        ),
+        (SuggestionKind::Tool, vec!["/usr/bin/ENV ls", "git *"]),
+    ] {
+        assert!(patterns.contains(&expected), "{patterns:?}");
+    }
+}
+
+/// A wrapper between two `*` of one pattern is still in front of an open `*`.
+#[test]
+fn test_wrapper_behind_an_earlier_star_is_not_offered() {
+    let command = "mytool -n 5 env /var/log/syslog";
+    for all in [
+        suggest_rule_patterns(command),
+        suggest_segment_patterns(command),
+    ] {
+        assert!(
+            !all.iter()
+                .any(|s| values(s).contains(&"mytool -n * env /var/log/*")),
+            "{all:?}"
+        );
+    }
+}
+
+/// An exact pattern opens nothing, also with a `*` behind a wrapper name.
+#[test]
+fn test_exact_suggestion_with_literal_star_stays() {
+    let command = "mytool env ls *.log";
+    for all in [
+        suggest_rule_patterns(command),
+        suggest_segment_patterns(command),
+    ] {
+        assert!(
+            all.iter()
+                .any(|s| s.kind == SuggestionKind::Exact && values(s) == [command]),
+            "{all:?}"
+        );
+    }
+}
