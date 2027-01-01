@@ -768,7 +768,15 @@ allow rule or allow-all (the card then names this reason). `Deny` and `Confirm`
 rules are additionally matched against the pseudo command as one unsplit string,
 so a rule that covers the path as SFTP opens it applies (the `.` of a regex rule
 covers line breaks there, and the path written in a glob rule is also normalised
-as one string); `Allow` rules are not. A file-action path with a NUL character is
+as one string); `Allow` rules are not.
+In `Deny` and `Confirm` glob rules, on commands and on file actions, `?` and a
+character class also cover one character outside ASCII (a Unicode code point):
+the character-wise match is added to the byte-wise one, never replaces it, and
+`Allow` rules do not use it. Limits: a decomposed accent is two characters, and
+the names are not Unicode-normalised, so a rule written with the precomposed
+letter does not cover the decomposed spelling; a glob with so many wildcards
+that the character-wise form does not compile is matched byte-wise only
+([`rule_matcher.rs`](crates/core/src/filter/rule_matcher.rs)). A file-action path with a NUL character is
 refused, because a server may read it only up to that character.
 A relative path is not resolved against the login directory, so a rule written
 for an absolute path does not match it and it is only confirmed

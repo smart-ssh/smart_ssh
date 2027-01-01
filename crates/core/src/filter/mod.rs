@@ -19,6 +19,7 @@ mod plain_sudo;
 mod policy_rules;
 mod prefix_strip;
 mod prefix_words;
+mod rule_matcher;
 mod shell_lexer;
 mod types;
 mod wrapper_options;
@@ -40,6 +41,9 @@ mod tests_allow_precision;
 
 #[cfg(test)]
 mod tests_ambiguous_overlong;
+
+#[cfg(test)]
+mod tests_wildcard_chars;
 
 pub use combined::CombinedPolicySource;
 pub use display_layout::{display_layout, DisplayLine};
