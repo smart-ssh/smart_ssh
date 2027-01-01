@@ -27,6 +27,9 @@ impl Pattern {
     /// Die engere Form einer Allow-Regel gehört nicht dazu: Sie
     /// wird aus einem gültigen Muster abgeleitet und macht, wo sie nicht
     /// kompiliert, nur die Allow-Regel wirkungslos, nie ein Muster ungültig.
+    /// The same holds for the character-wise reading of a deny or confirm glob
+    /// ([`RuleMatcher`]): where it does not compile, the byte matcher stands
+    /// alone.
     ///
     /// Übersetzt **genau die Varianten, die die Auswertung übersetzt** —
     /// [`Pattern::matches`] (`Glob::new` bzw. `Regex::new`) und für ein
@@ -116,8 +119,8 @@ impl Pattern {
     /// Regelauswertung der Filter-Engine (`crate::filter::engine`).
     ///
     /// Outside tests these semantics come compiled from [`CompiledPattern`]
-    /// (risk patterns, hard blacklist, user rules); this uncompiled form is
-    /// the reference the tests compare it with.
+    /// (risk patterns, hard blacklist, the byte matcher of user rules); this
+    /// uncompiled form is the reference the tests compare it with.
     #[cfg(test)]
     pub(crate) fn matches(&self, cmd: &str) -> bool {
         match self {
@@ -184,7 +187,8 @@ impl Pattern {
     /// covers only plain characters (no whitespace, no shell expansion or
     /// quoting syntax, see [`ALLOW_WILDCARD_CHARS`]). This is an additional
     /// condition on top of the matching above, so it only narrows; deny and
-    /// confirm rules keep the permissive matching.
+    /// confirm rules keep the permissive matching, and their globs additionally
+    /// read `?` and classes as characters ([`RuleMatcher`]).
     ///
     /// Compiled once per pattern and thread ([`compiled_user_pattern`]),
     /// not on every call.

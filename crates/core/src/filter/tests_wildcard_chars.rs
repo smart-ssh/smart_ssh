@@ -98,8 +98,9 @@ fn every_glob_matcher_of_a_rule_reads_characters() {
         }
     }
     for c in WIDE_CHARS {
-        // Strict matcher on unsplit text: `*` must not be needed to cross `/`.
-        let strict = Pattern::Glob("sftp-read /srv//?".to_string());
+        // Strict matcher on unsplit text: the double space keeps the extra
+        // matcher out, and the plain one keeps the `//`.
+        let strict = Pattern::Glob("sftp-read  /srv//?".to_string());
         assert!(strict.matches_unsplit(&format!("sftp-read /srv/{c}")));
         // Extra matcher only: word by word the rule reads `/srv/old /?`.
         let extra = Pattern::Glob("sftp-read /srv/old dir/../?".to_string());
@@ -140,6 +141,39 @@ fn allow_wildcards_are_unchanged() {
             &format!("cat /srv/{c}"),
             &RuleAction::Allow
         ));
+    }
+}
+
+/// `??*` covers the two bytes of `é` but not the following `/`, and `?` covers
+/// no byte pair: only a character-wise strict matcher would match, which
+/// `Allow` must not use.
+#[test]
+fn allow_strict_matcher_does_not_read_characters() {
+    assert!(!matches("x /{?/y,??*}", "x /é/y", &RuleAction::Allow));
+    assert!(matches("x /{?/y,??*}", "x /é/y", &RuleAction::Deny));
+}
+
+#[test]
+fn a_character_wise_wildcard_match_crosses_line_breaks() {
+    let pattern = Pattern::Glob("*key?".to_string());
+    assert!(pattern.matches_unsplit("sftp-read /a\nb/keyé"));
+}
+
+/// An escaped backslash followed by `x41` is not an escaped byte.
+#[cfg(not(windows))]
+#[test]
+fn an_escaped_backslash_before_x_stays_literal() {
+    for action in &RESTRICTING {
+        assert!(matches(r"ls \\x41?", r"ls \x41é", action));
+    }
+}
+
+/// `\` in the text reads as `/`, as `globset` does on Windows.
+#[cfg(windows)]
+#[test]
+fn a_backslash_reads_as_a_slash_for_wide_characters_too() {
+    for action in &RESTRICTING {
+        assert!(matches("dir /a/?", r"dir \a\é", action));
     }
 }
 

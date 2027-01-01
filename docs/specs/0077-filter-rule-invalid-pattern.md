@@ -96,6 +96,9 @@ gespeicherte ungültige Regel bleibt wirkungslos, wird aber sichtbar gemacht
   Die genauere Abgleichsform einer Allow-Regel (Spec 0002, Abschnitt 2) ist
   keine weitere Übersetzung, die ein Muster ungültig macht: Was als Deny-/
   Confirm-Muster gültig ist, bleibt gültig.
+  Dasselbe gilt für das zeichenweise Lesen von `?` und Klassen in Deny- und
+  Confirm-Globs (Spec 0002, Abschnitt 2): Lässt es sich nicht übersetzen, gilt
+  allein der byteweise Vergleich.
 
   Der Fehler trägt den Fehlertext der Bibliothek.
 - **3.1.2** Anlegen und Ändern einer Regel prüfen das Muster, **bevor**
