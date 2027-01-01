@@ -4,6 +4,7 @@ import {
   KNOWN_ERROR_CODES,
   MASTER_PASSWORD_ERROR_CODES,
   translateErrorCode,
+  commandErrorText,
 } from "./errorCodes";
 import { SUPPORTED_LANGUAGES } from "../lib/languages";
 import { testI18n } from "../testI18n";
@@ -20,6 +21,24 @@ const TEXT_ASSERTION_LANGUAGES = SUPPORTED_LANGUAGES.filter(
 const fakeT = (key: string) => `translated:${key}`;
 
 describe("translateErrorCode", () => {
+  // Issue #2275: the temporary file comes as its own field and is shown with
+  // hidden characters spelled out.
+  it.each(["SFTP_REPLACE_RENAME_FAILED", "SFTP_REPLACE_TEMP_LEFT"])(
+    "appends the temporary file path for %s",
+    (code) => {
+      const err = { message: "raw", code, leftover_path: "/srv/\u202e/.smartssh-tmp-ab12" };
+      expect(commandErrorText(fakeT, err)).toBe(`translated:errors.${code} (/srv/\\u202e/.smartssh-tmp-ab12)`);
+      expect(commandErrorText(fakeT, { message: "raw", code })).toBe(`translated:errors.${code}`);
+    },
+  );
+
+  it("names a file left behind by any other error", () => {
+    const err = { message: "raw", code: "SFTP_REPLACE_TARGET_CHANGED", leftover_path: "/t/x" };
+    expect(commandErrorText(fakeT, err)).toBe(
+      "translated:errors.SFTP_REPLACE_TARGET_CHANGED translated:errors.SFTP_REPLACE_TEMP_LEFT (/t/x)",
+    );
+  });
+
   // Issue #1173: hop, kind and offered algorithms come from the backend message.
   it("appends the backend message for SSH_NO_COMMON_ALGORITHM", () => {
     expect(

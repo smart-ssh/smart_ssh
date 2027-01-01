@@ -460,6 +460,8 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     session_is_root: () => false,
     sftp_start_directory: () => ({ path: ".", missingDirectory: null }),
     sftp_list: () => [],
+    // Issue #2275: a plain file, replaced as a whole.
+    sftp_overwrite_preview: () => ({ linkTarget: null, inPlace: false }),
     sftp_local_paths_are_folders: (args) =>
       (args.localPaths as string[]).map(() => false),
     clipboard_has_files: () => false,

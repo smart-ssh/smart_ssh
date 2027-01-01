@@ -14,6 +14,10 @@ use ssh_manager_core::ssh::{
     ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpSession, SshError, TransferEnd,
 };
 
+mod writer;
+
+use writer::LocalExclusiveWriter;
+
 fn io_err(path: &str, err: std::io::Error) -> SshError {
     if err.kind() == std::io::ErrorKind::PermissionDenied {
         // Spec 0020, Abschnitt 4.3: dieselbe Variante wie bei einem SFTP-
@@ -133,14 +137,18 @@ impl LocalFileSession {
     }
 
     /// `create_new` open (CREATE|EXCL): an existing name of any kind
-    /// (file, directory, symlink) fails with `SftpAlreadyExists`.
-    async fn open_exclusive(&self, path: &str) -> Result<tokio::fs::File, SshError> {
-        match tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(self.resolve(path))
-            .await
-        {
+    /// (file, directory, symlink) fails with `SftpAlreadyExists`. With
+    /// `private`, the new file is for its owner only (Unix).
+    async fn open_exclusive(&self, path: &str, private: bool) -> Result<tokio::fs::File, SshError> {
+        let mut options = tokio::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        if private {
+            options.mode(0o600);
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        match options.open(self.resolve(path)).await {
             Ok(file) => Ok(file),
             // Windows meldet „Zugriff verweigert" statt `AlreadyExists`, wenn
             // der Name ein Ordner ist — daher zählt auch, dass er existiert.
@@ -154,90 +162,6 @@ impl LocalFileSession {
             }
             Err(e) => Err(open_err(path, e)),
         }
-    }
-}
-
-/// Writer over the handle of an exclusively created file (issue #1785) or of
-/// a file opened for a full rewrite (issue #2270).
-struct LocalExclusiveWriter {
-    file: tokio::fs::File,
-    path: String,
-    /// Test seam (issue #2336): a real file system cannot be made to fail
-    /// on sync in a unit test, so a test injects the error kind here.
-    #[cfg(test)]
-    sync_error: Option<std::io::ErrorKind>,
-    /// Test seam (issue #2336): the descriptor is closed for real, then this
-    /// error kind is reported instead of the close result.
-    #[cfg(test)]
-    close_error: Option<std::io::ErrorKind>,
-}
-
-/// Closes `file` and returns the close result. `Drop` would swallow an error
-/// reported by close (quota or I/O errors on network and FUSE file systems),
-/// and that must fail the backup. The descriptor is released even on error,
-/// so there is no retry (a second close could hit a reused descriptor).
-#[cfg(unix)]
-#[expect(unsafe_code, reason = "libc::close to observe its result")]
-fn close_reporting_errors(file: std::fs::File) -> std::io::Result<()> {
-    use std::os::fd::IntoRawFd;
-    let fd = file.into_raw_fd();
-    // SAFETY: `fd` was just taken out of the owning `File`, so nothing else
-    // closes it; it is closed exactly once here.
-    if unsafe { libc::close(fd) } == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
-}
-
-#[cfg(windows)]
-#[expect(unsafe_code, reason = "CloseHandle to observe its result")]
-fn close_reporting_errors(file: std::fs::File) -> std::io::Result<()> {
-    use std::os::windows::io::IntoRawHandle;
-    let handle = file.into_raw_handle();
-    // SAFETY: `handle` was just taken out of the owning `File`, so nothing
-    // else closes it; it is closed exactly once here.
-    if unsafe { windows_sys::Win32::Foundation::CloseHandle(handle.cast()) } != 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
-}
-
-#[async_trait]
-impl ExclusiveFileWriter for LocalExclusiveWriter {
-    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
-        use tokio::io::{AsyncSeekExt, AsyncWriteExt};
-        self.file
-            .seek(std::io::SeekFrom::Start(offset))
-            .await
-            .map_err(|e| io_err(&self.path, e))?;
-        self.file
-            .write_all(data)
-            .await
-            .map_err(|e| io_err(&self.path, e))
-    }
-
-    async fn finish(mut self: Box<Self>) -> Result<(), SshError> {
-        use tokio::io::AsyncWriteExt;
-        // Network and FUSE file systems often report quota or I/O errors only
-        // on sync or close, so both steps must fail the backup (issue #2336).
-        self.file.flush().await.map_err(|e| io_err(&self.path, e))?;
-        let synced = self.file.sync_all().await;
-        #[cfg(test)]
-        let synced = match self.sync_error {
-            Some(kind) => Err(std::io::Error::from(kind)),
-            None => synced,
-        };
-        synced.map_err(|e| io_err(&self.path, e))?;
-        let file = self.file.into_std().await;
-        let closed = close_reporting_errors(file);
-        #[cfg(test)]
-        let closed = match self.close_error {
-            Some(kind) => closed.and(Err(std::io::Error::from(kind))),
-            None => closed,
-        };
-        closed.map_err(|e| io_err(&self.path, e))
     }
 }
 
@@ -483,6 +407,17 @@ impl SftpSession for LocalFileSession {
             .map_err(|e| io_err(from, e))
     }
 
+    /// `fs::rename` replaces, so the new name is made with a hard link, which
+    /// fails if something is there. File systems without hard links refuse.
+    async fn rename_new(&mut self, from: &str, to: &str) -> Result<(), SshError> {
+        tokio::fs::hard_link(self.resolve(from), self.resolve(to))
+            .await
+            .map_err(|e| io_err(to, e))?;
+        tokio::fs::remove_file(self.resolve(from))
+            .await
+            .map_err(|e| io_err(from, e))
+    }
+
     async fn posix_rename(&mut self, from: &str, to: &str) -> Result<bool, SshError> {
         // `fs::rename` ersetzt ein vorhandenes Ziel atomar (POSIX `rename(2)`).
         self.rename(from, to).await?;
@@ -496,14 +431,14 @@ impl SftpSession for LocalFileSession {
     }
 
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError> {
-        self.open_exclusive(path).await.map(drop)
+        self.open_exclusive(path, false).await.map(drop)
     }
 
     async fn create_file_exclusive_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
-        let file = self.open_exclusive(path).await?;
+        let file = self.open_exclusive(path, false).await?;
         Ok(Box::new(LocalExclusiveWriter {
             file,
             path: path.to_string(),
@@ -514,11 +449,44 @@ impl SftpSession for LocalFileSession {
         }))
     }
 
-    async fn create_file_writer(
+    async fn create_private_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
-        let file = tokio::fs::File::create(self.resolve(path))
+        let file = self.open_exclusive(path, true).await?;
+        Ok(Box::new(LocalExclusiveWriter {
+            file,
+            path: path.to_string(),
+            #[cfg(test)]
+            sync_error: None,
+            #[cfg(test)]
+            close_error: None,
+        }))
+    }
+
+    /// The local file system resolves links itself (`real_path` stays
+    /// unsupported here: folder checks compare against it).
+    async fn resolve_link_target(&mut self, path: &str) -> Result<String, SshError> {
+        let target = tokio::fs::canonicalize(self.resolve(path))
+            .await
+            .map_err(|e| io_err(path, e))?;
+        let target = target.to_string_lossy().into_owned();
+        // Windows returns the verbatim form `\\?\C:\…`; show the usual one.
+        #[cfg(windows)]
+        let target = match target.strip_prefix(r"\\?\") {
+            Some(rest) if !rest.starts_with("UNC\\") => rest.to_string(),
+            _ => target,
+        };
+        Ok(target)
+    }
+
+    async fn open_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(self.resolve(path))
             .await
             .map_err(|e| open_err(path, e))?;
         Ok(Box::new(LocalExclusiveWriter {
@@ -835,7 +803,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir(home.path().join("dir")).unwrap();
         let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
-        let rewrite = session.create_file_writer("dir").await.map(drop);
+        let rewrite = session.open_file_writer("dir").await.map(drop);
         assert!(rewrite.unwrap_err().is_refused_open());
         // A parent that is a file: not the "name taken" refusal.
         std::fs::write(home.path().join("file"), b"x").unwrap();
@@ -846,15 +814,35 @@ mod tests {
         assert!(create.unwrap_err().is_refused_open());
     }
 
-    /// Issue #2270: `create_file_writer` empties an existing file and keeps
-    /// one handle; a name that is moved away or replaced while parts are
+    /// Issue #2275: unlike `rename`, `rename_new` leaves what is at the target.
+    #[tokio::test]
+    async fn test_2275_local_rename_new_replaces_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("new"), b"new").unwrap();
+        std::fs::write(home.path().join("a"), b"old").unwrap();
+        let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
+        assert!(session.rename_new("new", "a").await.is_err());
+        assert_eq!(std::fs::read(home.path().join("a")).unwrap(), b"old");
+        session.rename_new("new", "b").await.unwrap();
+        assert_eq!(std::fs::read(home.path().join("b")).unwrap(), b"new");
+        assert!(!home.path().join("new").exists());
+    }
+
+    /// Issue #2270: `open_file_writer` keeps one handle, through which the
+    /// file is emptied and written; a name that is moved away or replaced while parts are
     /// written has no effect on where the parts go.
     #[tokio::test]
     async fn test_file_writer_rewrites_through_one_handle_whatever_the_name_does() {
         let home = tempfile::tempdir().unwrap();
         std::fs::write(home.path().join("f.bin"), b"old content that is longer").unwrap();
         let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
-        let mut writer = session.create_file_writer("f.bin").await.unwrap();
+        let mut writer = session.open_file_writer("f.bin").await.unwrap();
+        // The open alone changes nothing.
+        assert_eq!(
+            std::fs::read(home.path().join("f.bin")).unwrap(),
+            b"old content that is longer"
+        );
+        writer.truncate().await.unwrap();
         writer.write(0, b"abc").await.unwrap();
         // The name now belongs to something else; later parts must not follow it.
         std::fs::rename(home.path().join("f.bin"), home.path().join("moved.bin")).unwrap();
@@ -1045,6 +1033,25 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    /// Issue #2275: only the uploading user can read a temporary upload file,
+    /// from its creation on.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_2275_a_private_file_is_created_with_mode_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
+
+        let writer = session.create_private_file_writer("tmp").await.unwrap();
+
+        let mode = std::fs::metadata(home.path().join("tmp"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o7777, 0o600);
+        writer.finish().await.unwrap();
     }
 
     /// Issue #10: absolute paths ignore the home directory entirely and

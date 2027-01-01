@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { confirmedOverwrite } from "../api/overwrite";
 import i18next from "i18next";
 import { detectFallbackPlatform, platformCapabilities } from "../lib/platform";
 import {
   closeEditSession,
-  commandErrorCode,
-  commandErrorMessage,
   localFileMtime,
   openEditCopy,
   readLocalTextPreview,
@@ -13,13 +12,13 @@ import {
   sftpStat,
   sftpUpload,
 } from "../api/api";
-import { translateErrorCode } from "../api/errorCodes";
+import { commandErrorText } from "../api/errorCodes";
 import {
   type FileTypeAppSettings,
   loadFileTypeApps,
 } from "../settings/fileTypeSettings";
 import { classifyPreviewReadFailure, type PreviewReadFailure } from "../lib/previewReadFailure";
-import type { RemoteEntryDto } from "../api/types";
+import type { RemoteEntryDto, ConfirmedOverwriteDto } from "../api/types";
 
 /** Spec 0054, Teil 4: wie oft auf eine lokale Änderung der Bearbeitungskopie
  * geprüft wird. Ein Sekundenwert im niedrigen einstelligen Bereich ist für
@@ -55,6 +54,8 @@ export interface UploadOffer {
    * stillschweigend als "unverändert" werten, wenn es nicht sicher
    * feststellbar ist). */
   remoteChangedSinceDownload: boolean;
+  /** Issue #2275: shown in the dialog and sent with the upload. */
+  overwrite: ConfirmedOverwriteDto;
 }
 
 /** Whether `text` has only ASCII characters (an extension outside ASCII is
@@ -179,6 +180,8 @@ export function useLocalEditSession(sessionId: string) {
     // Issue #656: `asUser` is the identity the user explicitly chose for this
     // upload (see `confirmUpload`); `undefined` keeps the session's own.
     const user = asUser === undefined ? session.elevatedUser : asUser;
+    // Issue #2275: first, and alone: it refuses what is never overwritten.
+    const overwrite = await confirmedOverwrite(sessionId, session.entry.path, user);
     const [localPreview, remoteEntry, remoteRead] = await Promise.all([
       readLocalTextPreview(sessionId, session.localPath),
       sftpStat(sessionId, session.entry.path, user).catch(() => null),
@@ -202,6 +205,7 @@ export function useLocalEditSession(sessionId: string) {
       remoteText,
       remoteReadFailure: remoteRead.failure,
       remoteChangedSinceDownload,
+      overwrite,
     };
     },
     [session, sessionId],
@@ -210,7 +214,7 @@ export function useLocalEditSession(sessionId: string) {
   /** Liefert `null` bei Erfolg, sonst die Fehlermeldung (Spec 0067, Teil B:
    * der Aufrufer zeigt daraus eine Meldung). */
   const confirmUpload = useCallback(
-    async (asUser?: string | null): Promise<string | null> => {
+    async (overwrite: ConfirmedOverwriteDto, asUser?: string | null): Promise<string | null> => {
     if (!session) return null;
     // Issue #656: after an identity change the caller passes the CURRENT
     // identity explicitly (the "Upload as <user>" click). Without it the
@@ -220,7 +224,7 @@ export function useLocalEditSession(sessionId: string) {
     setSession((prev) => (prev ? { ...prev, status: "uploading", error: null } : prev));
     try {
       // The user saw the preview of this overwrite (Issue #2270).
-      await sftpUpload(sessionId, session.localPath, session.entry.path, user, true);
+      await sftpUpload(sessionId, session.localPath, session.entry.path, user, overwrite);
       const uploadedMtime = await localFileMtime(sessionId, session.localPath);
       lastSeenMtimeRef.current = uploadedMtime;
       remoteModifiedAtDownloadRef.current = await sftpStat(sessionId, session.entry.path, user)
@@ -232,11 +236,8 @@ export function useLocalEditSession(sessionId: string) {
       );
       return null;
     } catch (err) {
-      const message = translateErrorCode(
-        (key, options) => i18next.t(key, options),
-        commandErrorCode(err),
-        commandErrorMessage(err),
-      );
+      // Also names a temporary file the upload may have left (issue #2275).
+      const message = commandErrorText((key, options) => i18next.t(key, options), err);
       setSession((prev) => (prev ? { ...prev, status: "changed", error: message } : prev));
       return message;
     }

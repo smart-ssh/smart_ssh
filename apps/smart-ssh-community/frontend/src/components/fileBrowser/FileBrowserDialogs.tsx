@@ -86,9 +86,10 @@ export function FileBrowserDialogs({
         />
       )}
 
-      {edit.editUploadOffer && (
+      {edit.editUploadOffer && localEdit.session && (
         <EditUploadDialog
           offer={edit.editUploadOffer}
+          remotePath={localEdit.session.entry.path}
           uploadAs={edit.editUploadAs}
           sessionElevatedUser={localEdit.session?.elevatedUser}
           onCancel={edit.closeEditUploadOffer}

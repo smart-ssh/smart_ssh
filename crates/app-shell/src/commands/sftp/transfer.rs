@@ -25,6 +25,10 @@ use app_logic::events::{
 };
 use app_logic::session::Session;
 use app_logic::sftp_ops::remove_created_file;
+use app_logic::sftp_ops::replace::{
+    begin_replacement, finish_replacement, remove_temp, truncate_checked, ConfirmedOverwrite,
+    Exchange, FinishFailure, Replacement,
+};
 use app_logic::state::SessionId;
 use ssh_manager_core::ssh::{SftpSession, SshError, TransferEnd};
 
@@ -284,7 +288,7 @@ pub(super) async fn download_file(
                 run.session_id,
                 transfer_id,
                 SftpTransferEnd::Failed {
-                    error: run.channel.transfer_error_message(&err),
+                    error: run.channel.transfer_error(&err).0,
                     error_code: None,
                     incomplete_remote_path: None,
                 },
@@ -326,24 +330,168 @@ fn open_effects(failure: Option<&SshError>) -> (bool, bool) {
     )
 }
 
+/// The open remote file an upload writes into.
+enum Sink {
+    /// The file under its own name: newly created, or written in place.
+    Direct(Box<dyn ExclusiveFileWriter>),
+    /// Issue #2275: the temporary file that replaces the target at the end.
+    Exchange(Box<Exchange>),
+}
+
+impl Sink {
+    fn writer(&mut self) -> &mut dyn ExclusiveFileWriter {
+        match self {
+            Self::Direct(writer) => writer.as_mut(),
+            Self::Exchange(exchange) => exchange.writer.as_mut(),
+        }
+    }
+}
+
+/// What an unfinished upload may leave on the server.
+#[derive(Debug, Clone)]
+pub(super) enum Partial {
+    /// Nothing was created or changed.
+    Nothing,
+    /// A new file under the requested name. `uid` is its owner on the normal
+    /// channel: the only case in which it is removed again (issue #2270).
+    /// `None` in elevated mode (never removed there) and if the server reports
+    /// no owner.
+    Created { path: String, uid: Option<u32> },
+    /// The existing file, written in place: it stays and the row names it.
+    InPlace(String),
+    /// The temporary file of an exchange (issue #2275): removed.
+    Temp(String),
+    /// The temporary file that holds the only copy after a failed rename
+    /// (issue #2275): stays.
+    Kept(String),
+}
+
+/// How the first part of an upload opened the remote file.
+struct Opened {
+    sink: Option<Sink>,
+    /// The file the upload changes (the link's target for a link).
+    target: String,
+    partial: Partial,
+    /// An open request went out: the upload has an audit line from then on.
+    sent: bool,
+}
+
+/// Opens what the upload writes into. Without `confirmed` the file is created
+/// exclusively; with it, [`begin_replacement`] decides (issue #2275). The
+/// `Opened` is filled also when this fails.
+async fn open_sink(
+    sftp: &mut impl SftpSession,
+    remote_path: &str,
+    confirmed: Option<&ConfirmedOverwrite>,
+    elevated: bool,
+    opened: &mut Opened,
+) -> CommandResult<()> {
+    let replacement = match confirmed {
+        None => Replacement::Create {
+            path: remote_path.to_string(),
+        },
+        Some(confirmed) => match begin_replacement(sftp, remote_path, confirmed).await {
+            Ok(replacement) => replacement,
+            Err(failure) => {
+                opened.sent = failure.open_sent;
+                if let Some(temp) = failure.leftover {
+                    opened.partial = Partial::Temp(temp);
+                }
+                return Err(*failure.error);
+            }
+        },
+    };
+    let (path, create) = match replacement {
+        Replacement::Exchange(exchange) => {
+            opened.sent = true;
+            opened.target = exchange.target.clone();
+            opened.partial = Partial::Temp(exchange.temp.clone());
+            opened.sink = Some(Sink::Exchange(exchange));
+            return Ok(());
+        }
+        Replacement::Create { path } => (path, None),
+        Replacement::InPlace { path, checked } => (path, Some(checked)),
+    };
+    opened.target.clone_from(&path);
+    if let Some(checked) = create {
+        // Nothing is changed until the handle is seen to be the checked file.
+        let writer = sftp.open_file_writer(&path).await;
+        opened.sent = open_effects(writer.as_ref().err()).0;
+        let mut writer = writer?;
+        truncate_checked(writer.as_mut(), &path, &checked).await?;
+        opened.partial = Partial::InPlace(path);
+        opened.sink = Some(Sink::Direct(writer));
+        return Ok(());
+    }
+    let writer = sftp.create_file_exclusive_writer(&path).await;
+    let (sent, may_exist) = open_effects(writer.as_ref().err());
+    opened.sent = sent;
+    if may_exist {
+        opened.partial = Partial::Created {
+            path: path.clone(),
+            uid: None,
+        };
+    }
+    opened.sink = Some(Sink::Direct(writer?));
+    if !elevated {
+        // A failed lookup keeps the file: nothing is removed without knowing
+        // whose it was.
+        let uid = sftp.lstat(&path).await.ok().and_then(|e| e.uid);
+        opened.partial = Partial::Created { path, uid };
+    }
+    Ok(())
+}
+
+/// Closes the handle after the last part (a pipelined write the server
+/// rejected surfaces here) and, for an exchange, puts the file in place.
+async fn complete_upload(
+    run: &FileRun<'_>,
+    sink: Sink,
+    remote_path: &str,
+    partial: &mut Partial,
+) -> CommandResult<TransferEnd> {
+    let mut guard = lock_browser_sftp(run.session, run.channel).await;
+    let mut sftp = guard.sftp().await?;
+    match sink {
+        Sink::Direct(writer) => writer.finish().await?,
+        Sink::Exchange(exchange) => {
+            // Last chance to leave the target as it is.
+            if run.should_stop() {
+                return Ok(TransferEnd::Stopped);
+            }
+            match finish_replacement(&mut sftp, remote_path, *exchange).await {
+                Ok(()) => {}
+                Err(FinishFailure::Discard(err)) => return Err(err),
+                Err(FinishFailure::Keep(err)) => {
+                    if let Partial::Temp(temp) = partial {
+                        *partial = Partial::Kept(temp.clone());
+                    }
+                    return Err(err);
+                }
+            }
+        }
+    }
+    Ok(TransferEnd::Completed)
+}
+
 /// Lädt `local_path` in Stücken nach `remote_path` hoch (Quelle ist ein
 /// bereits geprüfter, freigegebener lokaler Pfad).
 ///
 /// Issue #2270: Alle Stücke gehen durch **ein** offenes Handle. Ohne
-/// `overwrite` entsteht die Datei exklusiv (ein vergebener Name endet mit
-/// `SSH_SFTP_ALREADY_EXISTS`, nichts wird verändert); mit `overwrite` (der
-/// Nutzer hat die Vorschau bestätigt) wird der Inhalt ersetzt. Die
-/// SFTP-Sperre wird nur um das Öffnen und je ein Stück gehalten. Nach einem
-/// Stopp oder Fehler entfernt die Funktion die Teildatei nur im normalen
-/// Kanal und nur, wenn dieser Upload sie angelegt hat (siehe
-/// [`discard_partial_upload`]); sonst nennt die Zeile den unvollständigen Pfad.
+/// `confirmed` entsteht die Datei exklusiv (ein vergebener Name endet mit
+/// `SSH_SFTP_ALREADY_EXISTS`, nichts wird verändert). Mit `confirmed` (der
+/// Nutzer hat die Vorschau bestätigt) wird die Datei ersetzt, wenn möglich
+/// erst nach dem letzten Stück durch eine temporäre Datei (Issue #2275, s.
+/// `app_logic::sftp_ops::replace`). Die SFTP-Sperre wird nur um das Öffnen,
+/// je ein Stück und den Austausch gehalten. Nach einem Stopp oder Fehler räumt
+/// [`discard_partial_upload`] auf.
 pub(super) async fn upload_file(
     run: &FileRun<'_>,
     transfer_id: Uuid,
     local_path: &Path,
     remote_path: &str,
     base_bytes: u64,
-    overwrite: bool,
+    confirmed: Option<&ConfirmedOverwrite>,
 ) -> CommandResult<u64> {
     let _activity = app_logic::background_keepalive::background_activity();
     let file_name = file_name_of(remote_path);
@@ -365,22 +513,17 @@ pub(super) async fn upload_file(
 
     let mut sent = 0u64;
     let mut started = false;
-    // The open request went out: the upload has an audit line from then on.
-    let mut open_sent = false;
-    // The open succeeded, or nobody answered it: the remote file may have
-    // been created or emptied.
-    let mut partial_may_exist = false;
-    // Owner of the file this upload created on the normal channel: the only
-    // case in which a partial file is removed again (issue #2270). Stays
-    // `None` for a confirmed overwrite (the name was the user's before), in
-    // elevated mode (never removed there) and if the server reports no owner.
-    let mut created_uid = None;
     // Set once, by the first part, and never replaced: a later revocation must
     // not silence the audit line of what this upload already changed.
     let mut elevated_user = None;
-    // `Some` from the first chunk on; dropped (= closed) before a partial
+    // `sink` is set by the first part; dropped (= closed) before a partial
     // file is removed.
-    let mut writer: Option<Box<dyn ExclusiveFileWriter>> = None;
+    let mut opened = Opened {
+        sink: None,
+        target: remote_path.to_string(),
+        partial: Partial::Nothing,
+        sent: false,
+    };
     let result: CommandResult<TransferEnd> = async {
         let local = local_path.to_path_buf();
         let mut file = blocking_io(move || std::fs::File::open(local)).await?;
@@ -388,8 +531,7 @@ pub(super) async fn upload_file(
         let mut first = true;
         // Issue #921: like the download, the SFTP lock is taken per chunk.
         // The first chunk (also for an empty file) opens the remote file
-        // (issue #2270: once, exclusively unless the overwrite was
-        // confirmed); every chunk is written through that one handle.
+        // (issue #2270: once); every chunk is written through that one handle.
         let end = loop {
             if run.should_stop() {
                 break TransferEnd::Stopped;
@@ -410,24 +552,14 @@ pub(super) async fn upload_file(
                 }
                 let mut sftp = guard.sftp().await?;
                 if first {
-                    let opened = if overwrite {
-                        sftp.create_file_writer(remote_path).await
-                    } else {
-                        sftp.create_file_exclusive_writer(remote_path).await
-                    };
-                    (open_sent, partial_may_exist) = open_effects(opened.as_ref().err());
-                    writer = Some(opened?);
-                    if !overwrite && !run.channel.is_elevated() {
-                        // A failed lookup keeps the file: nothing is removed
-                        // without knowing whose it was.
-                        created_uid = sftp.lstat(remote_path).await.ok().and_then(|e| e.uid);
-                    }
+                    let elevated = run.channel.is_elevated();
+                    open_sink(&mut sftp, remote_path, confirmed, elevated, &mut opened).await?;
                     // The row appears only for an upload that really starts.
                     emit_started();
                     started = true;
                 }
-                if let Some(open) = writer.as_mut() {
-                    open.write(sent, &buf).await?;
+                if let Some(open) = opened.sink.as_mut() {
+                    open.writer().write(sent, &buf).await?;
                 }
             }
             first = false;
@@ -447,22 +579,21 @@ pub(super) async fn upload_file(
                 );
             }
         };
-        // Closing the handle is the last step that can fail (a pipelined write
-        // the server rejected surfaces here).
-        if let (TransferEnd::Completed, Some(open)) = (end, writer.take()) {
-            let mut guard = lock_browser_sftp(run.session, run.channel).await;
-            guard.sftp().await?;
-            open.finish().await?;
+        if end != TransferEnd::Completed {
+            return Ok(end);
         }
-        Ok(end)
+        match opened.sink.take() {
+            Some(sink) => complete_upload(run, sink, remote_path, &mut opened.partial).await,
+            None => Ok(end),
+        }
     }
     .await;
-    drop(writer);
-    if open_sent {
+    opened.sink = None;
+    if opened.sent {
         audit_elevated_change(
             elevated_user.as_ref(),
             "upload",
-            remote_path,
+            &opened.target,
             matches!(result, Ok(TransferEnd::Completed)),
         );
     }
@@ -470,7 +601,7 @@ pub(super) async fn upload_file(
     // A refused exclusive create (the name was taken after the check) changed
     // nothing and is answered by the overwrite preview: no row, no events.
     if let Err(err) = &result {
-        if !started && !overwrite && err.code == Some("SSH_SFTP_ALREADY_EXISTS") {
+        if !started && confirmed.is_none() && err.code == Some("SSH_SFTP_ALREADY_EXISTS") {
             return result.map(|_| sent);
         }
     }
@@ -497,104 +628,101 @@ pub(super) async fn upload_file(
             Ok(sent)
         }
         Ok(TransferEnd::Stopped) => {
-            let incomplete = if partial_may_exist {
-                discard_partial_upload(run, remote_path, created_uid).await
-            } else {
-                None
-            };
+            let incomplete = discard_partial_upload(run, &opened.partial).await;
+            let leftover = incomplete.clone();
             emit_sftp_transfer_finished(
                 run.emitter,
                 run.session_id,
                 transfer_id,
                 stop_end(run.stop_reason(), incomplete),
             );
-            Err(stopped_error())
+            Err(stopped_error().with_leftover_path(match opened.partial {
+                Partial::Temp(_) => leftover,
+                _ => None,
+            }))
         }
-        Err(err) => {
-            end_failed_upload(
-                run,
-                transfer_id,
-                err,
-                partial_may_exist.then_some((remote_path, created_uid)),
-            )
-            .await
-        }
+        Err(err) => end_failed_upload(run, transfer_id, err, &opened.partial).await,
     }
 }
 
 /// Ends an upload that failed (or was stopped while the error surfaced): the
-/// partial file is cleaned up, the row shows how it ended. `partial` is
-/// `(remote path, owner of the created file)` if the file may have been
-/// created or emptied.
+/// partial file is cleaned up, the row shows how it ended.
 async fn end_failed_upload(
     run: &FileRun<'_>,
     transfer_id: Uuid,
     err: CommandError,
-    partial: Option<(&str, Option<u32>)>,
+    partial: &Partial,
 ) -> CommandResult<u64> {
     let stopped = matches!(
         run.op.stop_reason(),
         Some(StopReason::Cancelled | StopReason::Stopped)
     );
-    // Issue #2270: a file this upload created and could not finish is removed
-    // where that is safe; when it stays (see [`discard_partial_upload`]), the
-    // row names it.
-    let incomplete_remote_path = match partial {
-        Some((path, created_uid)) => discard_partial_upload(run, path, created_uid).await,
-        None => None,
+    // Issue #2270: what the upload could not finish is removed where that is
+    // safe; when it stays (see [`discard_partial_upload`]), the row names it.
+    let incomplete_remote_path = discard_partial_upload(run, partial).await;
+    // Issue #2275: a temporary file that stays is named by the command too.
+    let leftover = match partial {
+        Partial::Temp(_) | Partial::Kept(_) => incomplete_remote_path.clone(),
+        _ => None,
     };
-    if partial.is_some() && stopped {
+    if !matches!(partial, Partial::Nothing) && stopped {
         emit_sftp_transfer_finished(
             run.emitter,
             run.session_id,
             transfer_id,
             stop_end(run.op.stop_reason(), incomplete_remote_path),
         );
-        return Err(stopped_error());
+        return Err(stopped_error().with_leftover_path(leftover));
     }
     // Spec 0086, A2.1: the same text as in the command result when the
     // elevated mode was revoked in the middle of the transfer.
+    let (error, code) = run.channel.transfer_error(&err);
     emit_sftp_transfer_finished(
         run.emitter,
         run.session_id,
         transfer_id,
         SftpTransferEnd::Failed {
-            error: run.channel.transfer_error_message(&err),
-            error_code: None,
+            error,
+            // Issue #2275: the frontend has its own text for these.
+            error_code: code.filter(|code| code.starts_with("SFTP_REPLACE_")),
             incomplete_remote_path,
         },
     );
-    Err(err)
+    Err(err.with_leftover_path(leftover))
 }
 
-/// Räumt nach einem Stopp oder Fehler auf. Die Teildatei wird nur mit
-/// `created_uid` entfernt: Dieser Upload hat sie im normalen Kanal angelegt
-/// (bei einer bestätigten Überschreibung und im erhöhten Modus bleibt sie
-/// immer stehen) **und** der Pfad führt noch zu einer Datei dieses Besitzers,
-/// über Ordner, die kein anderer Nutzer austauschen kann (siehe
-/// [`remove_created_file`]).
+/// Räumt nach einem Stopp oder Fehler auf. Die temporäre Datei eines
+/// Austauschs wird entfernt (ihr Name ist zufällig), außer sie ist nach einem
+/// gescheiterten Umbenennen die einzige Kopie. Eine neu angelegte
+/// Datei wird nur mit bekanntem Besitzer entfernt (im normalen Kanal) **und**
+/// nur, wenn der Pfad noch zu einer Datei dieses Besitzers führt, über Ordner,
+/// die kein anderer Nutzer austauschen kann (siehe [`remove_created_file`]).
+/// Eine an Ort und Stelle beschriebene Datei bleibt.
 /// `Some(pfad)`: die Datei ist unvollständig geblieben (nicht entfernt oder
 /// Entfernen nicht möglich) — die Zeile nennt den Pfad.
-pub(super) async fn discard_partial_upload(
-    run: &FileRun<'_>,
-    remote_path: &str,
-    created_uid: Option<u32>,
-) -> Option<String> {
-    let Some(created_uid) = created_uid else {
-        return Some(remote_path.to_string());
+pub(super) async fn discard_partial_upload(run: &FileRun<'_>, partial: &Partial) -> Option<String> {
+    let path = match partial {
+        Partial::Nothing => return None,
+        Partial::Kept(path) | Partial::InPlace(path) | Partial::Created { path, uid: None } => {
+            return Some(path.clone());
+        }
+        Partial::Temp(path) | Partial::Created { path, .. } => path,
     };
     let mut guard = lock_browser_sftp(run.session, run.channel).await;
     let removed = match guard.sftp().await {
-        Ok(mut sftp) => remove_created_file(&mut sftp, remote_path, created_uid)
-            .await
-            .map_err(|e| e.to_string()),
+        Ok(mut sftp) => match partial {
+            Partial::Created { uid: Some(uid), .. } => remove_created_file(&mut sftp, path, *uid)
+                .await
+                .map_err(|e| e.to_string()),
+            _ => return remove_temp(&mut sftp, path).await,
+        },
         Err(e) => Err(e.message),
     };
     match removed {
         Ok(()) => None,
         Err(reason) => {
             tracing::warn!(%reason, "could not remove partial upload");
-            Some(remote_path.to_string())
+            Some(path.clone())
         }
     }
 }

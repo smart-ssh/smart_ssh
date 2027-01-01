@@ -101,7 +101,7 @@ impl Setup {
             self.session_id,
             &local_path,
             remote_path,
-            false,
+            None,
         )
         .await
     }
@@ -449,7 +449,7 @@ async fn test_claiming_a_drop_for_an_unknown_session_fails_and_keeps_nothing() {
 // ---- Issue #128: folder upload -------------------------------------------
 
 mod folder_upload_tests {
-    use std::collections::HashSet;
+    use std::collections::HashMap;
     use std::path::Path;
 
     use app_logic::folder_upload::{FolderUploadSummary, SkipReason};
@@ -515,7 +515,10 @@ mod folder_upload_tests {
                 folder.to_str().unwrap(),
             )?;
             let snap = self.grants.snapshot(self.session_id, None);
-            let confirmed: HashSet<String> = confirmed.iter().cloned().collect();
+            let confirmed: HashMap<String, _> = confirmed
+                .iter()
+                .map(|path| (path.clone(), Default::default()))
+                .collect();
             upload_folder_impl(
                 &self.emitter,
                 &self.session,
@@ -661,7 +664,8 @@ mod folder_upload_tests {
         let preview = s.folder_preview(&folder, remote.path()).await.unwrap();
         // The upload joins remote paths with "/", whatever the host OS.
         let a = format!("{}/proj/a.txt", remote_str(remote.path()));
-        assert_eq!(preview.overwrites, vec![a.clone()]);
+        let shown: Vec<_> = preview.overwrites.iter().map(|o| o.path.clone()).collect();
+        assert_eq!(shown, vec![a.clone()]);
         assert_eq!(preview.file_count, 2);
 
         // Not confirmed: left untouched and reported.

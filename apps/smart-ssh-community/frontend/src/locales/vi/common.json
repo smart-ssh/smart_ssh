@@ -748,7 +748,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "Tên tệp này chứa ký tự điều khiển (ví dụ ngắt dòng) nên tệp không được mở, sao chép hoặc tải xuống. Hãy đổi tên tệp trên máy chủ rồi thử lại.",
     "SFTP_UNSAFE_FILE_NAME": "Không thể dùng tên tệp này từ máy chủ làm tên tệp cục bộ nên tệp không được mở, sao chép hoặc tải xuống. Hãy đổi tên tệp trên máy chủ rồi thử lại.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows không thể lưu tệp với tên này nên tệp không được mở, sao chép hoặc tải xuống. Hãy đổi tên tệp trên máy chủ rồi thử lại.",
-    "EDIT_COPY_NO_PROGRAM": "Không có chương trình nào trên máy tính này mở loại tệp này. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp."
+    "EDIT_COPY_NO_PROGRAM": "Không có chương trình nào trên máy tính này mở loại tệp này. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Không xác định được đích của liên kết này (nó không trỏ tới tệp nào, hoặc máy chủ không phân giải được liên kết). Chưa tải lên gì. Hãy kiểm tra liên kết trên máy chủ hoặc tải thẳng lên chính tệp đó.",
+    "SFTP_REPLACE_LINK_CHANGED": "Đường dẫn không còn dẫn đến tệp bạn đã xác nhận. Không có gì được tải lên; hãy bắt đầu tải lên lại.",
+    "SFTP_REPLACE_NOT_A_FILE": "Chỉ có thể thay thế tệp thường, không phải thư mục hay tệp đặc biệt. Chưa tải lên gì. Hãy chọn tên khác hoặc di chuyển mục đó trước.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Giờ tệp chỉ có thể được ghi trực tiếp, điều mà bước xác nhận không nêu. Chưa tải lên gì; hãy tải lên lại.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Với quyền nâng cao, tệp chỉ được thay thế toàn bộ, việc này cần thư mục ghi được và cùng chủ sở hữu, nhóm. Tệp không đổi; hãy tải lên không dùng quyền nâng cao hoặc chọn thư mục khác.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Không thể gán quyền, chủ sở hữu và nhóm của tệp cũ cho tệp mới. Tệp cũ không đổi. Hãy tải lên với tên khác hoặc hỏi chủ sở hữu tệp.",
+    "SFTP_REPLACE_RENAME_FAILED": "Không đưa được tệp mới vào chỗ; tệp cũ có thể đã bị xóa. Nội dung mới nằm dưới tên tạm; hãy đổi tên trên máy chủ",
+    "SFTP_REPLACE_TEMP_LEFT": "Không xóa được một tệp tạm; hãy xóa nó trên máy chủ",
+    "SFTP_REPLACE_TARGET_CHANGED": "Chủ sở hữu, nhóm hoặc quyền của tệp đã thay đổi. Tệp không bị thay thế; hãy bắt đầu tải lên lại.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Không thể đặt tệp tạm chỉ cho mình bạn đọc, nên không có gì được ghi vào đó. Hãy tải lên thư mục khác."
   },
   "mcpServer": {
     "hint": "Các ứng dụng khách MCP bên ngoài có thể dùng mục này để đề xuất lệnh, đọc/ghi tệp và cập nhật ghi chú trên các máy chủ trong danh sách cho phép — mọi yêu cầu luôn cần xác nhận trong ứng dụng, bất kể các quy tắc cho phép hiện có.",
@@ -1249,7 +1259,9 @@
         "notGranted": "không nằm trong phần bạn đã chọn",
         "overwriteNotConfirmed": "đã có trên máy chủ, chưa xác nhận ghi đè"
       },
-      "uploaded": "Đã tải lên"
+      "uploaded": "Đã tải lên",
+      "inPlaceNotice": "Những tệp được đánh dấu là ghi trực tiếp không thể được thay thế nguyên vẹn ở đây, nên nội dung mới được ghi vào chính các tệp đó. Việc tải lên bị dừng hoặc thất bại có thể khiến chúng không đầy đủ.",
+      "inPlaceEntry": "Ghi trực tiếp: có thể bị thiếu."
     },
     "uploadConflict": {
       "title": "Ghi đè tệp?",
@@ -1346,7 +1358,9 @@
     },
     "transferChown": "Đang đổi chủ sở hữu của {{name}}",
     "stopProgress": "Tiến độ",
-    "noTextDiff": "Không thể so sánh văn bản (tệp nhị phân hoặc quá lớn)."
+    "noTextDiff": "Không thể so sánh văn bản (tệp nhị phân hoặc quá lớn).",
+    "overwriteLink": "Đường dẫn đi qua một liên kết. Tệp này được thay thế và liên kết vẫn giữ nguyên:",
+    "overwriteInPlace": "Ở đây không thể thay thế toàn bộ tệp, nên nội dung mới được ghi thẳng vào tệp. Việc tải lên bị dừng hoặc thất bại có thể để tệp không đầy đủ."
   },
   "chat": {
     "jumpToLatest": "Đến tin nhắn mới nhất",

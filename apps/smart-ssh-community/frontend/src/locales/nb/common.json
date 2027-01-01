@@ -751,7 +751,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "Filnavnet inneholder et kontrolltegn (for eksempel et linjeskift), så filen åpnes, kopieres eller lastes ikke ned. Gi filen nytt navn på serveren og prøv igjen.",
     "SFTP_UNSAFE_FILE_NAME": "Dette filnavnet fra serveren kan ikke brukes som lokalt filnavn, så filen åpnes, kopieres eller lastes ikke ned. Gi filen nytt navn på serveren og prøv igjen.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows kan ikke lagre en fil med dette navnet, så filen åpnes, kopieres eller lastes ikke ned. Gi filen nytt navn på serveren og prøv igjen.",
-    "EDIT_COPY_NO_PROGRAM": "Ingen programmer på denne datamaskinen åpner denne filtypen. Velg et program for denne filtypen under Innstillinger → Filer."
+    "EDIT_COPY_NO_PROGRAM": "Ingen programmer på denne datamaskinen åpner denne filtypen. Velg et program for denne filtypen under Innstillinger → Filer.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Målet for denne lenken kunne ikke fastslås (den peker ikke til noen fil, eller tjeneren kan ikke løse opp lenker). Ingenting ble lastet opp. Kontroller lenken på serveren, eller last opp til selve filen.",
+    "SFTP_REPLACE_LINK_CHANGED": "Stien fører ikke lenger til filen du bekreftet. Ingenting ble lastet opp; start opplastingen på nytt.",
+    "SFTP_REPLACE_NOT_A_FILE": "Bare en vanlig fil kan erstattes, ikke en mappe eller spesialfil. Ingenting ble lastet opp. Velg et annet navn, eller flytt elementet først.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Filen kan nå bare skrives direkte, noe bekreftelsen ikke sa. Ingenting ble lastet opp; start opplastingen på nytt.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Med utvidede rettigheter erstattes en fil bare i sin helhet, noe som krever en skrivbar mappe og samme eier og gruppe. Filen er uendret; last opp uten utvidede rettigheter eller velg en annen mappe.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Den nye filen kunne ikke få rettighetene, eieren og gruppen til den gamle. Den gamle filen er uendret. Last opp med et annet navn, eller kontakt eieren av filen.",
+    "SFTP_REPLACE_RENAME_FAILED": "Den nye filen kunne ikke settes på plass; den gamle kan allerede være fjernet. Det nye innholdet ligger under det midlertidige navnet; gi det nytt navn på tjeneren",
+    "SFTP_REPLACE_TEMP_LEFT": "En midlertidig fil kunne ikke fjernes; slett den på tjeneren",
+    "SFTP_REPLACE_TARGET_CHANGED": "Eier, gruppe eller tillatelser for filen er endret. Filen ble ikke erstattet; start opplastingen på nytt.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Den midlertidige filen kunne ikke gjøres lesbar bare for deg, så ingenting ble skrevet til den. Last opp til en annen mappe."
   },
   "mcpServer": {
     "hint": "Eksterne MCP-klienter kan bruke dette til å foreslå kommandoer, fillesing/-skriving og notatoppdateringer på tillatte servere – hver forespørsel krever alltid bekreftelse i appen, uavhengig av eksisterende tillat-regler.",
@@ -1260,7 +1270,9 @@
         "notGranted": "dekkes ikke av valget ditt",
         "overwriteNotConfirmed": "finnes på serveren, overskriving ikke bekreftet"
       },
-      "uploaded": "Lastet opp"
+      "uploaded": "Lastet opp",
+      "inPlaceNotice": "Filer som er merket som skrevet direkte, kan ikke erstattes i sin helhet her, så det nye innholdet skrives inn i dem. En stoppet eller mislykket opplasting kan etterlate dem ufullstendige.",
+      "inPlaceEntry": "Skrives direkte: kan bli ufullstendig."
     },
     "uploadConflict": {
       "title": "Overskrive filen?",
@@ -1357,7 +1369,9 @@
     },
     "transferChown": "Endrer eier av {{name}}",
     "stopProgress": "Fremdrift",
-    "noTextDiff": "Ingen tekstdiff mulig (binær fil eller for stor)."
+    "noTextDiff": "Ingen tekstdiff mulig (binær fil eller for stor).",
+    "overwriteLink": "Stien går gjennom en lenke. Denne filen erstattes, og lenken beholdes:",
+    "overwriteInPlace": "Filen kan ikke erstattes i sin helhet her, så det nye innholdet skrives inn i den. En stoppet eller mislykket opplasting kan etterlate den ufullstendig."
   },
   "chat": {
     "jumpToLatest": "Gå til nyeste melding",

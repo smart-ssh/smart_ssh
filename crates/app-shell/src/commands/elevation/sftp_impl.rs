@@ -3,7 +3,8 @@
 use async_trait::async_trait;
 
 use ssh_manager_core::ssh::{
-    ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpSession, SshError, TransferEnd,
+    ChunkControl, ChunkSource, ExclusiveFileWriter, OpenFileAttributes, RemoteEntry, SftpSession,
+    SshError, TransferEnd,
 };
 
 use super::{elevated_operation, BrowserSftp, ElevatedSftpSlot};
@@ -12,8 +13,8 @@ use std::sync::Arc;
 
 // Jede Trait-Methode ist derselbe Dreischritt: Zugang für diese Operation
 // holen (dabei Widerruf prüfen), delegieren, Sperre freigeben. Ausnahmen:
-// `runs_elevated` (reine Abfrage), die beiden Writer (der Writer prüft
-// selbst vor jedem Schreiben, s. `CheckedWriter`) und `open_read` (behält seinen Standard `Ok(None)`;
+// `runs_elevated` (reine Abfrage), die drei Writer-Öffnungen (der Writer prüft
+// selbst vor jeder Operation, s. `CheckedWriter`) und `open_read` (behält seinen Standard `Ok(None)`;
 // Aufrufer fallen dann auf geprüfte Lesezugriffe per Pfad zurück). Bewusst
 // ausgeschrieben statt per Makro erzeugt: `#[async_trait]` expandiert vor
 // `macro_rules!`, und an dieser Stelle soll ohnehin jede einzelne Operation
@@ -136,6 +137,10 @@ impl SftpSession for BrowserSftp<'_> {
         self.operation().await?.sftp().rename(from, to).await
     }
 
+    async fn rename_new(&mut self, from: &str, to: &str) -> Result<(), SshError> {
+        self.operation().await?.sftp().rename_new(from, to).await
+    }
+
     async fn posix_rename(&mut self, from: &str, to: &str) -> Result<bool, SshError> {
         self.operation().await?.sftp().posix_rename(from, to).await
     }
@@ -169,7 +174,7 @@ impl SftpSession for BrowserSftp<'_> {
         Ok(self.checked(writer))
     }
 
-    async fn create_file_writer(
+    async fn create_private_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
@@ -178,7 +183,29 @@ impl SftpSession for BrowserSftp<'_> {
             .await
             .map_err(SshError::into_unsent_open)?
             .sftp()
-            .create_file_writer(path)
+            .create_private_file_writer(path)
+            .await?;
+        Ok(self.checked(writer))
+    }
+
+    async fn resolve_link_target(&mut self, path: &str) -> Result<String, SshError> {
+        self.operation()
+            .await?
+            .sftp()
+            .resolve_link_target(path)
+            .await
+    }
+
+    async fn open_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let writer = self
+            .operation()
+            .await
+            .map_err(SshError::into_unsent_open)?
+            .sftp()
+            .open_file_writer(path)
             .await?;
         Ok(self.checked(writer))
     }
@@ -226,7 +253,7 @@ impl BrowserSftp<'_> {
 }
 
 /// Writer of the elevated channel: like every other operation of
-/// [`BrowserSftp`], each write and the close first check that the mode is
+/// [`BrowserSftp`], each operation on the handle first checks that the mode is
 /// still active and hold the channel lock around the single call (Spec 0085,
 /// A1.1). The handle itself stays open between the parts.
 struct CheckedWriter {
@@ -242,6 +269,30 @@ impl ExclusiveFileWriter for CheckedWriter {
         let _operation =
             elevated_operation(&self.slot, &self.expected_user, &self.revoked_mid_command).await?;
         self.inner.write(offset, data).await
+    }
+
+    async fn attributes(&mut self) -> Result<OpenFileAttributes, SshError> {
+        let _operation =
+            elevated_operation(&self.slot, &self.expected_user, &self.revoked_mid_command).await?;
+        self.inner.attributes().await
+    }
+
+    async fn set_owner(&mut self, uid: u32, gid: u32) -> Result<(), SshError> {
+        let _operation =
+            elevated_operation(&self.slot, &self.expected_user, &self.revoked_mid_command).await?;
+        self.inner.set_owner(uid, gid).await
+    }
+
+    async fn set_permissions(&mut self, mode: u32) -> Result<(), SshError> {
+        let _operation =
+            elevated_operation(&self.slot, &self.expected_user, &self.revoked_mid_command).await?;
+        self.inner.set_permissions(mode).await
+    }
+
+    async fn truncate(&mut self) -> Result<(), SshError> {
+        let _operation =
+            elevated_operation(&self.slot, &self.expected_user, &self.revoked_mid_command).await?;
+        self.inner.truncate().await
     }
 
     async fn finish(self: Box<Self>) -> Result<(), SshError> {

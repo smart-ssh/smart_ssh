@@ -30,6 +30,9 @@ use super::transport::{
     ChunkControl, ChunkSource, ExclusiveFileWriter, SftpReadHandle, SftpSession, TransferEnd,
 };
 use super::types::RemoteEntry;
+use handles::{MockExclusiveWriter, MockReadHandle};
+
+mod handles;
 
 /// A file held by [`MockSftpSession`].
 #[derive(Debug, Clone)]
@@ -38,6 +41,9 @@ pub struct MockFile {
     pub permissions: u32,
     pub modified: Option<DateTime<Utc>>,
 }
+
+/// See [`MockSftpSession::with_on_write`].
+type WriteHook = Arc<dyn Fn(&str, u64) + Send + Sync>;
 
 #[derive(Default)]
 struct Inner {
@@ -71,8 +77,21 @@ struct Inner {
     /// Like `read_range_budget`, but the failure is no permission error.
     read_range_error_budget: HashMap<String, usize>,
     write_fails_containing: Option<String>,
+    /// Issue #2275: path -> owner and group, where a test sets them.
+    owners: HashMap<String, (u32, u32)>,
+    /// Issue #2275: owner and group of a new private file.
+    login: Option<(u32, u32)>,
+    chown_refused: bool,
+    /// Mode of a new private file, where it is not the 0600 asked for.
+    private_mode: Option<u32>,
+    /// Issue #2275: folders in which nothing can be created.
+    unwritable_dirs: HashSet<String>,
+    remove_fails_containing: Option<String>,
+    /// Issue #2275: runs after every write through a writer.
+    on_write: Option<WriteHook>,
+    rename_fails_containing: Option<String>,
     finish_fails_containing: Option<String>,
-    /// Issue #2270: what the two writer opens fail with.
+    /// Issue #2270: what the writer opens fail with.
     writer_open_error: Option<fn() -> SshError>,
     /// Path -> (number of `read_range` calls served first, new content, kind
     /// of change): simulates the file being replaced or rewritten during a
@@ -181,6 +200,20 @@ pub struct MockSftpSession {
     inner: Arc<StdMutex<Inner>>,
 }
 
+impl Inner {
+    fn owner_of(&self, path: &str) -> (Option<u32>, Option<u32>) {
+        match self.owners.get(path) {
+            Some((uid, gid)) => (Some(*uid), Some(*gid)),
+            None => (Some(0), None),
+        }
+    }
+
+    fn take_entry(&mut self, path: &str) -> Option<MockFile> {
+        self.owners.remove(path);
+        self.files.remove(path)
+    }
+}
+
 impl MockSftpSession {
     /// An empty file system.
     pub fn new() -> Self {
@@ -209,8 +242,77 @@ impl MockSftpSession {
         self
     }
 
+    /// Issue #2275: owner and group `lstat`, `stat` and `FSTAT` report for
+    /// `path`.
+    pub fn with_owner(self, path: impl Into<String>, uid: u32, gid: u32) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .owners
+            .insert(path.into(), (uid, gid));
+        self
+    }
+
+    /// Issue #2275: owner and group of a file created by
+    /// `create_private_file_writer`.
+    pub fn with_login(self, uid: u32, gid: u32) -> Self {
+        lock_tolerating_poison(&self.inner).login = Some((uid, gid));
+        self
+    }
+
+    /// A server that ignores the mode asked for a private file.
+    pub fn with_private_mode(self, mode: u32) -> Self {
+        lock_tolerating_poison(&self.inner).private_mode = Some(mode);
+        self
+    }
+
+    /// Issue #2275: the writer's `set_owner` is refused.
+    pub fn with_chown_refused(self) -> Self {
+        lock_tolerating_poison(&self.inner).chown_refused = true;
+        self
+    }
+
+    /// Issue #2275: an exclusive create directly in `dir` fails with
+    /// `SshError::SftpPermissionDenied`.
+    pub fn with_unwritable_dir(self, dir: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .unwritable_dirs
+            .insert(dir.into());
+        self
+    }
+
+    /// Issue #2275: `hook(path, offset)` runs after every write through a
+    /// writer (something happening in the middle of an upload).
+    pub fn with_on_write(self, hook: impl Fn(&str, u64) + Send + Sync + 'static) -> Self {
+        lock_tolerating_poison(&self.inner).on_write = Some(Arc::new(hook));
+        self
+    }
+
+    /// Issue #2275: `remove` of a path containing `needle` fails.
+    pub fn with_remove_failure_containing(self, needle: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner).remove_fails_containing = Some(needle.into());
+        self
+    }
+
+    /// Issue #2275: `rename` from a path containing `needle` fails.
+    pub fn with_rename_failure_containing(self, needle: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner).rename_fails_containing = Some(needle.into());
+        self
+    }
+
+    /// Permission bits of the stored file at `path`.
+    pub fn file_permissions(&self, path: &str) -> Option<u32> {
+        lock_tolerating_poison(&self.inner)
+            .files
+            .get(path)
+            .map(|f| f.permissions)
+    }
+
+    /// Owner and group of `path` as `lstat` reports them.
+    pub fn file_owner(&self, path: &str) -> (Option<u32>, Option<u32>) {
+        lock_tolerating_poison(&self.inner).owner_of(path)
+    }
+
     /// Makes writes to `path` (`write_file`, `write_file_chunked`, `write_range`,
-    /// `create_file_exclusive`, `create_file_writer`) fail with
+    /// `create_file_exclusive`, `open_file_writer`) fail with
     /// `SshError::SftpPermissionDenied`.
     pub fn with_permission_denied(self, path: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
@@ -271,7 +373,7 @@ impl MockSftpSession {
         self
     }
 
-    /// Issue #2270: `create_file_writer` and `create_file_exclusive_writer`
+    /// Issue #2270: `open_file_writer` and `create_file_exclusive_writer`
     /// log their call and fail with `error`, changing nothing.
     pub fn with_writer_open_error(self, error: fn() -> SshError) -> Self {
         lock_tolerating_poison(&self.inner).writer_open_error = Some(error);
@@ -516,61 +618,6 @@ impl MockSftpSession {
 
     fn not_found(path: &str) -> SshError {
         SshError::SftpNoSuchFile(format!("Datei nicht gefunden: {path}"))
-    }
-}
-
-/// Writer returned by [`MockSftpSession::create_file_exclusive_writer`] and
-/// [`MockSftpSession::create_file_writer`].
-struct MockExclusiveWriter {
-    inner: Arc<StdMutex<Inner>>,
-    path: String,
-}
-
-#[async_trait]
-impl ExclusiveFileWriter for MockExclusiveWriter {
-    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner
-            .calls
-            .push(format!("exclusive_write {} {offset}", self.path));
-        if inner
-            .write_fails_containing
-            .as_deref()
-            .is_some_and(|n| self.path.contains(n))
-        {
-            return Err(SshError::ChannelError(format!(
-                "no space left on device: {}",
-                self.path
-            )));
-        }
-        let file = inner
-            .files
-            .get_mut(&self.path)
-            .ok_or_else(|| MockSftpSession::not_found(&self.path))?;
-        let start = usize::try_from(offset).unwrap_or(usize::MAX);
-        let end = start + data.len();
-        if file.content.len() < end {
-            file.content.resize(end, 0);
-        }
-        file.content[start..end].copy_from_slice(data);
-        file.modified = Some(Utc::now());
-        Ok(())
-    }
-
-    async fn finish(self: Box<Self>) -> Result<(), SshError> {
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner.calls.push(format!("exclusive_finish {}", self.path));
-        if inner
-            .finish_fails_containing
-            .as_deref()
-            .is_some_and(|n| self.path.contains(n))
-        {
-            return Err(SshError::ChannelError(format!(
-                "close failed: {}",
-                self.path
-            )));
-        }
-        Ok(())
     }
 }
 
@@ -913,8 +960,8 @@ impl SftpSession for MockSftpSession {
                 size: reported.unwrap_or(f.content.len() as u64),
                 permissions: f.permissions,
                 modified: f.modified,
-                uid: None,
-                gid: None,
+                uid: inner.owners.get(path).map(|o| o.0),
+                gid: inner.owners.get(path).map(|o| o.1),
                 owner: None,
                 group: None,
                 is_symlink: false,
@@ -952,8 +999,8 @@ impl SftpSession for MockSftpSession {
                 size: f.content.len() as u64,
                 permissions: f.permissions,
                 modified: f.modified,
-                uid: Some(0),
-                gid: None,
+                uid: inner.owner_of(path).0,
+                gid: inner.owner_of(path).1,
                 owner: None,
                 group: None,
                 is_symlink: false,
@@ -988,9 +1035,15 @@ impl SftpSession for MockSftpSession {
                 "keine Schreibrechte für {path}"
             )));
         }
+        if inner
+            .remove_fails_containing
+            .as_deref()
+            .is_some_and(|needle| path.contains(needle))
+        {
+            return Err(SshError::ChannelError(format!("remove {path} failed")));
+        }
         inner
-            .files
-            .remove(path)
+            .take_entry(path)
             .map(|_| ())
             .ok_or_else(|| Self::not_found(path))
     }
@@ -998,13 +1051,22 @@ impl SftpSession for MockSftpSession {
     async fn rename(&mut self, from: &str, to: &str) -> Result<(), SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("rename {from} -> {to}"));
-        if inner.rename_fails_for.contains(from) {
+        if inner.rename_fails_for.contains(from)
+            || inner
+                .rename_fails_containing
+                .as_deref()
+                .is_some_and(|needle| from.contains(needle))
+        {
             return Err(SshError::ChannelError(format!("rename {from} failed")));
         }
+        let owner = inner.owners.get(from).copied();
         let file = inner
-            .files
-            .remove(from)
+            .take_entry(from)
             .ok_or_else(|| Self::not_found(from))?;
+        inner.owners.remove(to);
+        if let Some(owner) = owner {
+            inner.owners.insert(to.to_string(), owner);
+        }
         inner.files.insert(to.to_string(), file);
         Ok(())
     }
@@ -1015,10 +1077,14 @@ impl SftpSession for MockSftpSession {
             return Ok(false);
         }
         inner.calls.push(format!("posix_rename {from} -> {to}"));
+        let owner = inner.owners.get(from).copied();
         let file = inner
-            .files
-            .remove(from)
+            .take_entry(from)
             .ok_or_else(|| Self::not_found(from))?;
+        inner.owners.remove(to);
+        if let Some(owner) = owner {
+            inner.owners.insert(to.to_string(), owner);
+        }
         inner.files.insert(to.to_string(), file);
         Ok(true)
     }
@@ -1040,7 +1106,8 @@ impl SftpSession for MockSftpSession {
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("create_file_exclusive {path}"));
-        if inner.permission_denied_paths.contains(path) {
+        let parent = path.rsplit_once('/').map_or("", |(parent, _)| parent);
+        if inner.permission_denied_paths.contains(path) || inner.unwritable_dirs.contains(parent) {
             return Err(SshError::SftpPermissionDenied(format!(
                 "keine Schreibrechte für {path}"
             )));
@@ -1073,32 +1140,40 @@ impl SftpSession for MockSftpSession {
         }))
     }
 
-    /// Like `write_file`'s create-or-empty; the writer logs `exclusive_write
-    /// <path> <offset>` per write, like the exclusive one.
-    async fn create_file_writer(
+    /// Like `create_file_exclusive_writer` with mode 0600, owned by the
+    /// login user ([`MockSftpSession::with_login`]).
+    async fn create_private_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
-        self.writer_open_failure(format!("create_file_writer {path}"))?;
+        let writer = self.create_file_exclusive_writer(path).await?;
         let mut inner = lock_tolerating_poison(&self.inner);
-        inner.calls.push(format!("create_file_writer {path}"));
-        if inner.permission_denied_paths.contains(path) {
-            return Err(SshError::SftpPermissionDenied(format!(
-                "keine Schreibrechte für {path}"
-            )));
+        let mode = inner.private_mode.unwrap_or(0o600);
+        if let Some(file) = inner.files.get_mut(path) {
+            file.permissions = mode;
         }
-        inner.files.insert(
-            path.to_string(),
-            MockFile {
-                content: Vec::new(),
-                permissions: 0o644,
-                modified: Some(Utc::now()),
-            },
-        );
-        Ok(Box::new(MockExclusiveWriter {
-            inner: Arc::clone(&self.inner),
-            path: path.to_string(),
-        }))
+        if let Some(login) = inner.login {
+            inner.owners.insert(path.to_string(), login);
+        }
+        Ok(writer)
+    }
+
+    /// Opens an existing file without emptying it; the writer logs
+    /// `exclusive_write <path> <offset>` per write, like the exclusive one.
+    async fn open_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        self.writer_open_failure(format!("open_file_writer {path}"))?;
+        MockExclusiveWriter::open_existing(&self.inner, path)
+    }
+
+    /// Like `rename`, but refused if something is at `to`.
+    async fn rename_new(&mut self, from: &str, to: &str) -> Result<(), SshError> {
+        if lock_tolerating_poison(&self.inner).files.contains_key(to) {
+            return Err(SshError::SftpAlreadyExists(to.to_string()));
+        }
+        self.rename(from, to).await
     }
 
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
@@ -1121,72 +1196,5 @@ impl SftpSession for MockSftpSession {
             file.permissions = mode;
         }
         Ok(())
-    }
-}
-
-/// Handle of [`MockSftpSession::open_read`]: stands for the file it was opened
-/// on. A replacement puts a new file at the path and leaves this one as it was
-/// (like an unlinked inode); an in-place change is visible through it. Reads
-/// still count towards a configured change of the path.
-struct MockReadHandle {
-    inner: Arc<StdMutex<Inner>>,
-    path: String,
-    /// The file as it was when opened.
-    file: MockFile,
-    size: Option<u64>,
-    /// `replacements` of the path at open time.
-    opened_at: u32,
-}
-
-impl MockReadHandle {
-    /// The file this handle stands for right now.
-    fn current(&self, inner: &Inner) -> MockFile {
-        let replaced = inner.replacements.get(&self.path).copied().unwrap_or(0) != self.opened_at;
-        match inner.files.get(&self.path) {
-            Some(live) if !replaced => live.clone(),
-            _ => self.file.clone(),
-        }
-    }
-}
-
-#[async_trait]
-impl SftpReadHandle for MockReadHandle {
-    async fn read_range(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, SshError> {
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner.calls.push(format!("handle_read_range {}", self.path));
-        inner.count_read_for_replacement(&self.path);
-        let file = self.current(&inner);
-        let content = &file.content;
-        let start = usize::try_from(offset)
-            .unwrap_or(usize::MAX)
-            .min(content.len());
-        let end = start.saturating_add(len).min(content.len());
-        Ok(content[start..end].to_vec())
-    }
-
-    async fn fstat(&mut self) -> Result<RemoteEntry, SshError> {
-        let mut inner = lock_tolerating_poison(&self.inner);
-        inner.calls.push(format!("fstat {}", self.path));
-        let file = self.current(&inner);
-        Ok(RemoteEntry {
-            name: self
-                .path
-                .rsplit('/')
-                .next()
-                .unwrap_or(&self.path)
-                .to_string(),
-            path: self.path.clone(),
-            is_dir: false,
-            size: self.size.unwrap_or(file.content.len() as u64),
-            permissions: file.permissions,
-            modified: file.modified,
-            uid: None,
-            gid: None,
-            owner: None,
-            group: None,
-            is_symlink: false,
-            is_regular_file: Some(true),
-            size_reported: true,
-        })
     }
 }

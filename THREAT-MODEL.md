@@ -724,7 +724,50 @@ in the file browser, are yours and do not pass the filter
 File-browser uploads create a new remote file exclusively (SFTP create with
 exclusive flag) and only replace an existing one after the user confirmed the
 overwrite; the existence check uses `lstat`, so a link counts as taken and only
-"no such file" counts as free. One writer handle serves the whole upload, and
+"no such file" counts as free. A confirmed overwrite goes one of four ways:
+
+1. The content goes into a new file with a random name next to the target,
+   readable only by the uploading user (the local
+   pseudo-server on Windows gives it the permissions of the folder instead), which is checked before the first
+   write. Whether owner and group can be kept is tried on a separate empty file. At the end it gets permissions
+   (without set-uid and set-gid), owner
+   and group of the old file through the open handle and replaces it in one
+   step (`posix-rename@openssh.com`). After a stop or error it is removed, also
+   with elevated rights, and the target is unchanged; a file that cannot be
+   removed is named.
+2. Without that extension the target is removed and the new file renamed. If the
+   rename fails, the new content stays under the temporary name, which the
+   message gives.
+3. If the folder does not allow a new file, or owner and group cannot be kept,
+   the app writes into the existing regular file, but only if the confirmation
+   said that a stopped upload can leave it incomplete. With elevated rights
+   there is no such fallback: the upload fails and the target is unchanged.
+   For owner and group, only a refused or not applied change, or an
+   unreported id where the two differ, leads here. The file is
+   opened without truncating and emptied only if the handle still has the
+   checked owner, group and mode.
+4. For a link the confirmation names the file it leads to; that file is
+   replaced and the link stays. A link that leads elsewhere afterwards, or
+   whose target cannot be determined, ends the upload before anything is
+   written.
+
+Not kept by a replacement: hard links (they keep the old content), access
+control lists and extended attributes, so an ACL that restricted the old file
+no longer applies to the new one, which takes the folder's inherited entries.
+Writing in place changes the content under every hard link. Folders and special files are never replaced.
+The confirmation is bound to the resolved path (linked folders included) and to
+owner, group and mode as the preview saw them; all requests use that path.
+Both are checked again right before the exchange, and with elevated rights the
+folder of the file must be free of links. What remains: the requests are made by
+path, so whoever can write a folder on the way can still swap it in between; a
+server without `expand-path@openssh.com` cannot tell where a linked folder
+leads (without elevated rights the chosen path is then used as it is); and a
+file replaced by another with the same owner, group and mode is not told apart,
+also when writing in place. The local pseudo-server never renames over a
+vanished target (it uses a hard link, and fails where there are none). Without elevated rights the confirmation creates an empty file
+next to the target and removes it again, to learn which way is possible.
+
+One writer handle serves the whole upload, and
 the elevated channel re-checks its revocation before every write. A folder
 the folder upload creates or reuses is checked with `lstat` and a link there is
 a conflict.
@@ -745,8 +788,8 @@ folder chosen as destination (or, where the server does not resolve links, be
 reached without a link from the uploaded folder down). The create is a separate request, so a folder that is
 replaced between the check and the create is not covered.
 
-After a stop or failure an elevated upload never removes the partial file; the
-transfer row names it. Without elevated rights it is removed only if the upload
+After a stop or failure an elevated upload of a new file never removes the
+partial file; the transfer row names it. Without elevated rights it is removed only if the upload
 created it, the name is still a regular file of the owner it had right after the
 create, and every folder from `/` down is no link, is owned by root or that
 owner, and is not writable by group or others (a sticky folder aside); otherwise

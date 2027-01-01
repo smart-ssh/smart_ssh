@@ -48,8 +48,8 @@ pub use jump_host::resolve_connection_target;
 pub use task_spawner::{BoxedTask, TaskSpawner};
 pub use transport::{
     ChunkControl, ChunkSource, ConnectionLoss, ConnectionLossWatch, ExclusiveFileWriter,
-    InteractiveShell, RunningExec, SftpReadHandle, SftpSession, SshTransport, SudoPromptError,
-    TransferEnd,
+    InteractiveShell, OpenFileAttributes, RunningExec, SftpReadHandle, SftpSession, SshTransport,
+    SudoPromptError, TransferEnd,
 };
 pub use types::{
     exec_output_channel, CommandOutput, ConnectionTarget, ExecOutcome, ExecOutputChunk,

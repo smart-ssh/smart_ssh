@@ -66,6 +66,14 @@ describe("TransferList rows", () => {
     expect(screen.getByText(L("fileBrowser.transferIncomplete", { path: "/tmp/a.txt" }), { exact: false })).toBeInTheDocument();
   });
 
+  it("names the temporary file once, with the error, after a failed rename (issue #2275)", () => {
+    const code = "SFTP_REPLACE_RENAME_FAILED";
+    renderList([transfer({ error: "raw", errorCode: code, incompleteRemotePath: "/srv/.tmp\u200b" })]);
+    const row = screen.getByText(L(`errors.${code}`), { exact: false });
+    expect(row.textContent?.split("/srv/.tmp\\u200b")).toHaveLength(2);
+    expect(row).not.toHaveTextContent(L("fileBrowser.transferIncomplete", { path: "" }).trim());
+  });
+
   it("lets the path of a kept partial file wrap in a stopped row (issue #2270)", () => {
     renderList([
       transfer({ stopped: "cancelled", incompleteRemotePath: "/srv/a/long/path/a.txt" }),

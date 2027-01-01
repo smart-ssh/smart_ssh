@@ -14,6 +14,7 @@ use crate::elevated_sftp::{
 };
 use app_logic::error::{CommandError, CommandResult};
 use app_logic::session::{NormalSftpGuard, Session, SessionManager};
+use app_logic::sftp_ops::replace::{REPLACE_RENAME_FAILED, REPLACE_TEMP_LEFT};
 use app_logic::state::{AppState, SessionId};
 
 // --- Spec 0020, Abschnitt 5: Manueller Dateibrowser -------------------------
@@ -186,11 +187,18 @@ impl BrowserChannel {
     /// Übersetzung, aus demselben Widerrufs-Vermerk, den
     /// [`with_browser_channel`] liest — keine zweite, eigene Regel je Befehl
     /// (ADR 0078 §4). Alle anderen Fehler bleiben, wie sie sind (A2.2).
-    pub(super) fn transfer_error_message(&self, err: &CommandError) -> String {
-        if self.revoked_mid_command.load(Ordering::SeqCst) {
-            ELEVATED_CHANNEL_INACTIVE.to_string()
+    ///
+    /// Returns the text together with the error code the event may carry: a
+    /// code of the replaced error would make the frontend show that error's
+    /// text instead. The two replace errors that name the temporary file keep
+    /// text and code (issue #2275): after a failed rename it is the only copy
+    /// of the new content.
+    pub(super) fn transfer_error(&self, err: &CommandError) -> (String, Option<&'static str>) {
+        let names_temp_file = matches!(err.code, Some(REPLACE_RENAME_FAILED | REPLACE_TEMP_LEFT));
+        if !names_temp_file && self.revoked_mid_command.load(Ordering::SeqCst) {
+            (ELEVATED_CHANNEL_INACTIVE.to_string(), None)
         } else {
-            err.message.clone()
+            (err.message.clone(), err.code)
         }
     }
 
@@ -248,11 +256,20 @@ where
     let revoked = channel.revoked_mid_command.clone();
     let result = body(session, channel).await;
     if revoked.load(Ordering::SeqCst) {
+        // Issue #2275: a failed rename leaves the only copy of the new content
+        // under the temporary name; that message stays.
+        let leftover = match result {
+            Err(err) if matches!(err.code, Some(REPLACE_RENAME_FAILED | REPLACE_TEMP_LEFT)) => {
+                return Err(err)
+            }
+            Err(err) => err.leftover_path.map(|p| p.0),
+            Ok(_) => None,
+        };
         // Spec 0085, A1.2: wörtlich dieselbe Meldung wie bei einem Widerruf
         // vor dem ersten Zugriff — der Aufrufer soll den Abbruchgrund nicht
         // daran unterscheiden müssen, wie weit der Befehl gekommen war.
         // Schon geänderte Einträge bleiben geändert (§2, Nicht-Ziel).
-        return Err(elevated_inactive());
+        return Err(elevated_inactive().with_leftover_path(leftover));
     }
     result
 }

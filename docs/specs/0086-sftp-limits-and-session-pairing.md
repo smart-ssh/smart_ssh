@@ -95,9 +95,11 @@ Review-Priorität: erhöht für A3 (Sitzungsaufbau, normaler Kanal), sonst norma
 - **A5.4** Jede laufende Übertragung hat einen Abbrechen-Knopf. Abbrechen
   beendet sie nach dem laufenden Stück (bei einem Ordner den ganzen Ordner); die
   Zeile zeigt „abgebrochen“, keine Fehlermeldung, kein Fehler-Toast. Eine
-  Teildatei lokal wird gelöscht. Eine Teildatei auf dem Server wird im
-  erhöhten Modus nie entfernt; ohne erhöhte Rechte nur, wenn der Upload sie
-  selbst angelegt hat, der Pfad noch zu einer Datei desselben Besitzers führt
+  Teildatei lokal wird gelöscht. Die temporäre Datei einer Ersetzung wird
+  entfernt; sie bleibt nur nach einem gescheiterten Umbenennen oder wenn das
+  Entfernen nicht gelingt, und wird dann genannt (Spec 0054, Teil 3). Eine neu angelegte oder an Ort und
+  Stelle beschriebene Teildatei auf dem Server wird im erhöhten Modus nie
+  entfernt; ohne erhöhte Rechte nur, wenn der Upload sie selbst angelegt hat, der Pfad noch zu einer Datei desselben Besitzers führt
   und nur root oder dieser Besitzer die Ordner darüber ändern können (Spec
   0054, Teil 3). Sonst und wenn das Entfernen nicht gelingt, nennt die Zeile
   den unvollständigen Pfad, auch nach einem Fehler. Dasselbe gilt mit

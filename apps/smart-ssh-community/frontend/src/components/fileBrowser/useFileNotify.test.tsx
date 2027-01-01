@@ -7,7 +7,7 @@ import { showToast } from "../../buses/toastBus";
 import { testI18n } from "../../testI18n";
 import { useFileNotify } from "./useFileNotify";
 
-vi.mock("../../api/api", async () => (await import("../../test/apiMock")).createApiMock({}));
+vi.mock("../../api/api", async () => (await import("../../test/apiMock")).createApiMock({ sftpElevationStatus: vi.fn(() => Promise.resolve("root")) }));
 vi.mock("../../buses/toastBus", () => ({ showToast: vi.fn() }));
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -50,5 +50,30 @@ describe("useFileNotify", () => {
     expect(toast).toContain(testI18n.t("errors.SFTP_UNSAFE_FILE_NAME"));
     expect(toast).toContain("(a/b)");
     expect(toast).not.toContain("Unsafe file name from the server");
+  });
+
+  it("names a temporary file left on the server, escaped (issue #2275)", () => {
+    const { result } = renderHook(() => useFileNotify("s1", false, null, () => {}), { wrapper });
+
+    result.current.notifyFailed("fileToasts.uploadFailed", "x", {
+      code: "SFTP_REPLACE_RENAME_FAILED",
+      message: "raw",
+      leftover_path: "/srv/.tmp\u200b",
+    });
+
+    expect(vi.mocked(showToast).mock.calls[0][0].message).toContain("/srv/.tmp\\u200b");
+  });
+
+  it("names no user on a refusal that advises uploading without elevated rights (issue #2275)", () => {
+    const { result } = renderHook(() => useFileNotify("s1", true, "root", () => {}), { wrapper });
+    const suffix = result.current.modeSuffix;
+    expect(suffix).not.toBe("");
+
+    result.current.notifyFailed("fileToasts.uploadFailed", "x", {
+      code: "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE",
+      message: "raw",
+    });
+
+    expect(vi.mocked(showToast).mock.calls[0][0].message).not.toContain(suffix);
   });
 });

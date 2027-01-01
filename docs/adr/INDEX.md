@@ -193,3 +193,4 @@
 | 0188 | AI file actions: which paths run automatically and how rules match them | Accepted | [0188-ai-file-action-path-matching.md](0188-ai-file-action-path-matching.md) |
 | 0190 | Send-time redaction of fence-escaped text | Accepted | [0190-send-time-redaction-of-fence-escaped-text.md](0190-send-time-redaction-of-fence-escaped-text.md) |
 | 0195 | Sessions without an AI provider | Accepted | [0195-session-without-ai-provider.md](0195-session-without-ai-provider.md) |
+| 0196 | Replacing a file on upload only when the new content is complete | Accepted | [0196-replace-on-upload-only-when-complete.md](0196-replace-on-upload-only-when-complete.md) |

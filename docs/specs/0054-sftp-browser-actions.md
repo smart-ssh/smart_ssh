@@ -401,9 +401,67 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   - Eine Datei wird über **einen** Dateizugriff geschrieben, auch wenn sie in
     mehreren Teilen übertragen wird. Im erhöhten Modus wird vor jedem Teil
     und vor dem Schließen erneut geprüft, ob die erhöhten Rechte noch gelten.
-  - Bricht der Nutzer ab oder scheitert der Upload, wird die unvollständige
-    Datei **im erhöhten Modus nie** entfernt: Sie bleibt, und die Zeile nennt
-    ihren Pfad.
+  - **Bestätigtes Überschreiben (Issue #2275):** Die bestehende Datei bleibt
+    unverändert, bis der neue Inhalt vollständig angekommen ist. Vier Fälle:
+    1. **Normalfall:** Der Inhalt geht in eine neue Datei mit zufälligem Namen
+       (`.smartssh-tmp-…`) im Ordner des Ziels. Bis zum Schluss darf nur der
+       hochladende Nutzer sie lesen; das wird vor dem ersten Schreiben
+       geprüft, sonst wird nichts geschrieben (unter Windows
+       gelten beim lokalen Pseudo-Server die Rechte des Ordners). Ob
+       Besitzer und Gruppe zu halten sind, wird an einer eigenen Datei
+       erprobt; in eine Datei, die einem anderen gehörte, kommt nie Inhalt.
+       Danach bekommt sie Rechte, Besitzer und Gruppe der alten Datei
+       (ohne Set-UID und Set-GID: neuer Inhalt erbt sie nicht) und ersetzt sie in einem Schritt
+       (`posix-rename@openssh.com`). Nach Stopp oder Fehler wird die
+       temporäre Datei entfernt, auch im erhöhten Modus; das Ziel ist
+       unverändert. Gelingt das Entfernen nicht, nennt die App die temporäre
+       Datei. Lassen sich Rechte, Besitzer oder Gruppe nicht setzen, endet
+       der Upload mit einem Fehler, und die alte Datei bleibt.
+    2. **Server ohne atomaren Austausch:** Wie beim Umbenennen wird das Ziel
+       entfernt und dann umbenannt. Scheitert das Umbenennen, bleibt der neue
+       Inhalt unter dem temporären Namen, und die Meldung nennt ihn.
+    3. **Ordner nicht beschreibbar, oder Besitzer und Gruppe nicht zu
+       halten:** Die App schreibt in die bestehende Datei, nur bei einer
+       normalen Datei. „Nicht zu halten“ heißt: Der Server verweigert die
+       Änderung mit „keine Berechtigung“ oder wendet sie nicht an, oder er
+       meldet Besitzer oder Gruppe nicht, obwohl sie abweichen; jeder
+       andere Fehler beendet den Upload. Geleert wird die Datei erst, wenn
+       die geöffnete Datei noch Besitzer, Gruppe und Rechte der geprüften
+       hat. Die Überschreib-Vorschau sagt vorher, dass ein
+       abgebrochener Upload die Datei unvollständig lassen kann; war das
+       nicht angekündigt, wird nichts geschrieben. Im erhöhten Modus gibt es
+       diesen Weg nicht: Der Upload endet mit einem Fehler, das Ziel ist
+       unverändert.
+    4. **Das Ziel ist ein Link:** Die Vorschau nennt die Datei, auf die er
+       zeigt. Diese wird ersetzt, der Link bleibt. Zeigt er nach der
+       Bestätigung auf eine andere Datei oder lässt sich sein Ziel nicht
+       bestimmen (keine Datei, oder ein Server ohne
+       `expand-path@openssh.com`), wird nichts hochgeladen, und die Meldung
+       nennt den Grund.
+
+    **Bestätigt ist genau eine Datei:** Führt ein verlinkter Ordner auf dem
+    Weg zum Ziel woandershin, nennt die Vorschau auch dann die wirkliche
+    Datei (sofern der Server Links auflösen kann), und alle Schritte
+    geschehen dort. Führt der Pfad beim Start oder vor dem Austausch zu
+    einer anderen Datei, oder haben sich Besitzer, Gruppe oder Rechte seit
+    der Vorschau geändert, wird nichts ersetzt. Im erhöhten Modus muss der
+    Ordner der Datei außerdem frei von Links sein; lässt sich das nicht
+    feststellen, endet der Upload.
+
+    Ein Ordner oder eine Sonderdatei wird nie ersetzt. Ist das Ziel
+    inzwischen weg, wird die Datei exklusiv neu angelegt. **Nicht erhalten
+    bleiben** beim Ersetzen: harte Links auf die alte Datei (sie behalten den
+    alten Inhalt), Zugriffslisten (ACLs) und erweiterte Attribute; die neue
+    Datei bekommt stattdessen die vererbten ACL-Einträge des Ordners. Beim
+    Schreiben an Ort und Stelle (Fall 3) ändert sich der Inhalt unter allen
+    harten Links. Eine temporäre Datei, die nicht (sicher) entfernt werden
+    konnte, auch weil sie nicht mehr gefunden wird, nennt die Meldung.
+    Um zu wissen, ob der Austausch möglich ist, legt die Vorschau ohne
+    erhöhte Rechte kurz eine leere temporäre Datei neben dem Ziel an und
+    entfernt sie wieder. Der lokale Pseudo-Server verhält sich genauso.
+  - Bricht der Nutzer ab oder scheitert der Upload einer **neuen** Datei, wird
+    die unvollständige Datei **im erhöhten Modus nie** entfernt: Sie bleibt,
+    und die Zeile nennt ihren Pfad.
   - Ohne erhöhte Rechte wird sie entfernt, aber nur, wenn dieser Upload sie
     angelegt hat **und** der Pfad noch zu einer normalen Datei desselben
     Besitzers führt, den sie direkt nach dem Anlegen hatte. Ist ein Ordner
@@ -411,9 +469,9 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     Ordner geworden, wird nichts entfernt. Jeder Ordner von `/` an muss root
     oder diesem Besitzer gehören und darf für Gruppe und Andere nicht
     beschreibbar sein (ein Ordner mit Sticky-Bit ausgenommen); meldet der
-    Server Besitzer oder Rechte nicht, gilt das als nicht erfüllt. Eine
-    bestätigt überschriebene Datei bleibt. In jedem Fall, in dem die
-    unvollständige Datei bleibt (auch bei einem Fehler, nicht nur beim
+    Server Besitzer oder Rechte nicht, gilt das als nicht erfüllt. Eine an
+    Ort und Stelle beschriebene Datei (Fall 3) bleibt. In jedem Fall, in dem
+    eine unvollständige Datei bleibt (auch bei einem Fehler, nicht nur beim
     Abbruch), nennt die Zeile ihren Pfad.
   - Antwortet der Server auf das Öffnen der Datei nicht (Zeitüberschreitung,
     Verbindung weg), kann sie angelegt oder geleert worden sein: Sie gilt als
@@ -439,7 +497,12 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     überschreiben, zeigt die App **eine** Bestätigung für den ganzen Ordner,
     die jede dieser Dateien auflistet. Es gibt keine Diff-Vorschau je Datei;
     das ist die einzige Ausnahme von der Diff-Regel und gilt nur für
-    Ordner-Uploads. Ohne Bestätigung wird nichts überschrieben: Bestehende
+    Ordner-Uploads. Zu jedem Link nennt die Liste die Datei, auf die er zeigt,
+    und sie markiert Dateien, die an Ort und Stelle beschrieben werden. Die
+    bestätigten Dateien werden nach denselben vier Fällen ersetzt wie beim
+    Einzel-Upload. Ein Eintrag, der nie ersetzt würde (Link ohne
+    bestimmbares Ziel, Sonderdatei), steht nicht in der Liste und erscheint
+    in der Zusammenfassung als fehlgeschlagen. Ohne Bestätigung wird nichts überschrieben: Bestehende
     Dateien, die nicht in der bestätigten Liste standen, bleiben unberührt und
     stehen als übersprungen in der Zusammenfassung. Bestehende Remote-Ordner
     werden wiederverwendet. Liegt an einem Zielpfad eine Datei statt eines

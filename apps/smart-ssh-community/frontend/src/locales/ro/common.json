@@ -754,7 +754,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "Numele acestui fișier conține un caracter de control (de exemplu o trecere la rând nou), deci fișierul nu este deschis, copiat sau descărcat. Redenumiți fișierul pe server și încercați din nou.",
     "SFTP_UNSAFE_FILE_NAME": "Acest nume de fișier primit de la server nu poate fi folosit ca nume de fișier local, deci fișierul nu este deschis, copiat sau descărcat. Redenumiți fișierul pe server și încercați din nou.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows nu poate stoca un fișier sub acest nume, deci fișierul nu este deschis, copiat sau descărcat. Redenumiți fișierul pe server și încercați din nou.",
-    "EDIT_COPY_NO_PROGRAM": "Niciun program de pe acest computer nu deschide acest tip de fișier. Setați o aplicație pentru acest tip în Setări → Fișiere."
+    "EDIT_COPY_NO_PROGRAM": "Niciun program de pe acest computer nu deschide acest tip de fișier. Setați o aplicație pentru acest tip în Setări → Fișiere.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Ținta acestei legături nu a putut fi determinată (nu duce la niciun fișier sau serverul nu poate rezolva legături). Nu s-a încărcat nimic. Verificați legătura pe server sau încărcați direct peste fișier.",
+    "SFTP_REPLACE_LINK_CHANGED": "Calea nu mai duce la fișierul confirmat. Nu s-a încărcat nimic; reporniți încărcarea.",
+    "SFTP_REPLACE_NOT_A_FILE": "Poate fi înlocuit doar un fișier obișnuit, nu un dosar sau un fișier special. Nu s-a încărcat nimic. Alegeți alt nume sau mutați mai întâi intrarea.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Fișierul poate fi acum doar scris direct, lucru pe care confirmarea nu l-a spus. Nu s-a încărcat nimic; porniți din nou încărcarea.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Cu drepturi elevate un fișier este înlocuit doar în întregime, ceea ce cere un dosar cu drept de scriere și același proprietar și grup. Fișierul este neschimbat; încărcați fără drepturi elevate sau alegeți alt dosar.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Noului fișier nu i s-au putut da permisiunile, proprietarul și grupul celui vechi. Fișierul vechi este neschimbat. Încărcați sub alt nume sau contactați proprietarul fișierului.",
+    "SFTP_REPLACE_RENAME_FAILED": "Fișierul nou nu a putut fi pus la loc; cel vechi poate fi deja eliminat. Noul conținut se află sub numele temporar; redenumiți-l pe server",
+    "SFTP_REPLACE_TEMP_LEFT": "Un fișier temporar nu a putut fi eliminat; ștergeți-l pe server",
+    "SFTP_REPLACE_TARGET_CHANGED": "Proprietarul, grupul sau permisiunile fișierului s-au schimbat. Fișierul nu a fost înlocuit; reporniți încărcarea.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Fișierul temporar nu a putut fi făcut lizibil numai pentru dvs., așa că nu s-a scris nimic în el. Încărcați în alt dosar."
   },
   "mcpServer": {
     "hint": "Clienții MCP externi îl pot folosi pentru a propune comenzi, citiri/scrieri de fișiere și actualizări de notițe pe servere din lista de permise — fiecare cerere necesită întotdeauna confirmare în aplicație, indiferent de regulile de permitere existente.",
@@ -1271,7 +1281,9 @@
         "notGranted": "nu este inclus în selecția dvs.",
         "overwriteNotConfirmed": "există pe server, suprascrierea nu a fost confirmată"
       },
-      "uploaded": "Încărcate"
+      "uploaded": "Încărcate",
+      "inPlaceNotice": "Fișierele marcate ca scrise pe loc nu pot fi înlocuite în întregime aici, așa că noul conținut este scris în ele. O încărcare oprită sau eșuată le poate lăsa incomplete.",
+      "inPlaceEntry": "Scris direct: poate rămâne incomplet."
     },
     "uploadConflict": {
       "title": "Suprascrieți fișierul?",
@@ -1368,7 +1380,9 @@
     },
     "transferChown": "Se schimbă proprietarul pentru {{name}}",
     "stopProgress": "Progres",
-    "noTextDiff": "Diferența de text nu este posibilă (fișier binar sau prea mare)."
+    "noTextDiff": "Diferența de text nu este posibilă (fișier binar sau prea mare).",
+    "overwriteLink": "Calea trece printr-o legătură. Acest fișier este înlocuit, iar legătura rămâne:",
+    "overwriteInPlace": "Aici fișierul nu poate fi înlocuit în întregime, așa că noul conținut este scris în el. O încărcare oprită sau eșuată îl poate lăsa incomplet."
   },
   "chat": {
     "jumpToLatest": "Mergi la cel mai recent mesaj",

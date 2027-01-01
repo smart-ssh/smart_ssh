@@ -14,8 +14,8 @@ use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use ssh_manager_core::ssh::{
-    ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpReadHandle, SftpSession,
-    SshError, TransferEnd,
+    ChunkControl, ChunkSource, ExclusiveFileWriter, OpenFileAttributes, RemoteEntry,
+    SftpReadHandle, SftpSession, SshError, TransferEnd,
 };
 
 use crate::handler::ClientHandler;
@@ -53,9 +53,17 @@ impl RusshSftpSession {
     /// SFTP `OPEN` with CREATE|EXCL|WRITE (issue #570): an existing name
     /// (file, directory, symlink) fails atomically with
     /// [`SshError::SftpAlreadyExists`].
-    async fn open_exclusive(&self, path: &str) -> Result<RusshFile, SshError> {
+    async fn open_exclusive(
+        &self,
+        path: &str,
+        attributes: FileAttributes,
+    ) -> Result<RusshFile, SshError> {
         let flags = OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE;
-        match self.inner.open_with_flags(path, flags).await {
+        match self
+            .inner
+            .open_with_flags_and_attributes(path, flags, attributes)
+            .await
+        {
             Ok(file) => Ok(file),
             Err(e) => {
                 // SFTP v3 hat keinen „existiert"-Status: ein Server meldet
@@ -85,6 +93,15 @@ impl RusshExclusiveWriter {
     fn map_io_error(&self, e: &std::io::Error) -> SshError {
         map_io_error(&self.session, "Schreibfehler", &self.path, e)
     }
+
+    /// Waits for the writes still in flight, then sends `FSETSTAT`.
+    async fn fsetstat(&mut self, attributes: FileAttributes) -> Result<(), SshError> {
+        self.file.flush().await.map_err(|e| self.map_io_error(&e))?;
+        self.file
+            .set_metadata(attributes)
+            .await
+            .map_err(|e| map_sftp_error(&self.path, e, self.session.is_closed()))
+    }
 }
 
 #[async_trait]
@@ -99,6 +116,45 @@ impl ExclusiveFileWriter for RusshExclusiveWriter {
             .write_all(data)
             .await
             .map_err(|e| self.map_io_error(&e))
+    }
+
+    async fn attributes(&mut self) -> Result<OpenFileAttributes, SshError> {
+        self.file.flush().await.map_err(|e| self.map_io_error(&e))?;
+        let metadata = self
+            .file
+            .metadata()
+            .await
+            .map_err(|e| map_sftp_error(&self.path, e, self.session.is_closed()))?;
+        Ok(OpenFileAttributes {
+            uid: metadata.uid,
+            gid: metadata.gid,
+            permissions: metadata.permissions.map(|mode| mode & 0o7777),
+        })
+    }
+
+    async fn set_owner(&mut self, uid: u32, gid: u32) -> Result<(), SshError> {
+        self.fsetstat(FileAttributes {
+            uid: Some(uid),
+            gid: Some(gid),
+            ..FileAttributes::empty()
+        })
+        .await
+    }
+
+    async fn set_permissions(&mut self, mode: u32) -> Result<(), SshError> {
+        self.fsetstat(FileAttributes {
+            permissions: Some(mode),
+            ..FileAttributes::empty()
+        })
+        .await
+    }
+
+    async fn truncate(&mut self) -> Result<(), SshError> {
+        self.fsetstat(FileAttributes {
+            size: Some(0),
+            ..FileAttributes::empty()
+        })
+        .await
     }
 
     async fn finish(mut self: Box<Self>) -> Result<(), SshError> {
@@ -728,7 +784,7 @@ impl SftpSession for RusshSftpSession {
     }
 
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError> {
-        let mut file = self.open_exclusive(path).await?;
+        let mut file = self.open_exclusive(path, FileAttributes::empty()).await?;
         let closed = file
             .shutdown()
             .await
@@ -742,7 +798,7 @@ impl SftpSession for RusshSftpSession {
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
-        let file = self.open_exclusive(path).await?;
+        let file = self.open_exclusive(path, FileAttributes::empty()).await?;
         Ok(Box::new(RusshExclusiveWriter {
             file,
             session: self.session.clone(),
@@ -750,14 +806,29 @@ impl SftpSession for RusshSftpSession {
         }))
     }
 
-    async fn create_file_writer(
+    async fn create_private_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
-        // `create()` is CREATE|TRUNCATE|WRITE, as in `write_file`.
+        let attributes = FileAttributes {
+            permissions: Some(0o600),
+            ..FileAttributes::empty()
+        };
+        let file = self.open_exclusive(path, attributes).await?;
+        Ok(Box::new(RusshExclusiveWriter {
+            file,
+            session: self.session.clone(),
+            path: path.to_string(),
+        }))
+    }
+
+    async fn open_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
         let file = self
             .inner
-            .create(path)
+            .open_with_flags(path, OpenFlags::WRITE)
             .await
             .map_err(|e| map_open_error(path, e, self.session.is_closed()))?;
         Ok(Box::new(RusshExclusiveWriter {

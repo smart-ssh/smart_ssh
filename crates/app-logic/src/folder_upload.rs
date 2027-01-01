@@ -15,7 +15,9 @@
 
 use std::path::PathBuf;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+use crate::sftp_ops::replace::ConfirmedOverwrite;
 
 use crate::error::CommandError;
 use crate::local_path_grants::{GrantSnapshot, GrantedLocalPath};
@@ -55,6 +57,10 @@ pub struct FailedEntry {
     /// Stable code of `error`, if it has one (issue #2270).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
+    /// A temporary file the failed replacement left on the server (issue
+    /// #2275).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leftover_path: Option<String>,
 }
 
 /// One file the folder upload will transfer.
@@ -91,6 +97,16 @@ pub struct FolderUploadSummary {
     pub not_attempted: u32,
 }
 
+/// One existing remote file of a folder upload, as shown in the confirmation
+/// and sent back with it (issue #2275).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverwriteTarget {
+    pub path: String,
+    #[serde(flatten)]
+    pub shown: ConfirmedOverwrite,
+}
+
 /// What the user is asked before a folder upload starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,8 +114,8 @@ pub struct FolderUploadPreview {
     pub folder_name: String,
     pub file_count: u32,
     pub folder_count: u32,
-    /// Remote paths of existing files that the upload would overwrite.
-    pub overwrites: Vec<String>,
+    /// Existing remote files that the upload would overwrite.
+    pub overwrites: Vec<OverwriteTarget>,
     pub skipped: Vec<SkippedEntry>,
 }
 

@@ -2,6 +2,7 @@ import { dynamicKey } from "../../i18nTypes";
 import { useTranslation } from "react-i18next";
 import type { FolderUploadSummaryDto } from "../../api/types";
 import { DialogRows } from "./DialogRows";
+import { translateErrorCode, withLeftoverPath } from "../../api/errorCodes";
 import { Button, DialogFrame, Icon } from "../ui";
 
 interface FolderSummaryDialogProps {
@@ -43,7 +44,7 @@ export function FolderSummaryDialog({ folderSummary, onClose }: FolderSummaryDia
             <span className="font-mono">{f.path}</span> —{" "}
             {f.errorCode === "SFTP_UPLOAD_FOLDER_NOT_PRIVATE"
               ? t("fileBrowser.folderUpload.notPrivateEntry")
-              : f.error}
+              : withLeftoverPath(t, translateErrorCode(t, f.errorCode, f.error), f.errorCode, f.leftoverPath)}
           </li>
         ))}
         {folderSummary.skipped.map((e) => (

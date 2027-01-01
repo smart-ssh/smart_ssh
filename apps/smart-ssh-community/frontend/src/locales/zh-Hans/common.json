@@ -748,7 +748,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "此文件名包含控制字符（例如换行符），因此不会打开、复制或下载该文件。请在服务器上重命名该文件后重试。",
     "SFTP_UNSAFE_FILE_NAME": "服务器提供的此文件名无法用作本地文件名，因此不会打开、复制或下载该文件。请在服务器上重命名该文件后重试。",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows 无法以此名称保存文件，因此不会打开、复制或下载该文件。请在服务器上重命名该文件后重试。",
-    "EDIT_COPY_NO_PROGRAM": "此电脑上没有可打开此文件类型的程序。请在设置 → 文件中为此类型指定应用。"
+    "EDIT_COPY_NO_PROGRAM": "此电脑上没有可打开此文件类型的程序。请在设置 → 文件中为此类型指定应用。",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "无法确定此链接的目标（它未指向任何文件，或服务器无法解析链接）。未上传任何内容。请在服务器上检查该链接，或直接上传到文件本身。",
+    "SFTP_REPLACE_LINK_CHANGED": "该路径不再指向您确认的文件。未上传任何内容；请重新开始上传。",
+    "SFTP_REPLACE_NOT_A_FILE": "只能替换普通文件，不能替换文件夹或特殊文件。未上传任何内容。请选择其他名称，或先移走该条目。",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "现在只能直接写入该文件，而确认时并未说明。未上传任何内容；请重新上传。",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "使用提升权限时只整体替换文件，这需要可写的文件夹以及相同的所有者和组。文件未更改；请不使用提升权限上传，或选择其他文件夹。",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "无法为新文件设置旧文件的权限、所有者和组。旧文件未更改。请用其他名称上传，或联系文件所有者。",
+    "SFTP_REPLACE_RENAME_FAILED": "新文件无法就位；旧文件可能已被删除。新内容保存在临时名称下；请在服务器上重命名",
+    "SFTP_REPLACE_TEMP_LEFT": "无法删除临时文件；请在服务器上删除",
+    "SFTP_REPLACE_TARGET_CHANGED": "文件的所有者、用户组或权限已更改。文件未被替换；请重新开始上传。",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "无法将临时文件设为仅您可读，因此未向其中写入任何内容。请上传到其他文件夹。"
   },
   "mcpServer": {
     "hint": "外部 MCP 客户端可借此在允许列表中的服务器上提出命令、文件读写和备注更新的请求——无论现有的允许规则如何，每个请求始终都需要在应用中确认。",
@@ -1249,7 +1259,9 @@
         "notGranted": "不在您的选择范围内",
         "overwriteNotConfirmed": "服务器上已存在，且未确认覆盖"
       },
-      "uploaded": "已上传"
+      "uploaded": "已上传",
+      "inPlaceNotice": "标记为“直接写入”的文件在此无法整体替换，因此新内容会直接写入这些文件。如果上传被停止或失败，这些文件可能不完整。",
+      "inPlaceEntry": "直接写入：可能不完整。"
     },
     "uploadConflict": {
       "title": "覆盖文件？",
@@ -1346,7 +1358,9 @@
     },
     "transferChown": "正在更改 {{name}} 的所有者",
     "stopProgress": "进度",
-    "noTextDiff": "无法显示文本差异(二进制文件或文件过大)。"
+    "noTextDiff": "无法显示文本差异(二进制文件或文件过大)。",
+    "overwriteLink": "该路径经过链接。以下文件将被替换，链接保持不变：",
+    "overwriteInPlace": "此处无法整体替换文件，因此新内容将直接写入现有文件。上传被停止或失败时，文件可能不完整。"
   },
   "chat": {
     "jumpToLatest": "跳转到最新消息",

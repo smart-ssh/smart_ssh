@@ -1,7 +1,7 @@
 import type { TranslationKey } from "../../i18nTypes";
 import { useTranslation } from "react-i18next";
 import { commandErrorCode, commandErrorMessage, sftpElevationStatus } from "../../api/api";
-import { translateErrorCode } from "../../api/errorCodes";
+import { translateErrorCode, withLeftoverPath, commandErrorLeftoverPath } from "../../api/errorCodes";
 import { isMacLike, isWindowsLike } from "../../lib/platform";
 import { showToast } from "../../buses/toastBus";
 
@@ -25,6 +25,17 @@ const TRANSLATED_CODES = new Set<string | null | undefined>([
   "EDIT_COPY_NO_PROGRAM",
   "SFTP_FILE_NAME_CONTROL_CHAR",
   "SFTP_UNSAFE_FILE_NAME",
+  // Issue #2275: an upload that replaces an existing file.
+  "SFTP_REPLACE_LINK_UNRESOLVED",
+  "SFTP_REPLACE_LINK_CHANGED",
+  "SFTP_REPLACE_NOT_A_FILE",
+  "SFTP_REPLACE_IN_PLACE_UNCONFIRMED",
+  "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE",
+  "SFTP_REPLACE_ATTRIBUTES_FAILED",
+  "SFTP_REPLACE_RENAME_FAILED",
+  "SFTP_REPLACE_TEMP_LEFT",
+  "SFTP_REPLACE_TARGET_CHANGED",
+  "SFTP_REPLACE_TEMP_NOT_PRIVATE",
 ]);
 
 /**
@@ -49,18 +60,21 @@ export function useFileNotify(
   const notifyFailed: NotifyFailed = (key, name, err) => {
     // A stopped operation is not an error — its row shows the state.
     if (commandErrorCode(err) === "FILE_OPERATION_STOPPED") return;
-    // Spec 0054: the codes in TRANSLATED_CODES (stopped tree, refused upload,
-    // refused program, refused file name) are shown in the user's language; other errors by the backend's message.
+    // Spec 0054: the codes in TRANSLATED_CODES (stopped tree, refused upload or
+    // replacement, refused program, refused file name) are shown in the user's
+    // language; other errors by the backend's message.
     const code = commandErrorCode(err);
-    const reason = TRANSLATED_CODES.has(code)
+    const text = TRANSLATED_CODES.has(code)
       ? translateErrorCode(t, code, commandErrorMessage(err))
       : commandErrorMessage(err);
+    const reason = withLeftoverPath(t, text, code, commandErrorLeftoverPath(err));
     showToast({
       kind: "error",
-      // The refused upload advises uploading without elevated rights, so the
-      // "(as root)" suffix would contradict it.
+      // These refusals advise uploading without elevated rights, so the
+      // "(as root)" suffix would contradict them.
       message:
-        t(key, { name, reason }) + (code === "SFTP_UPLOAD_FOLDER_NOT_PRIVATE" ? "" : modeSuffix),
+        t(key, { name, reason }) +
+        (code === "SFTP_UPLOAD_FOLDER_NOT_PRIVATE" || code === "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE" ? "" : modeSuffix),
     });
     // Spec 0067, A5: ist der erhöhte Kanal inzwischen weg (z. B. nach einem
     // Verbindungsabbruch), wird der Modus sichtbar beendet statt weiter

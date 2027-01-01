@@ -748,7 +748,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "Nama berkas ini mengandung karakter kontrol (misalnya pemisah baris), sehingga berkas tidak dibuka, disalin, atau diunduh. Ganti nama berkas di server, lalu coba lagi.",
     "SFTP_UNSAFE_FILE_NAME": "Nama berkas dari server ini tidak dapat digunakan sebagai nama berkas lokal, sehingga berkas tidak dibuka, disalin, atau diunduh. Ganti nama berkas di server, lalu coba lagi.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows tidak dapat menyimpan berkas dengan nama ini, sehingga berkas tidak dibuka, disalin, atau diunduh. Ganti nama berkas di server, lalu coba lagi.",
-    "EDIT_COPY_NO_PROGRAM": "Tidak ada program di komputer ini yang membuka jenis berkas ini. Atur aplikasi untuk jenis ini di Pengaturan → Berkas."
+    "EDIT_COPY_NO_PROGRAM": "Tidak ada program di komputer ini yang membuka jenis berkas ini. Atur aplikasi untuk jenis ini di Pengaturan → Berkas.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Target tautan ini tidak dapat ditentukan (tidak menunjuk ke berkas mana pun, atau server tidak dapat menguraikan tautan). Tidak ada yang diunggah. Periksa tautan di server, atau unggah langsung ke berkasnya.",
+    "SFTP_REPLACE_LINK_CHANGED": "Jalur ini tidak lagi menuju berkas yang Anda konfirmasi. Tidak ada yang diunggah; mulai unggahan lagi.",
+    "SFTP_REPLACE_NOT_A_FILE": "Hanya berkas biasa yang dapat diganti, bukan folder atau berkas khusus. Tidak ada yang diunggah. Pilih nama lain, atau pindahkan entri itu terlebih dahulu.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Berkas kini hanya dapat ditulis langsung, padahal konfirmasi tidak menyebutkannya. Tidak ada yang diunggah; mulai unggahan lagi.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Dengan hak istimewa, berkas hanya diganti secara utuh, yang memerlukan folder yang dapat ditulis serta pemilik dan grup yang sama. Berkas tidak berubah; unggah tanpa hak istimewa atau pilih folder lain.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Berkas baru tidak dapat diberi izin, pemilik, dan grup berkas lama. Berkas lama tidak berubah. Unggah dengan nama lain, atau hubungi pemilik berkas.",
+    "SFTP_REPLACE_RENAME_FAILED": "Berkas baru tidak dapat ditempatkan; berkas lama mungkin sudah dihapus. Isi baru ada di bawah nama sementara; ganti namanya di server",
+    "SFTP_REPLACE_TEMP_LEFT": "Berkas sementara tidak dapat dihapus; hapus di server",
+    "SFTP_REPLACE_TARGET_CHANGED": "Pemilik, grup, atau izin berkas berubah. Berkas tidak diganti; mulai unggahan lagi.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Berkas sementara tidak dapat dibuat hanya bisa dibaca oleh Anda, jadi tidak ada yang ditulis ke dalamnya. Unggah ke folder lain."
   },
   "mcpServer": {
     "hint": "Klien MCP eksternal dapat menggunakan ini untuk mengusulkan perintah, pembacaan/penulisan berkas, dan pembaruan catatan pada server yang masuk daftar izin — setiap permintaan selalu memerlukan konfirmasi di aplikasi, terlepas dari aturan izin yang ada.",
@@ -1249,7 +1259,9 @@
         "notGranted": "tidak tercakup dalam pilihan Anda",
         "overwriteNotConfirmed": "ada di server, penimpaan tidak dikonfirmasi"
       },
-      "uploaded": "Terunggah"
+      "uploaded": "Terunggah",
+      "inPlaceNotice": "Berkas yang ditandai ditulis di tempat tidak dapat diganti secara utuh di sini, sehingga konten baru ditulis ke dalamnya. Unggahan yang dihentikan atau gagal dapat membuatnya tidak lengkap.",
+      "inPlaceEntry": "Ditulis langsung: bisa menjadi tidak lengkap."
     },
     "uploadConflict": {
       "title": "Timpa berkas?",
@@ -1346,7 +1358,9 @@
     },
     "transferChown": "Mengubah pemilik {{name}}",
     "stopProgress": "Kemajuan",
-    "noTextDiff": "Diff teks tidak dapat ditampilkan (berkas biner atau terlalu besar)."
+    "noTextDiff": "Diff teks tidak dapat ditampilkan (berkas biner atau terlalu besar).",
+    "overwriteLink": "Jalur ini melewati tautan. Berkas ini diganti dan tautan tetap ada:",
+    "overwriteInPlace": "Di sini berkas tidak dapat diganti secara utuh, sehingga isi baru ditulis ke dalamnya. Unggahan yang dihentikan atau gagal dapat membuatnya tidak lengkap."
   },
   "chat": {
     "jumpToLatest": "Ke pesan terbaru",

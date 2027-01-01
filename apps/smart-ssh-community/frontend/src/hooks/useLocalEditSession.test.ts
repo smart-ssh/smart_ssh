@@ -27,6 +27,7 @@ vi.mock("../api/api", async () =>
     sftpStat: vi.fn(),
     sftpReadText: vi.fn(),
     sftpUpload: vi.fn(),
+    sftpOverwritePreview: vi.fn(),
   }),
 );
 
@@ -224,6 +225,7 @@ describe("useLocalEditSession", () => {
       remoteText: "alt",
       remoteReadFailure: null,
       remoteChangedSinceDownload: true,
+      overwrite: { linkTarget: null, inPlace: false },
     });
     expect(readLocalTextPreview).toHaveBeenCalledWith("session-1", "/tmp/edit/nginx.conf");
   });
@@ -288,7 +290,7 @@ describe("useLocalEditSession", () => {
     });
 
     await act(async () => {
-      await result.current.confirmUpload();
+      await result.current.confirmUpload({ linkTarget: null, inPlace: false });
     });
 
     expect(sftpUpload).toHaveBeenCalledWith(
@@ -296,10 +298,35 @@ describe("useLocalEditSession", () => {
       "/tmp/edit/nginx.conf",
       "/etc/nginx.conf",
       null,
-      true,
+      { linkTarget: null, inPlace: false },
     );
     expect(localFileMtime).toHaveBeenLastCalledWith("session-1", "/tmp/edit/nginx.conf");
     expect(result.current.session?.status).toBe("editing");
+  });
+
+  // Issue #2275: the footer shows this message; the transfer row is hidden for
+  // an edit upload, so this is where the file left on the server is named.
+  it("a failed upload names the temporary file left on the server", async () => {
+    vi.mocked(sftpOpenForEditing).mockResolvedValue({
+      localPath: "/tmp/edit/nginx.conf",
+      remoteModified: null,
+    });
+    vi.mocked(localFileMtime).mockResolvedValue(null);
+    vi.mocked(sftpUpload).mockRejectedValue({
+      code: "SFTP_REPLACE_RENAME_FAILED",
+      message: "raw",
+      leftover_path: "/etc/.tmp\u200b",
+    });
+
+    const { result } = renderHook(() => useLocalEditSession("session-1"));
+    await act(async () => {
+      await result.current.startEditing(entry);
+    });
+    await act(async () => {
+      await result.current.confirmUpload({ linkTarget: null, inPlace: false });
+    });
+
+    expect(result.current.session?.error).toContain("/etc/.tmp\\u200b");
   });
 
   it("cleans up the downloaded temp file if opening it locally fails", async () => {

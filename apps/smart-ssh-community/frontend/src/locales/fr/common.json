@@ -754,7 +754,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "Ce nom de fichier contient un caractère de contrôle (par exemple un saut de ligne) ; le fichier n’est donc ni ouvert, ni copié, ni téléchargé. Renommez le fichier sur le serveur, puis réessayez.",
     "SFTP_UNSAFE_FILE_NAME": "Ce nom de fichier fourni par le serveur ne peut pas servir de nom de fichier local ; le fichier n’est donc ni ouvert, ni copié, ni téléchargé. Renommez le fichier sur le serveur, puis réessayez.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows ne peut pas enregistrer un fichier sous ce nom ; le fichier n’est donc ni ouvert, ni copié, ni téléchargé. Renommez le fichier sur le serveur, puis réessayez.",
-    "EDIT_COPY_NO_PROGRAM": "Aucun programme de cet ordinateur n’ouvre ce type de fichier. Définissez une application pour ce type dans Paramètres → Fichiers."
+    "EDIT_COPY_NO_PROGRAM": "Aucun programme de cet ordinateur n’ouvre ce type de fichier. Définissez une application pour ce type dans Paramètres → Fichiers.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "La cible de ce lien n’a pas pu être déterminée (il ne pointe vers aucun fichier, ou le serveur ne sait pas résoudre les liens). Rien n’a été envoyé. Vérifiez le lien sur le serveur ou envoyez directement vers le fichier.",
+    "SFTP_REPLACE_LINK_CHANGED": "Le chemin ne mène plus au fichier que vous avez confirmé. Rien n’a été envoyé ; relancez l’envoi.",
+    "SFTP_REPLACE_NOT_A_FILE": "Seul un fichier ordinaire peut être remplacé, pas un dossier ni un fichier spécial. Rien n’a été envoyé. Choisissez un autre nom ou déplacez d’abord l’élément.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Le fichier ne peut plus qu’être écrit sur place, ce que la confirmation n’indiquait pas. Rien n’a été envoyé ; relancez l’envoi.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Avec des droits élevés, un fichier n’est remplacé qu’en entier, ce qui exige un dossier accessible en écriture et les mêmes propriétaire et groupe. Le fichier est inchangé ; envoyez sans droits élevés ou choisissez un autre dossier.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Le nouveau fichier n’a pas pu recevoir les droits, le propriétaire et le groupe de l’ancien. L’ancien fichier est inchangé. Envoyez sous un autre nom ou contactez le propriétaire du fichier.",
+    "SFTP_REPLACE_RENAME_FAILED": "Le nouveau fichier n’a pas pu être mis en place ; l’ancien est peut-être déjà supprimé. Le nouveau contenu se trouve sous son nom temporaire ; renommez-le sur le serveur",
+    "SFTP_REPLACE_TEMP_LEFT": "Un fichier temporaire n’a pas pu être supprimé ; supprimez-le sur le serveur",
+    "SFTP_REPLACE_TARGET_CHANGED": "Le propriétaire, le groupe ou les droits du fichier ont changé. Le fichier n’a pas été remplacé ; relancez l’envoi.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Le fichier temporaire n’a pas pu être rendu lisible par vous seul, rien n’y a donc été écrit. Envoyez dans un autre dossier."
   },
   "mcpServer": {
     "hint": "Des clients MCP externes peuvent l’utiliser pour proposer des commandes, des lectures/écritures de fichiers et des mises à jour de notes sur les serveurs autorisés — chaque demande exige toujours une confirmation dans l’application, indépendamment des règles d’autorisation existantes.",
@@ -1271,7 +1281,9 @@
         "notGranted": "non couvert par votre sélection",
         "overwriteNotConfirmed": "existe sur le serveur, écrasement non confirmé"
       },
-      "uploaded": "Envoyés"
+      "uploaded": "Envoyés",
+      "inPlaceNotice": "Les fichiers marqués comme écrits sur place ne peuvent pas être remplacés d’un bloc ici : le nouveau contenu est écrit dans ces fichiers. Un téléversement interrompu ou échoué peut les laisser incomplets.",
+      "inPlaceEntry": "Écrit sur place : peut rester incomplet."
     },
     "uploadConflict": {
       "title": "Écraser le fichier ?",
@@ -1368,7 +1380,9 @@
     },
     "transferChown": "Changement du propriétaire de {{name}}",
     "stopProgress": "Progression",
-    "noTextDiff": "Aucun diff texte possible (fichier binaire ou trop volumineux)."
+    "noTextDiff": "Aucun diff texte possible (fichier binaire ou trop volumineux).",
+    "overwriteLink": "Le chemin passe par un lien. Ce fichier est remplacé et le lien est conservé :",
+    "overwriteInPlace": "Le fichier ne peut pas être remplacé en entier ici : le nouveau contenu est écrit dedans. Un envoi interrompu ou échoué peut le laisser incomplet."
   },
   "chat": {
     "jumpToLatest": "Aller au dernier message",

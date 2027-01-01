@@ -751,7 +751,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "This file name contains a control character (such as a line break), so the file is not opened, copied or downloaded. Rename the file on the server and try again.",
     "SFTP_UNSAFE_FILE_NAME": "This file name from the server cannot be used as a local file name, so the file is not opened, copied or downloaded. Rename the file on the server and try again.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows cannot store a file under this name, so the file is not opened, copied or downloaded. Rename the file on the server and try again.",
-    "EDIT_COPY_NO_PROGRAM": "No program on this computer opens this file type. Set an application for this type under Settings → Files."
+    "EDIT_COPY_NO_PROGRAM": "No program on this computer opens this file type. Set an application for this type under Settings → Files.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "The target of this link could not be determined (it points to no file, or the server cannot resolve links). Nothing was uploaded. Check the link on the server, or upload to the file itself.",
+    "SFTP_REPLACE_LINK_CHANGED": "The path no longer leads to the file you confirmed. Nothing was uploaded; start the upload again.",
+    "SFTP_REPLACE_NOT_A_FILE": "Only a regular file can be replaced, not a folder or a special file. Nothing was uploaded. Choose another name, or move the entry away first.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "The file can now only be written in place, and the confirmation did not say that it would be written directly. Nothing was uploaded; start the upload again.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "With elevated rights a file is only replaced as a whole, which needs a writable folder and the same owner and group. The file is unchanged; upload without elevated rights or choose another folder.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "The new file could not be given the permissions, owner and group of the old one. The old file is unchanged. Upload under another name, or ask the owner of the file.",
+    "SFTP_REPLACE_RENAME_FAILED": "The new file could not be put in place; the old one may already have been removed. The new content is under its temporary name; rename it on the server",
+    "SFTP_REPLACE_TEMP_LEFT": "A temporary file could not be removed; delete it on the server",
+    "SFTP_REPLACE_TARGET_CHANGED": "Owner, group or permissions of the file changed. The file was not replaced; start the upload again.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "The temporary file could not be made readable by you alone, so nothing was written to it. Upload into another folder."
   },
   "mcpServer": {
     "hint": "External MCP clients can use this to propose commands, file reads/writes, and note updates on allow-listed servers — every request always requires confirmation in the app, regardless of existing allow rules.",
@@ -1260,7 +1270,9 @@
         "notGranted": "not covered by your selection",
         "overwriteNotConfirmed": "exists on the server, overwrite not confirmed"
       },
-      "uploaded": "Uploaded"
+      "uploaded": "Uploaded",
+      "inPlaceNotice": "Files marked as written in place cannot be replaced as a whole here, so the new content is written into them. A stopped or failed upload can leave them incomplete.",
+      "inPlaceEntry": "Written in place: can be left incomplete."
     },
     "uploadConflict": {
       "title": "Overwrite file?",
@@ -1357,7 +1369,9 @@
     },
     "transferChown": "Changing owner of {{name}}",
     "stopProgress": "Progress",
-    "noTextDiff": "No text diff possible (binary file or too large)."
+    "noTextDiff": "No text diff possible (binary file or too large).",
+    "overwriteLink": "The path leads over a link. This file is replaced and the link stays:",
+    "overwriteInPlace": "The file cannot be replaced as a whole here, so the new content is written into it. A stopped or failed upload can leave it incomplete."
   },
   "chat": {
     "jumpToLatest": "Jump to latest message",

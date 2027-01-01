@@ -751,7 +751,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "A fájlnév vezérlőkaraktert (például sortörést) tartalmaz, ezért a fájl nem nyitható meg, nem másolható és nem tölthető le. Nevezze át a fájlt a kiszolgálón, majd próbálja újra.",
     "SFTP_UNSAFE_FILE_NAME": "A kiszolgálótól kapott fájlnév nem használható helyi fájlnévként, ezért a fájl nem nyitható meg, nem másolható és nem tölthető le. Nevezze át a fájlt a kiszolgálón, majd próbálja újra.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "A Windows nem tud ilyen néven fájlt menteni, ezért a fájl nem nyitható meg, nem másolható és nem tölthető le. Nevezze át a fájlt a kiszolgálón, majd próbálja újra.",
-    "EDIT_COPY_NO_PROGRAM": "Ezen a számítógépen nincs program, amely megnyitná ezt a fájltípust. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok."
+    "EDIT_COPY_NO_PROGRAM": "Ezen a számítógépen nincs program, amely megnyitná ezt a fájltípust. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "A link célja nem határozható meg (nem mutat fájlra, vagy a kiszolgáló nem tudja feloldani a linkeket). Semmi nem lett feltöltve. Ellenőrizze a hivatkozást a kiszolgálón, vagy töltsön fel közvetlenül a fájlra.",
+    "SFTP_REPLACE_LINK_CHANGED": "Az útvonal már nem a megerősített fájlhoz vezet. Semmi sem lett feltöltve; indítsa újra a feltöltést.",
+    "SFTP_REPLACE_NOT_A_FILE": "Csak normál fájl cserélhető le, mappa vagy speciális fájl nem. Semmi nem lett feltöltve. Válasszon másik nevet, vagy előbb helyezze át az elemet.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "A fájl most már csak helyben írható, amiről a megerősítés nem szólt. Semmi nem lett feltöltve; indítsa újra a feltöltést.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Emelt jogosultsággal a fájl csak egészben cserélhető le, ehhez írható mappa, valamint azonos tulajdonos és csoport kell. A fájl változatlan; töltse fel emelt jogosultság nélkül, vagy válasszon másik mappát.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Az új fájl nem kaphatta meg a régi jogosultságait, tulajdonosát és csoportját. A régi fájl változatlan. Töltsön fel más néven, vagy forduljon a fájl tulajdonosához.",
+    "SFTP_REPLACE_RENAME_FAILED": "Az új fájlt nem sikerült a helyére tenni; a régi talán már törlődött. Az új tartalom az ideiglenes néven van; nevezze át a kiszolgálón",
+    "SFTP_REPLACE_TEMP_LEFT": "Egy ideiglenes fájlt nem sikerült törölni; törölje a kiszolgálón",
+    "SFTP_REPLACE_TARGET_CHANGED": "A fájl tulajdonosa, csoportja vagy jogosultságai megváltoztak. A fájl nem lett lecserélve; indítsa újra a feltöltést.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Az ideiglenes fájlt nem sikerült csak az ön számára olvashatóvá tenni, ezért semmi sem került bele. Töltsön fel másik mappába."
   },
   "mcpServer": {
     "hint": "Külső MCP-kliensek ezzel parancsokat, fájlolvasást/-írást és jegyzetfrissítéseket javasolhatnak az engedélyezett szervereken – minden kérés az alkalmazásban mindig megerősítést igényel, a meglévő engedélyező szabályoktól függetlenül.",
@@ -1260,7 +1270,9 @@
         "notGranted": "a kijelölése nem fedi le",
         "overwriteNotConfirmed": "létezik a szerveren, a felülírás nincs megerősítve"
       },
-      "uploaded": "Feltöltve"
+      "uploaded": "Feltöltve",
+      "inPlaceNotice": "A helyben írtként megjelölt fájlok itt nem cserélhetők le egészben, ezért az új tartalom beléjük íródik. A megszakított vagy sikertelen feltöltés hiányosan hagyhatja őket.",
+      "inPlaceEntry": "Helyben íródik: hiányos maradhat."
     },
     "uploadConflict": {
       "title": "Felülírja a fájlt?",
@@ -1357,7 +1369,9 @@
     },
     "transferChown": "{{name}} tulajdonosának módosítása",
     "stopProgress": "Előrehaladás",
-    "noTextDiff": "Szöveges különbség nem lehetséges (bináris vagy túl nagy fájl)."
+    "noTextDiff": "Szöveges különbség nem lehetséges (bináris vagy túl nagy fájl).",
+    "overwriteLink": "Az útvonal hivatkozáson át vezet. Ez a fájl lesz lecserélve, a hivatkozás megmarad:",
+    "overwriteInPlace": "A fájl itt nem cserélhető le egészben, ezért az új tartalom bele íródik. Egy leállított vagy sikertelen feltöltés hiányosan hagyhatja."
   },
   "chat": {
     "jumpToLatest": "Ugrás a legújabb üzenethez",

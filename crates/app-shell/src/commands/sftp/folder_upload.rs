@@ -10,7 +10,7 @@
 //! re-checks every target and writes over an existing file only if its path
 //! is in that confirmed list. Existing remote folders are reused (merge).
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use tauri::{AppHandle, State};
 
@@ -18,10 +18,14 @@ use app_logic::error::{CommandError, CommandResult};
 use app_logic::events::EventEmitter;
 use app_logic::folder_upload::{
     join_remote, plan_folder, FailedEntry, FolderUploadPlan, FolderUploadPreview,
-    FolderUploadSummary, SkipReason, SkippedEntry,
+    FolderUploadSummary, OverwriteTarget, SkipReason, SkippedEntry,
 };
 use app_logic::local_path_grants::{GrantSnapshot, GrantedLocalPath, LocalPathGrants};
 use app_logic::session::{Session, SessionManager};
+use app_logic::sftp_ops::replace::{
+    check_replaceable, preview_overwrite, ConfirmedOverwrite, REPLACE_LINK_UNRESOLVED,
+    REPLACE_NOT_A_FILE,
+};
 use app_logic::sftp_ops::UploadTree;
 use app_logic::state::{AppState, SessionId};
 use ssh_manager_core::ssh::SftpSession;
@@ -136,8 +140,15 @@ async fn remote_kind(sftp: &mut impl SftpSession, path: &str) -> Result<Option<b
     }
 }
 
+/// A target an upload never replaces, whatever the user confirms.
+fn is_refused_target(err: &CommandError) -> bool {
+    matches!(err.code, Some(REPLACE_LINK_UNRESOLVED | REPLACE_NOT_A_FILE))
+}
+
 /// First step of a folder upload: what would be uploaded, and which
-/// existing remote files it would overwrite. Writes nothing.
+/// existing remote files it would overwrite. Uploads nothing; on the normal
+/// channel it briefly creates and removes an empty probe file next to each
+/// existing target (issue #2275).
 #[tauri::command]
 pub async fn sftp_upload_folder_preview(
     state: State<'_, AppState>,
@@ -202,7 +213,17 @@ pub(super) async fn preview_impl(
             // An existing *folder* at a file's path is not an overwrite;
             // the upload reports it as a failure for that file.
             if remote_kind(&mut sftp, &remote).await? == Some(false) {
-                overwrites.push(remote);
+                match preview_overwrite(&mut sftp, &remote).await {
+                    Ok(Some(shown)) => overwrites.push(OverwriteTarget {
+                        path: remote,
+                        shown,
+                    }),
+                    Ok(None) => {}
+                    // Never replaced (issue #2275): the upload lists it as
+                    // failed with the reason.
+                    Err(err) if is_refused_target(&err) => {}
+                    Err(err) => return Err(err),
+                }
             }
         }
     }
@@ -215,7 +236,7 @@ pub(super) async fn preview_impl(
     })
 }
 
-/// Second step: the upload. `confirmed_overwrites` are the remote paths the
+/// Second step: the upload. `confirmed_overwrites` are the remote files the
 /// user saw in the preview and agreed to overwrite; any other existing file
 /// is left untouched and listed as skipped.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
@@ -228,7 +249,7 @@ pub async fn sftp_upload_folder(
     session_id: SessionId,
     local_path: String,
     remote_dir: String,
-    confirmed_overwrites: Vec<String>,
+    confirmed_overwrites: Vec<OverwriteTarget>,
     elevated_user: Option<String>,
 ) -> CommandResult<FolderUploadSummary> {
     let edit_root = crate::edit_copies::instance_root();
@@ -245,7 +266,10 @@ pub async fn sftp_upload_folder(
         edit_root.as_deref(),
         session_id,
     )?;
-    let confirmed: HashSet<String> = confirmed_overwrites.into_iter().collect();
+    let confirmed: HashMap<String, ConfirmedOverwrite> = confirmed_overwrites
+        .into_iter()
+        .map(|target| (target.path, target.shown))
+        .collect();
     run_browser_command(
         &state,
         elevated.inner(),
@@ -318,6 +342,44 @@ async fn existing_kind(
     Ok(remote_kind(&mut sftp, remote).await?)
 }
 
+/// The summary entry of a file or folder that failed with `err`.
+fn failed_entry(channel: &BrowserChannel, path: &str, err: &CommandError) -> FailedEntry {
+    let (error, code) = channel.transfer_error(err);
+    FailedEntry {
+        path: path.to_string(),
+        error,
+        error_code: code.map(str::to_owned),
+        leftover_path: err.leftover_path.as_ref().map(|p| p.0.clone()),
+    }
+}
+
+/// Lists an existing file the user did not confirm in `summary`: as failed if
+/// no confirmation could overwrite it (issue #2275), else as skipped. Looks
+/// only, creates nothing.
+async fn leave_alone(
+    session: &Session,
+    channel: &BrowserChannel,
+    remote: &str,
+    relative: &str,
+    summary: &mut FolderUploadSummary,
+) {
+    let refusal = async {
+        let mut guard = lock_browser_sftp(session, channel).await;
+        let mut sftp = guard.sftp().await.ok()?;
+        check_replaceable(&mut sftp, remote)
+            .await
+            .err()
+            .filter(is_refused_target)
+    };
+    match refusal.await {
+        Some(err) => summary.failed.push(failed_entry(channel, relative, &err)),
+        None => summary.skipped.push(SkippedEntry {
+            path: relative.to_string(),
+            reason: SkipReason::OverwriteNotConfirmed,
+        }),
+    }
+}
+
 /// Makes the target folder `<remote_dir>/<name>` of `plan` and returns the
 /// tree the rest of the upload is checked against (issue #2270): read, made and
 /// checked in one lock hold. `true` = the folder was created now.
@@ -353,7 +415,7 @@ pub(super) async fn upload_folder_impl(
     snapshot: &GrantSnapshot,
     root: &GrantedLocalPath,
     remote_dir: &str,
-    confirmed_overwrites: &HashSet<String>,
+    confirmed_overwrites: &HashMap<String, ConfirmedOverwrite>,
 ) -> CommandResult<FolderUploadSummary> {
     let plan = plan_blocking(root, snapshot).await?;
     let remote_root = join_remote(remote_dir, &plan.folder_name);
@@ -418,11 +480,7 @@ pub(super) async fn upload_folder_impl(
         match made.await {
             Ok(created) => summary.folders_created += u32::from(created),
             Err(err) => {
-                summary.failed.push(FailedEntry {
-                    path: dir.clone(),
-                    error: channel.transfer_error_message(&err),
-                    error_code: err.code.map(str::to_owned),
-                });
+                summary.failed.push(failed_entry(channel, dir, &err));
                 failed_dirs.push(dir.clone());
             }
         }
@@ -443,11 +501,9 @@ pub(super) async fn upload_folder_impl(
         let existing = existing_kind(session, channel, &tree, &file.relative, &remote).await;
         match existing {
             Err(err) => {
-                summary.failed.push(FailedEntry {
-                    path: file.relative.clone(),
-                    error: channel.transfer_error_message(&err),
-                    error_code: err.code.map(str::to_owned),
-                });
+                summary
+                    .failed
+                    .push(failed_entry(channel, &file.relative, &err));
                 continue;
             }
             Ok(Some(true)) => {
@@ -455,14 +511,12 @@ pub(super) async fn upload_folder_impl(
                     path: file.relative.clone(),
                     error: "Am Zielpfad existiert bereits ein Ordner.".to_string(),
                     error_code: None,
+                    leftover_path: None,
                 });
                 continue;
             }
-            Ok(Some(false)) if !confirmed_overwrites.contains(&remote) => {
-                summary.skipped.push(SkippedEntry {
-                    path: file.relative.clone(),
-                    reason: SkipReason::OverwriteNotConfirmed,
-                });
+            Ok(Some(false)) if !confirmed_overwrites.contains_key(&remote) => {
+                leave_alone(session, channel, &remote, &file.relative, &mut summary).await;
                 continue;
             }
             Ok(_) => {}
@@ -488,7 +542,7 @@ pub(super) async fn upload_folder_impl(
                     base_bytes,
                     // Only a file the user saw in the preview may be replaced;
                     // anything else is created exclusively (issue #2270).
-                    confirmed_overwrites.contains(&remote),
+                    confirmed_overwrites.get(&remote),
                 )
                 .await
             }
@@ -503,11 +557,9 @@ pub(super) async fn upload_folder_impl(
             // Gestoppt: der ganze Ordner-Upload endet, die Zeile trägt den
             // Zustand.
             Err(err) if err.code == Some(FILE_OPERATION_STOPPED) => return Err(err),
-            Err(err) => summary.failed.push(FailedEntry {
-                path: file.relative.clone(),
-                error: channel.transfer_error_message(&err),
-                error_code: err.code.map(str::to_owned),
-            }),
+            Err(err) => summary
+                .failed
+                .push(failed_entry(channel, &file.relative, &err)),
         }
     }
     Ok(summary)

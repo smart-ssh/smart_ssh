@@ -754,7 +754,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "O nome deste arquivo contém um caractere de controle (por exemplo, uma quebra de linha), então o arquivo não é aberto, copiado nem baixado. Renomeie o arquivo no servidor e tente novamente.",
     "SFTP_UNSAFE_FILE_NAME": "Este nome de arquivo do servidor não pode ser usado como nome de arquivo local, então o arquivo não é aberto, copiado nem baixado. Renomeie o arquivo no servidor e tente novamente.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "O Windows não consegue armazenar um arquivo com este nome, então o arquivo não é aberto, copiado nem baixado. Renomeie o arquivo no servidor e tente novamente.",
-    "EDIT_COPY_NO_PROGRAM": "Nenhum programa neste computador abre este tipo de arquivo. Defina um aplicativo para este tipo em Configurações → Arquivos."
+    "EDIT_COPY_NO_PROGRAM": "Nenhum programa neste computador abre este tipo de arquivo. Defina um aplicativo para este tipo em Configurações → Arquivos.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Não foi possível determinar o destino deste link (ele não aponta para nenhum arquivo ou o servidor não resolve links). Nada foi enviado. Verifique o link no servidor ou envie diretamente para o arquivo.",
+    "SFTP_REPLACE_LINK_CHANGED": "O caminho não leva mais ao arquivo que você confirmou. Nada foi enviado; inicie o envio novamente.",
+    "SFTP_REPLACE_NOT_A_FILE": "Só um arquivo comum pode ser substituído, não uma pasta nem um arquivo especial. Nada foi enviado. Escolha outro nome ou mova o item antes.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Agora o arquivo só pode ser gravado diretamente, o que a confirmação não informava. Nada foi enviado; inicie o envio novamente.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Com privilégios elevados um arquivo só é substituído por inteiro, o que exige uma pasta com permissão de gravação e o mesmo proprietário e grupo. O arquivo não mudou; envie sem privilégios elevados ou escolha outra pasta.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Não foi possível dar ao novo arquivo as permissões, o proprietário e o grupo do antigo. O arquivo antigo não mudou. Envie com outro nome ou fale com o proprietário do arquivo.",
+    "SFTP_REPLACE_RENAME_FAILED": "Não foi possível colocar o novo arquivo no lugar; o antigo pode já ter sido removido. O novo conteúdo está com o nome temporário; renomeie-o no servidor",
+    "SFTP_REPLACE_TEMP_LEFT": "Não foi possível remover um arquivo temporário; exclua-o no servidor",
+    "SFTP_REPLACE_TARGET_CHANGED": "O proprietário, o grupo ou as permissões do arquivo mudaram. O arquivo não foi substituído; inicie o envio novamente.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Não foi possível deixar o arquivo temporário legível somente por você, então nada foi gravado nele. Envie para outra pasta."
   },
   "mcpServer": {
     "hint": "Clientes MCP externos podem usá-lo para propor comandos, leituras/gravações de arquivos e atualizações de anotações em servidores da lista de permitidos — toda solicitação sempre exige confirmação no app, independentemente das regras de permissão existentes.",
@@ -1271,7 +1281,9 @@
         "notGranted": "não coberto pela sua seleção",
         "overwriteNotConfirmed": "existe no servidor, sobrescrita não confirmada"
       },
-      "uploaded": "Enviados"
+      "uploaded": "Enviados",
+      "inPlaceNotice": "Os arquivos marcados como gravados no próprio arquivo não podem ser substituídos por inteiro aqui, então o novo conteúdo é gravado dentro deles. Um envio interrompido ou com falha pode deixá-los incompletos.",
+      "inPlaceEntry": "Gravado no próprio arquivo: pode ficar incompleto."
     },
     "uploadConflict": {
       "title": "Sobrescrever arquivo?",
@@ -1368,7 +1380,9 @@
     },
     "transferChown": "Alterando proprietário de {{name}}",
     "stopProgress": "Progresso",
-    "noTextDiff": "Diff de texto impossível (arquivo binário ou grande demais)."
+    "noTextDiff": "Diff de texto impossível (arquivo binário ou grande demais).",
+    "overwriteLink": "O caminho passa por um link. Este arquivo é substituído e o link permanece:",
+    "overwriteInPlace": "Aqui o arquivo não pode ser substituído por inteiro, então o novo conteúdo é gravado dentro dele. Um envio interrompido ou com falha pode deixá-lo incompleto."
   },
   "chat": {
     "jumpToLatest": "Ir para a mensagem mais recente",

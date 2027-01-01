@@ -751,7 +751,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "Bu dosya adı bir denetim karakteri (örneğin satır sonu) içeriyor, bu yüzden dosya açılmaz, kopyalanmaz veya indirilmez. Dosyayı sunucuda yeniden adlandırıp tekrar deneyin.",
     "SFTP_UNSAFE_FILE_NAME": "Sunucudan gelen bu dosya adı yerel dosya adı olarak kullanılamaz, bu yüzden dosya açılmaz, kopyalanmaz veya indirilmez. Dosyayı sunucuda yeniden adlandırıp tekrar deneyin.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows bu adla bir dosya kaydedemez, bu yüzden dosya açılmaz, kopyalanmaz veya indirilmez. Dosyayı sunucuda yeniden adlandırıp tekrar deneyin.",
-    "EDIT_COPY_NO_PROGRAM": "Bu bilgisayardaki hiçbir program bu dosya türünü açmıyor. Ayarlar → Dosyalar bölümünde bu tür için bir uygulama belirleyin."
+    "EDIT_COPY_NO_PROGRAM": "Bu bilgisayardaki hiçbir program bu dosya türünü açmıyor. Ayarlar → Dosyalar bölümünde bu tür için bir uygulama belirleyin.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Bu bağlantının hedefi belirlenemedi (hiçbir dosyayı göstermiyor veya sunucu bağlantıları çözemiyor). Hiçbir şey yüklenmedi. Sunucudaki bağlantıyı kontrol edin veya doğrudan dosyanın kendisine yükleyin.",
+    "SFTP_REPLACE_LINK_CHANGED": "Yol artık onayladığınız dosyaya gitmiyor. Hiçbir şey yüklenmedi; yüklemeyi yeniden başlatın.",
+    "SFTP_REPLACE_NOT_A_FILE": "Yalnızca normal bir dosya değiştirilebilir; klasör veya özel dosya değiştirilemez. Hiçbir şey yüklenmedi. Başka bir ad seçin veya önce öğeyi taşıyın.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Dosya artık yalnızca yerinde yazılabiliyor; onay bunu belirtmemişti. Hiçbir şey yüklenmedi; yüklemeyi yeniden başlatın.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Yükseltilmiş yetkilerle dosya yalnızca bütün olarak değiştirilir; bunun için yazılabilir bir klasör ve aynı sahip ile grup gerekir. Dosya değişmedi; yükseltilmiş yetkiler olmadan yükleyin veya başka bir klasör seçin.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Yeni dosyaya eskisinin izinleri, sahibi ve grubu verilemedi. Eski dosya değişmedi. Başka bir adla yükleyin veya dosyanın sahibine başvurun.",
+    "SFTP_REPLACE_RENAME_FAILED": "Yeni dosya yerine konamadı; eskisi silinmiş olabilir. Yeni içerik geçici adın altında; sunucuda yeniden adlandırın",
+    "SFTP_REPLACE_TEMP_LEFT": "Geçici bir dosya silinemedi; sunucuda silin",
+    "SFTP_REPLACE_TARGET_CHANGED": "Dosyanın sahibi, grubu veya izinleri değişti. Dosya değiştirilmedi; yüklemeyi yeniden başlatın.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Geçici dosya yalnızca sizin okuyabileceğiniz hale getirilemedi, bu yüzden içine hiçbir şey yazılmadı. Başka bir klasöre yükleyin."
   },
   "mcpServer": {
     "hint": "Harici MCP istemcileri bununla izin listesindeki sunucularda komut, dosya okuma/yazma ve not güncellemesi önerebilir — mevcut izin kurallarından bağımsız olarak her istek uygulamada her zaman onay gerektirir.",
@@ -1260,7 +1270,9 @@
         "notGranted": "seçiminiz kapsamında değil",
         "overwriteNotConfirmed": "sunucuda var, üzerine yazma onaylanmadı"
       },
-      "uploaded": "Yüklendi"
+      "uploaded": "Yüklendi",
+      "inPlaceNotice": "Yerinde yazılacak olarak işaretlenen dosyalar burada bütün olarak değiştirilemez, bu yüzden yeni içerik bu dosyaların içine yazılır. Durdurulan veya başarısız olan bir yükleme onları eksik bırakabilir.",
+      "inPlaceEntry": "Yerinde yazılır: eksik kalabilir."
     },
     "uploadConflict": {
       "title": "Dosyanın üzerine yazılsın mı?",
@@ -1357,7 +1369,9 @@
     },
     "transferChown": "{{name}} sahibi değiştiriliyor",
     "stopProgress": "İlerleme",
-    "noTextDiff": "Metin farkı gösterilemiyor (ikili dosya veya çok büyük)."
+    "noTextDiff": "Metin farkı gösterilemiyor (ikili dosya veya çok büyük).",
+    "overwriteLink": "Yol bir bağlantıdan geçiyor. Bu dosya değiştirilir ve bağlantı kalır:",
+    "overwriteInPlace": "Dosya burada bir bütün olarak değiştirilemiyor, bu yüzden yeni içerik dosyanın içine yazılıyor. Durdurulan veya başarısız olan bir yükleme onu eksik bırakabilir."
   },
   "chat": {
     "jumpToLatest": "En son iletiye git",

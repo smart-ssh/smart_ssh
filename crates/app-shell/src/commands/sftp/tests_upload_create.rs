@@ -2,8 +2,9 @@
 //! file, all parts go through one open handle, and the existence check tells
 //! "free" from "could not find out".
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
+use app_logic::sftp_ops::replace::ConfirmedOverwrite;
 use ssh_manager_core::ssh::mock::{lstat_entry, MockSftpSession};
 use ssh_manager_core::ssh::{RemoteEntry, SshError};
 #[cfg(unix)]
@@ -57,7 +58,7 @@ async fn upload_with(
         s.session_id,
         &granted,
         remote,
-        overwrite,
+        overwrite.then(Default::default).as_ref(),
     )
     .await
 }
@@ -117,11 +118,12 @@ async fn test_2270_confirmed_overwrite_replaces_content_and_empty_file_works() {
     let local = granted_file(&s, "a.txt", b"neu");
     upload_with(&s, &local, "/t/a.txt", true).await.unwrap();
     assert_eq!(s.remote.file_content("/t/a.txt").unwrap(), b"neu");
+    // Issue #2275: not by emptying the target.
     assert!(s
         .remote
         .calls()
         .iter()
-        .any(|c| c == "create_file_writer /t/a.txt"));
+        .all(|c| c != "open_file_writer /t/a.txt"));
 
     let empty = granted_file(&s, "empty.txt", b"");
     upload_with(&s, &empty, "/t/empty.txt", false)
@@ -167,17 +169,20 @@ async fn test_2270_a_failed_upload_removes_only_a_file_it_created() {
     assert!(remote.file_content("/t/fail.txt").is_none(), "removed");
     assert!(remote.calls().iter().any(|c| c == "remove /t/fail.txt"));
 
-    // Confirmed overwrite: the name belonged to the user before, it stays.
+    // Confirmed overwrite: the old file stays as it was (issue #2275).
     let s = setup().await;
-    let remote = s.remote.clone().with_write_failure_containing("fail");
+    let remote = s
+        .remote
+        .clone()
+        .with_write_failure_containing(".smartssh-tmp-");
     put(&remote, "/t/fail.txt", b"alt".to_vec());
     s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
     let local = granted_file(&s, "fail.txt", b"neu");
     upload_with(&s, &local, "/t/fail.txt", true)
         .await
         .expect_err("write fails");
-    assert!(remote.file_content("/t/fail.txt").is_some());
-    assert!(remote.calls().iter().all(|c| !c.starts_with("remove")));
+    assert_eq!(remote.file_content("/t/fail.txt").unwrap(), b"alt");
+    assert!(remote.calls().iter().all(|c| c != "remove /t/fail.txt"));
 }
 
 fn finished_ends(s: &Setup) -> Vec<serde_json::Value> {
@@ -263,18 +268,44 @@ async fn test_2270_cleanup_does_not_follow_a_replaced_path() {
     assert!(finished_ends(&s)[0].get("incompleteRemotePath").is_none());
 }
 
-/// A confirmed overwrite that fails halfway leaves the file as it is; the row
-/// names it.
+/// A confirmed overwrite written in place (folder not writable) that fails
+/// halfway leaves the file as it is; the row names it.
 #[tokio::test]
 async fn test_2270_a_failed_confirmed_overwrite_names_the_incomplete_file() {
     let s = setup().await;
-    let remote = s.remote.clone().with_write_failure_containing("fail");
+    let remote = s
+        .remote
+        .clone()
+        .with_write_failure_containing("fail")
+        .with_unwritable_dir("/t");
     put(&remote, "/t/fail.txt", b"alt".to_vec());
     s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
     let local = granted_file(&s, "fail.txt", b"neu");
-    upload_with(&s, &local, "/t/fail.txt", true)
-        .await
-        .expect_err("write fails");
+    let channel = BrowserChannel::for_tests(&s.registry, s.session_id, None);
+    let granted = authorize_local_path(
+        &s.sessions,
+        &s.grants,
+        s.edit_root(),
+        s.session_id,
+        local.to_str().unwrap(),
+    )
+    .unwrap();
+    let in_place = ConfirmedOverwrite {
+        link_target: None,
+        in_place: true,
+        ..Default::default()
+    };
+    upload_impl(
+        &s.emitter,
+        &s.session,
+        &channel,
+        s.session_id,
+        &granted,
+        "/t/fail.txt",
+        Some(&in_place),
+    )
+    .await
+    .expect_err("write fails");
     assert_eq!(finished_ends(&s)[0]["incompleteRemotePath"], "/t/fail.txt");
 }
 
@@ -297,7 +328,14 @@ async fn test_2270_a_stopped_upload_removes_only_a_file_it_created() {
             op: &op,
             folder: false,
         };
-        let incomplete = transfer::discard_partial_upload(&run, "/t/part.txt", created_uid).await;
+        let incomplete = transfer::discard_partial_upload(
+            &run,
+            &transfer::Partial::Created {
+                path: "/t/part.txt".into(),
+                uid: created_uid,
+            },
+        )
+        .await;
         assert_eq!(remote.file_content("/t/part.txt").is_none(), removed);
         assert_eq!(
             incomplete.is_some(),
@@ -411,7 +449,7 @@ async fn test_2270_folder_upload_does_not_overwrite_a_file_that_appeared_later()
         &snapshot,
         &root,
         "/t",
-        &HashSet::new(),
+        &HashMap::new(),
     )
     .await
     .unwrap();
@@ -460,7 +498,7 @@ async fn test_2270_folder_upload_reports_a_failed_check_and_uploads_nothing_ther
         &snapshot,
         &root,
         "/t",
-        &HashSet::new(),
+        &HashMap::new(),
     )
     .await
     .unwrap();
@@ -505,7 +543,7 @@ async fn test_2270_folder_upload_treats_a_link_as_a_folder_path_conflict() {
         &snapshot,
         &root,
         "/t",
-        &HashSet::new(),
+        &HashMap::new(),
     )
     .await;
 
@@ -545,7 +583,7 @@ async fn upload_proj_with_sub(
         &snapshot,
         &root,
         "/t",
-        &HashSet::new(),
+        &HashMap::new(),
     )
     .await
 }
@@ -800,7 +838,7 @@ async fn elevated_open_failure(
         s.session_id,
         &granted,
         "/t/up.bin",
-        overwrite,
+        overwrite.then(Default::default).as_ref(),
     )
     .await
     .expect_err("the open fails");
@@ -902,7 +940,7 @@ async fn test_2270_an_elevated_open_revoked_before_it_is_sent_changes_nothing() 
             s.session_id,
             &granted,
             "/t/up.bin",
-            overwrite,
+            overwrite.then(Default::default).as_ref(),
         )
         .await
         .expect_err("revoked");

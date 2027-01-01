@@ -80,7 +80,7 @@ fn spawn_upload_on(
                 session_id,
                 &granted,
                 remote,
-                false,
+                None,
             )
             .await
         },
@@ -1020,7 +1020,7 @@ async fn test_2270_an_elevated_writer_refuses_a_write_after_the_revocation() {
     let channel = s.elevated_channel();
     let mut guard = lock_browser_sftp(&s.session, &channel).await;
     let mut sftp = guard.sftp().await.unwrap();
-    let mut writer = sftp.create_file_writer("/t/w.bin").await.unwrap();
+    let mut writer = sftp.open_file_writer("/t/w.bin").await.unwrap();
     writer.write(0, b"first").await.unwrap();
 
     s.registry.remove_session(&s.sessions, s.session_id);
@@ -1056,7 +1056,7 @@ async fn test_2270_another_sftp_action_runs_between_two_parts() {
                 session_id,
                 &granted,
                 "/t/up.bin",
-                false,
+                None,
             )
             .await
         },
@@ -1116,7 +1116,7 @@ async fn test_921_upload_writes_chunk_by_chunk_and_creates_empty_files() {
                     session_id,
                     &granted,
                     remote,
-                    false,
+                    None,
                 )
                 .await
             },

@@ -47,6 +47,8 @@ use crate::test_support::waiting::expect_within;
 
 // --- Test-Double für den erhöhten Kanal --------------------------------------
 
+use gated_writer::GatedWriter;
+
 /// Ein Eintrag des In-Memory-Baums hinter [`GatedSftp`].
 #[derive(Clone)]
 struct Entry {
@@ -66,32 +68,6 @@ struct Entry {
 /// Stelle im Ablauf.
 #[derive(Clone)]
 struct GatedSftp(Arc<Gate>);
-
-/// Writer of [`GatedSftp`]: the first write is recorded like the former
-/// creating `write_range`, later ones as `write_range`, so the op lists and
-/// pause points of the upload tests keep their shape.
-struct GatedWriter {
-    sftp: GatedSftp,
-    path: String,
-    first: bool,
-}
-
-#[async_trait::async_trait]
-impl ssh_manager_core::ssh::ExclusiveFileWriter for GatedWriter {
-    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
-        let op = if std::mem::take(&mut self.first) {
-            "write_file_chunked"
-        } else {
-            "write_range"
-        };
-        self.sftp.record(format!("{op} {}", self.path)).await;
-        self.sftp.write_at(&self.path, offset, data, false).await
-    }
-
-    async fn finish(self: Box<Self>) -> Result<(), SshError> {
-        Ok(())
-    }
-}
 
 struct Gate {
     entries: StdMutex<BTreeMap<String, Entry>>,
@@ -761,12 +737,19 @@ impl SftpSession for GatedSftp {
             first: true,
         }))
     }
-    async fn create_file_writer(
+    async fn create_private_file_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        unreachable!()
+    }
+    async fn open_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
     {
-        self.record(format!("create_file_writer {path}")).await;
+        self.record(format!("open_file_writer {path}")).await;
         self.write_at(path, 0, &[], true).await?;
         Ok(Box::new(GatedWriter {
             sftp: self.clone(),
@@ -1849,7 +1832,7 @@ async fn test_t8_a_revoked_upload_reports_the_same_text_in_its_event_as_in_its_r
                 session_id,
                 &local_path,
                 "/t/a.txt",
-                false,
+                None,
             )
             .await
         },
@@ -1990,6 +1973,7 @@ async fn test_t9_a_transfer_finished_before_the_revocation_still_reports_success
     );
 }
 
+mod gated_writer;
 mod tests_counting;
 mod tests_create;
 mod tests_sudo_auth;

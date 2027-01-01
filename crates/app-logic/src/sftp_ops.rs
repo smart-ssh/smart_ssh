@@ -1,7 +1,8 @@
 //! Issue #849: the pure SFTP logic of the file browser — recursive walk,
 //! delete, chmod/chown, mode-bit calculation, owner-name resolution and
 //! overwrite-rename; also the folder checks of a folder upload and the
-//! removal of an upload's partial file (issue #2270). Everything here works on a `&mut dyn SftpSession` and
+//! removal of an upload's partial file (issue #2270) and the replacement of an
+//! existing file by an upload (issue #2275, [`replace`]). Everything here works on a `&mut dyn SftpSession` and
 //! a small progress/stop trait ([`OpProgress`]); the elevated channel and
 //! its types stay in `app-shell` and are never visible here (the compiler
 //! and a source-scan test in `app-shell` enforce that).
@@ -11,6 +12,7 @@ use ssh_manager_core::ssh::{RemoteEntry, SftpSession, SshError};
 
 use crate::error::{CommandError, CommandResult};
 
+pub mod replace;
 mod upload_tree;
 pub use upload_tree::{UploadTree, UPLOAD_FOLDER_NOT_PRIVATE};
 

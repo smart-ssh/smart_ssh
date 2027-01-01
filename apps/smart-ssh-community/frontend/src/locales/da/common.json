@@ -751,7 +751,17 @@
     "SFTP_FILE_NAME_CONTROL_CHAR": "Filnavnet indeholder et kontroltegn (for eksempel et linjeskift), så filen åbnes, kopieres eller downloades ikke. Omdøb filen på serveren, og prøv igen.",
     "SFTP_UNSAFE_FILE_NAME": "Dette filnavn fra serveren kan ikke bruges som lokalt filnavn, så filen åbnes, kopieres eller downloades ikke. Omdøb filen på serveren, og prøv igen.",
     "SFTP_UNSAFE_FILE_NAME_WINDOWS": "Windows kan ikke gemme en fil under dette navn, så filen åbnes, kopieres eller downloades ikke. Omdøb filen på serveren, og prøv igen.",
-    "EDIT_COPY_NO_PROGRAM": "Intet program på denne computer åbner denne filtype. Vælg et program til denne filtype under Indstillinger → Filer."
+    "EDIT_COPY_NO_PROGRAM": "Intet program på denne computer åbner denne filtype. Vælg et program til denne filtype under Indstillinger → Filer.",
+    "SFTP_REPLACE_LINK_UNRESOLVED": "Linkets mål kunne ikke bestemmes (det peger ikke på nogen fil, eller serveren kan ikke opløse links). Intet blev uploadet. Kontroller linket på serveren, eller upload til selve filen.",
+    "SFTP_REPLACE_LINK_CHANGED": "Stien fører ikke længere til den fil, du bekræftede. Intet blev uploadet; start upload igen.",
+    "SFTP_REPLACE_NOT_A_FILE": "Kun en almindelig fil kan erstattes, ikke en mappe eller specialfil. Intet blev uploadet. Vælg et andet navn, eller flyt elementet først.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "Filen kan nu kun skrives direkte, hvilket bekræftelsen ikke sagde. Intet blev uploadet; start uploaden igen.",
+    "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "Med forhøjede rettigheder erstattes en fil kun som helhed, hvilket kræver en skrivbar mappe og samme ejer og gruppe. Filen er uændret; upload uden forhøjede rettigheder eller vælg en anden mappe.",
+    "SFTP_REPLACE_ATTRIBUTES_FAILED": "Den nye fil kunne ikke få den gamles rettigheder, ejer og gruppe. Den gamle fil er uændret. Upload under et andet navn, eller kontakt filens ejer.",
+    "SFTP_REPLACE_RENAME_FAILED": "Den nye fil kunne ikke sættes på plads; den gamle er muligvis allerede fjernet. Det nye indhold ligger under det midlertidige navn; omdøb det på serveren",
+    "SFTP_REPLACE_TEMP_LEFT": "En midlertidig fil kunne ikke fjernes; slet den på serveren",
+    "SFTP_REPLACE_TARGET_CHANGED": "Filens ejer, gruppe eller rettigheder er ændret. Filen blev ikke erstattet; start upload igen.",
+    "SFTP_REPLACE_TEMP_NOT_PRIVATE": "Den midlertidige fil kunne ikke gøres læsbar for dig alene, så intet blev skrevet til den. Upload til en anden mappe."
   },
   "mcpServer": {
     "hint": "Eksterne MCP-klienter kan bruge dette til at foreslå kommandoer, fillæsninger/-skrivninger og noteopdateringer på servere på tilladelseslisten – hver anmodning kræver altid bekræftelse i appen, uanset eksisterende tillad-regler.",
@@ -1260,7 +1270,9 @@
         "notGranted": "ikke dækket af dit valg",
         "overwriteNotConfirmed": "findes på serveren, overskrivning ikke bekræftet"
       },
-      "uploaded": "Uploadet"
+      "uploaded": "Uploadet",
+      "inPlaceNotice": "Filer, der er markeret som skrevet direkte, kan ikke erstattes som helhed her, så det nye indhold skrives ind i dem. En stoppet eller mislykket upload kan efterlade dem ufuldstændige.",
+      "inPlaceEntry": "Skrives direkte: kan blive ufuldstændig."
     },
     "uploadConflict": {
       "title": "Overskriv fil?",
@@ -1357,7 +1369,9 @@
     },
     "transferChown": "Skifter ejer af {{name}}",
     "stopProgress": "Fremskridt",
-    "noTextDiff": "Ingen tekstdiff mulig (binær fil eller for stor)."
+    "noTextDiff": "Ingen tekstdiff mulig (binær fil eller for stor).",
+    "overwriteLink": "Stien går gennem et link. Denne fil erstattes, og linket bevares:",
+    "overwriteInPlace": "Filen kan ikke erstattes som helhed her, så det nye indhold skrives ind i den. En stoppet eller mislykket upload kan efterlade den ufuldstændig."
   },
   "chat": {
     "jumpToLatest": "Gå til seneste besked",
