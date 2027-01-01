@@ -386,6 +386,7 @@
     "aiBudgetWaiting": "Warte auf KI-Budget — nächster Versuch in {{seconds}}s…",
     "suggestCommand": "Kommando vorschlagen",
     "generateDocument": "Dokument generieren: {{title}}",
+    "relativePath": "relativer Pfad",
     "readFile": "Datei lesen:",
     "writeFile": "Datei schreiben:",
     "updateNoteServer": "Notiz aktualisieren: Server „{{name}}“",

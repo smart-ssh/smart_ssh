@@ -387,6 +387,7 @@
     "aiBudgetWaiting": "Se așteaptă bugetul IA — următoarea încercare în {{seconds}}s…",
     "suggestCommand": "Sugerează comandă",
     "generateDocument": "Generează document: {{title}}",
+    "relativePath": "cale relativă",
     "readFile": "Citește fișierul:",
     "writeFile": "Scrie fișierul:",
     "updateNoteServer": "Actualizează notița: server „{{name}}”",

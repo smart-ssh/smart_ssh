@@ -385,6 +385,7 @@
     "aiBudgetWaiting": "AIの利用枠を待機中 — {{seconds}}秒後に再試行します…",
     "suggestCommand": "コマンドを提案",
     "generateDocument": "ドキュメントを生成: {{title}}",
+    "relativePath": "相対パス",
     "readFile": "ファイルを読み取り:",
     "writeFile": "ファイルに書き込み:",
     "updateNoteServer": "メモを更新: サーバー「{{name}}」",

@@ -386,6 +386,7 @@
     "aiBudgetWaiting": "Wachten op AI-budget — volgende poging over {{seconds}}s…",
     "suggestCommand": "Opdracht voorstellen",
     "generateDocument": "Document genereren: {{title}}",
+    "relativePath": "relatief pad",
     "readFile": "Bestand lezen:",
     "writeFile": "Bestand schrijven:",
     "updateNoteServer": "Notitie bijwerken: server \"{{name}}\"",

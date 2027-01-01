@@ -386,6 +386,7 @@
     "aiBudgetWaiting": "Várakozás az AI-keretre – következő próbálkozás {{seconds}} mp múlva…",
     "suggestCommand": "Parancs javaslata",
     "generateDocument": "Dokumentum létrehozása: {{title}}",
+    "relativePath": "relatív útvonal",
     "readFile": "Fájl olvasása:",
     "writeFile": "Fájl írása:",
     "updateNoteServer": "Jegyzet frissítése: \"{{name}}\" szerver",

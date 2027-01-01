@@ -386,6 +386,7 @@
     "aiBudgetWaiting": "AI बजट की प्रतीक्षा — अगला प्रयास {{seconds}} सेकंड में…",
     "suggestCommand": "कमांड सुझाएँ",
     "generateDocument": "दस्तावेज़ बनाएँ: {{title}}",
+    "relativePath": "सापेक्ष पथ",
     "readFile": "फ़ाइल पढ़ें:",
     "writeFile": "फ़ाइल लिखें:",
     "updateNoteServer": "नोट अपडेट करें: सर्वर \"{{name}}\"",

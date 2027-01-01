@@ -388,6 +388,7 @@
     "aiBudgetWaiting": "Очікування ліміту ШІ — наступна спроба через {{seconds}} с…",
     "suggestCommand": "Запропонувати команду",
     "generateDocument": "Створити документ: {{title}}",
+    "relativePath": "відносний шлях",
     "readFile": "Прочитати файл:",
     "writeFile": "Записати файл:",
     "updateNoteServer": "Оновити нотатку: сервер «{{name}}»",

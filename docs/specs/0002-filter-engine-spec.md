@@ -237,9 +237,17 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Kommandos. Das Feld ändert getippten oder eingefügten Text nie selbst; ein
    bearbeitetes Kommando ohne solche Zeichen wird so gesendet, wie es im Feld steht.
    Den Pfad einer Lese- oder Schreibaktion für eine entfernte Datei zeigt die
-   Bestätigungskarte genauso mit sichtbaren Escapes, getrennt vom Titel in Normalschreibung
-   (Groß-/Kleinschreibung und Leerzeichen bleiben erhalten, Schreibrichtung
-   links nach rechts); ausgeführt wird der ursprüngliche Pfad.
+   Bestätigungskarte getrennt vom Titel, in Normalschreibung und Festbreitenschrift;
+   ausgeführt wird der ursprüngliche Pfad. Hervorgehobene Marken, die sich damit
+   von wörtlich gleichem Text unterscheiden, stehen für: versteckte Zeichen (als
+   Escape wie oben), jeden Tabulator (`\t`), jeden Zeilenumbruch (`\n`) und jedes
+   Leerzeichen am Anfang oder Ende des Pfads (`␣`). Ein Backslash wird unverändert
+   gezeigt. Jeder Abschnitt zwischen zwei `/` steht für sich in Schreibrichtung
+   links nach rechts, sodass Rechts-nach-links-Schrift die Reihenfolge der
+   Abschnitte nicht ändert. Gestapelte Kombinationszeichen werden am Rand des
+   Pfadfelds abgeschnitten. Beginnt der Pfad nicht mit `/`, steht daneben
+   „relativer Pfad“; beim lokalen Server unter Windows gelten auch Pfade mit
+   Laufwerksbuchstaben und UNC-Pfade als absolut.
 5. Command-Substitution (`$(...)`, Backticks, `<(...)`/`>(...)` und die
    bash-5.3-Formen `${ ...; }` und `${| ...; }`) ist ein eigener
    Prüfbestandteil und erzwingt mindestens `Confirm`, weil sie zur Laufzeit

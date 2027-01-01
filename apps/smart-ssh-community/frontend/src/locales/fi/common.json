@@ -386,6 +386,7 @@
     "aiBudgetWaiting": "Odotetaan tekoälyn kiintiötä – seuraava yritys {{seconds}} s kuluttua…",
     "suggestCommand": "Ehdota komentoa",
     "generateDocument": "Luo asiakirja: {{title}}",
+    "relativePath": "suhteellinen polku",
     "readFile": "Lue tiedosto:",
     "writeFile": "Kirjoita tiedosto:",
     "updateNoteServer": "Päivitä muistiinpano: palvelin \"{{name}}\"",

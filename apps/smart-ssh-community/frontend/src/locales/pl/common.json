@@ -388,6 +388,7 @@
     "aiBudgetWaiting": "Oczekiwanie na limit AI — następna próba za {{seconds}} s…",
     "suggestCommand": "Zaproponuj polecenie",
     "generateDocument": "Wygeneruj dokument: {{title}}",
+    "relativePath": "ścieżka względna",
     "readFile": "Odczytaj plik:",
     "writeFile": "Zapisz plik:",
     "updateNoteServer": "Zaktualizuj notatkę: serwer „{{name}}”",

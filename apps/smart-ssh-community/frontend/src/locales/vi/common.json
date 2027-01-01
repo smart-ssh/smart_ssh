@@ -385,6 +385,7 @@
     "aiBudgetWaiting": "Đang chờ hạn mức AI — thử lại sau {{seconds}} giây…",
     "suggestCommand": "Đề xuất lệnh",
     "generateDocument": "Tạo tài liệu: {{title}}",
+    "relativePath": "đường dẫn tương đối",
     "readFile": "Đọc tệp:",
     "writeFile": "Ghi tệp:",
     "updateNoteServer": "Cập nhật ghi chú: máy chủ \"{{name}}\"",

@@ -386,6 +386,7 @@
     "aiBudgetWaiting": "Venter på AI-budsjett – neste forsøk om {{seconds}} s…",
     "suggestCommand": "Foreslå kommando",
     "generateDocument": "Lag dokument: {{title}}",
+    "relativePath": "relativ sti",
     "readFile": "Les fil:",
     "writeFile": "Skriv fil:",
     "updateNoteServer": "Oppdater notat: server “{{name}}”",

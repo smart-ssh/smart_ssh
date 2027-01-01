@@ -1,7 +1,6 @@
 import { type ComposerAttachment } from "../../extensions/registry";
 import type { ActionOrigin, ActionResultPayload, AiAction, PreviousFile, AutoExecRule, Decision, RiskAssessment, WebActivityDto, QuestionOption, ProviderActivityDto, ProviderConfirmationOptionDto } from "../../api/types";
 import type { TranslateFn } from "../../i18nTypes";
-import { escapeHiddenChars } from "../../lib/hiddenChars";
 
 /** One entry of the chat transcript; `type` selects the card that renders it. */
 export type ChatItem =
@@ -197,6 +196,8 @@ export type ChatItem =
  * auf der Server-vs-Gruppe-Achse zu vermeiden. `targetName` kommt nur bei
  * `ProposeNoteUpdate` befüllt an (s. `ChatItem`-Doc-Kommentar) — für alle
  * anderen Aktionstypen bleibt der Parameter ungenutzt.
+ *
+ * `path` is the action's path as it is; `FilePath` makes it readable.
  */
 export function describeAction(
   t: TranslateFn,
@@ -210,10 +211,10 @@ export function describeAction(
     return { label: t("actionCard.generateDocument", { title: action.GenerateDocument.title }) };
   }
   if ("ReadRemoteFile" in action) {
-    return { label: t("actionCard.readFile"), path: escapeHiddenChars(action.ReadRemoteFile.path) };
+    return { label: t("actionCard.readFile"), path: action.ReadRemoteFile.path };
   }
   if ("WriteRemoteFile" in action) {
-    return { label: t("actionCard.writeFile"), path: escapeHiddenChars(action.WriteRemoteFile.path) };
+    return { label: t("actionCard.writeFile"), path: action.WriteRemoteFile.path };
   }
   if ("AskUser" in action) {
     // Questions travel as their own event and never reach the action card.
