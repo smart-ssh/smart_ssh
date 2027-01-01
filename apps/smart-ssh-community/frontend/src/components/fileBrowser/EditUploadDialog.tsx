@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { previewReadFailureHint } from "../../lib/previewReadFailure";
 import { formatBytes } from "../../lib/format";
+import { escapeHiddenChars } from "../../lib/hiddenChars";
 import type { UploadOffer } from "../../hooks/useLocalEditSession";
 import { NoteDiffPreview } from "../NoteDiffPreview";
 import { DialogRows } from "./DialogRows";
@@ -9,6 +10,8 @@ import { Button, DialogFrame, Icon } from "../ui";
 
 interface EditUploadDialogProps {
   offer: UploadOffer;
+  /** The remote path the copy is uploaded to. */
+  remotePath: string;
   /** Identity chosen by "Upload as <user>"; `null` = no explicit choice (the
    * edit session's own identity applies, see `sessionElevatedUser`). */
   uploadAs: { user: string | null } | null;
@@ -22,6 +25,7 @@ interface EditUploadDialogProps {
  * diff is possible; warns if the remote file changed since the download. */
 export function EditUploadDialog({
   offer,
+  remotePath,
   uploadAs,
   sessionElevatedUser,
   onCancel,
@@ -51,6 +55,7 @@ export function EditUploadDialog({
           {t("fileBrowser.localEdit.remoteChanged")}
         </p>
       )}
+      <p className="mb-3 font-mono text-xs break-all text-fg">{escapeHiddenChars(remotePath)}</p>
       <OverwriteNotes overwrite={offer.overwrite} />
       {offer.localText !== null && offer.remoteText !== null ? (
         <NoteDiffPreview previousContent={offer.remoteText} newContent={offer.localText} />

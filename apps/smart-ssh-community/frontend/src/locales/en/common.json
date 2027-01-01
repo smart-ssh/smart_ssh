@@ -755,7 +755,7 @@
     "SFTP_REPLACE_LINK_UNRESOLVED": "The target of this link could not be determined (it points to no file, or the server cannot resolve links). Nothing was uploaded. Check the link on the server, or upload to the file itself.",
     "SFTP_REPLACE_LINK_CHANGED": "The path no longer leads to the file you confirmed. Nothing was uploaded; start the upload again.",
     "SFTP_REPLACE_NOT_A_FILE": "Only a regular file can be replaced, not a folder or a special file. Nothing was uploaded. Choose another name, or move the entry away first.",
-    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "The file can now only be written in place, which you were not told. Nothing was uploaded; start the upload again.",
+    "SFTP_REPLACE_IN_PLACE_UNCONFIRMED": "The file can now only be written in place, and the confirmation did not say that it would be written directly. Nothing was uploaded; start the upload again.",
     "SFTP_REPLACE_ELEVATED_NOT_POSSIBLE": "With elevated rights a file is only replaced as a whole, which needs a writable folder and the same owner and group. The file is unchanged; upload without elevated rights or choose another folder.",
     "SFTP_REPLACE_ATTRIBUTES_FAILED": "The new file could not be given the permissions, owner and group of the old one. The old file is unchanged. Upload under another name, or ask the owner of the file.",
     "SFTP_REPLACE_RENAME_FAILED": "The new file could not be put in place; the old one may already have been removed. The new content is under its temporary name; rename it on the server",

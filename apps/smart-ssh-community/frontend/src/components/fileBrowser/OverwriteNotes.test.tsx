@@ -58,6 +58,7 @@ const dialogs: [string, (overwrite: ConfirmedOverwriteDto) => ReactNode][] = [
           remoteChangedSinceDownload: false,
           overwrite,
         }}
+        remotePath="/srv/a\u200b.bin"
         uploadAs={null}
         sessionElevatedUser={null}
         onCancel={vi.fn()}
@@ -82,6 +83,11 @@ describe.each(dialogs)("%s dialog", (_name, dialog) => {
     expect(within(shown).queryByText(linkText())).not.toBeInTheDocument();
     expect(within(shown).queryByText(inPlaceText())).not.toBeInTheDocument();
   });
+});
+
+it("the edit upload dialog names the path it uploads to", () => {
+  wrap(dialogs[1][1](plain));
+  expect(within(screen.getByRole("dialog")).getByText("/srv/a\\u200b.bin")).toBeInTheDocument();
 });
 
 describe("folder upload confirmation", () => {

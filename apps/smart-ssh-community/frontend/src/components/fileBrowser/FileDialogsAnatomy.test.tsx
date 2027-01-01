@@ -92,6 +92,7 @@ describe("file dialog anatomy (#1386)", () => {
           remoteChangedSinceDownload: false,
           overwrite: { linkTarget: null, inPlace: false },
         } as never}
+        remotePath="/srv/a.bin"
         uploadAs={null}
         sessionElevatedUser={null}
         onCancel={vi.fn()}
