@@ -721,6 +721,16 @@ Commands you type yourself in the terminal, and actions you trigger by hand
 in the file browser, are yours and do not pass the filter
 ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).
 
+A session can hold several terminals. Input, resize and close name the session
+and the terminal id, and an id only reaches a terminal of that session. The
+interface can close one shell or all shells of a session, which ends those
+shells (on the server by closing the channel, locally by hanging up the
+terminal); processes that are detached from a shell or ignore the hangup may
+keep running. It closes all shells of a session when the terminal area is
+loaded, so that a reload does not keep the old shells open unseen
+([`terminals.rs`](crates/app-logic/src/session/terminals.rs)). MCP sessions
+get no terminal.
+
 File-browser uploads create a new remote file exclusively (SFTP create with
 exclusive flag) and only replace an existing one after the user confirmed the
 overwrite; the existence check uses `lstat`, so a link counts as taken and only

@@ -1,23 +1,22 @@
 //! Spec 0005: interaktives Terminal — Teil der Spec-0083-Aufteilung von
-//! `commands.rs`.
+//! `commands.rs`. Issue #2241: ein Terminal wird durch Sitzungs- und
+//! Terminal-ID adressiert.
 
-use app_logic::error::ResultCodeExt;
-use ssh_manager_core::sync::lock_tolerating_poison;
 use std::sync::Arc;
 
 use tauri::{AppHandle, State};
-use tokio::sync::mpsc;
 
 use ssh_manager_core::ssh::PtySize;
 
 use crate::event_emitter::TauriEventEmitter;
-use app_logic::error::{CommandError, CommandResult};
+use app_logic::error::CommandResult;
 use app_logic::events::EventEmitter;
-use app_logic::session::{spawn_terminal_actor, Session, TerminalCommand};
-use app_logic::start_directory::{open_shell_in_start_directory, TerminalStartDto};
+use app_logic::session::{TerminalCommand, TerminalId};
+use app_logic::start_directory::TerminalStartDto;
 use app_logic::state::{AppState, SessionId};
+use app_logic::terminal::send_terminal_command;
 
-/// Spec 0102: öffnet die Shell und wechselt ggf. sichtbar ins
+/// Spec 0102: öffnet eine Shell und wechselt ggf. sichtbar ins
 /// Startverzeichnis des Servers (s. `app_logic::start_directory::
 /// open_shell_in_start_directory`). Das Ergebnis trägt den einmaligen
 /// Hinweis, falls das Verzeichnis fehlt.
@@ -26,74 +25,60 @@ pub async fn open_terminal(
     app: AppHandle,
     state: State<'_, AppState>,
     session_id: SessionId,
+    terminal_id: TerminalId,
 ) -> CommandResult<TerminalStartDto> {
-    // Spec 0104, §4: Eine MCP-Sitzung hat kein interaktives Terminal.
-    state.mcp.sessions.ensure_user_session(session_id)?;
-    let session = app_logic::session::require_session(&state.sessions, session_id)?;
-
-    // Standardgröße, bis das Frontend die tatsächliche Terminal-Größe
-    // per `terminal_resize` meldet (Spec 0007 Abschnitt 4 sieht für
-    // `open_terminal` selbst keinen Größen-Parameter vor).
-    // Issue #2219: the connection is captured under the lock the shell open
-    // holds, so a reconnect landing during the open cannot adopt the old shell.
-    let (shell, start, opened_on) =
-        open_shell_in_start_directory(&session, PtySize { cols: 80, rows: 24 }).await?;
-
-    let (tx, rx) = mpsc::channel(app_logic::session::TERMINAL_COMMAND_CAPACITY);
-    *lock_tolerating_poison(&session.conn.terminal) = Some(tx);
-    spawn_terminal_actor(
+    app_logic::terminal::open_terminal(
+        &state.mcp.sessions,
+        &state.sessions,
         session_id,
-        Arc::clone(&session),
-        opened_on,
-        shell,
-        rx,
+        terminal_id,
         Arc::new(TauriEventEmitter(app.clone())) as Arc<dyn EventEmitter>,
-        &crate::background_tasks::session_scope(&app, session_id),
-    );
-    Ok(start)
+        || crate::background_tasks::session_scope(&app, session_id),
+    )
+    .await
 }
 
-/// The command channel of the session's terminal actor, once `open_terminal` ran.
-fn terminal_sender(session: &Session) -> CommandResult<mpsc::Sender<TerminalCommand>> {
-    lock_tolerating_poison(&session.conn.terminal)
-        .clone()
-        .ok_or_else(|| {
-            CommandError::with_code(
-                "Terminal wurde noch nicht geöffnet (open_terminal aufrufen)",
-                "TERMINAL_NOT_OPEN",
-            )
-        })
-}
-
-/// Forwards raw keyboard input to the terminal (Spec 0005).
+/// Forwards raw keyboard input to one terminal (Spec 0005).
 #[tauri::command]
 pub async fn terminal_input(
     state: State<'_, AppState>,
     session_id: SessionId,
+    terminal_id: TerminalId,
     data: Vec<u8>,
 ) -> CommandResult<()> {
-    let session = app_logic::session::require_session(&state.sessions, session_id)?;
-    terminal_sender(&session)?
-        .send(TerminalCommand::Write(data))
-        .await
-        .map_err(|_| "Terminal-Kanal bereits geschlossen")
-        .or_code("TERMINAL_CHANNEL_CLOSED")?;
-    Ok(())
+    let command = TerminalCommand::Write(data);
+    send_terminal_command(&state.sessions, session_id, terminal_id, command).await
 }
 
-/// Resizes the PTY to the size the frontend reports (Spec 0005).
+/// Resizes the PTY of one terminal to the size the frontend reports (Spec 0005).
 #[tauri::command]
 pub async fn terminal_resize(
     state: State<'_, AppState>,
     session_id: SessionId,
+    terminal_id: TerminalId,
     cols: u16,
     rows: u16,
 ) -> CommandResult<()> {
-    let session = app_logic::session::require_session(&state.sessions, session_id)?;
-    terminal_sender(&session)?
-        .send(TerminalCommand::Resize(PtySize { cols, rows }))
-        .await
-        .map_err(|_| "Terminal-Kanal bereits geschlossen")
-        .or_code("TERMINAL_CHANNEL_CLOSED")?;
-    Ok(())
+    let command = TerminalCommand::Resize(PtySize { cols, rows });
+    send_terminal_command(&state.sessions, session_id, terminal_id, command).await
+}
+
+/// Ends one shell; unknown and closed ids are harmless (issue #2241).
+#[tauri::command]
+pub async fn close_terminal(
+    state: State<'_, AppState>,
+    session_id: SessionId,
+    terminal_id: TerminalId,
+) -> CommandResult<()> {
+    app_logic::terminal::close_terminal(&state.sessions, session_id, terminal_id).await
+}
+
+/// Ends every shell of the session: a freshly loaded frontend knows none of
+/// them (issue #2241).
+#[tauri::command]
+pub async fn close_all_terminals(
+    state: State<'_, AppState>,
+    session_id: SessionId,
+) -> CommandResult<()> {
+    app_logic::terminal::close_all_terminals(&state.sessions, session_id).await
 }

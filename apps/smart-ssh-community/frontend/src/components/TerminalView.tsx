@@ -3,14 +3,22 @@ import { useTranslation } from "react-i18next";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { commandErrorMessage, openTerminal, terminalInput, terminalResize } from "../api/api";
-import { base64ToBytes, onTerminalOutput } from "../api/events";
+import {
+  closeAllTerminals,
+  closeTerminal,
+  commandErrorMessage,
+  openTerminal,
+  terminalInput,
+  terminalResize,
+} from "../api/api";
+import { base64ToBytes, onTerminalEnded, onTerminalOutput } from "../api/events";
 import { notifyMissingStartDirectory } from "../lib/startDirectory";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useSoftKeyboardViewport } from "../hooks/useSoftKeyboardViewport";
 import { detectFallbackPlatform } from "../lib/platform";
 import { applyModifiers, keySequence, type TerminalKeyId } from "../lib/terminalKeys";
 import { TerminalKeyRow } from "./TerminalKeyRow";
+import { Button } from "./ui";
 
 /** xterm theme built from the `term-*` colour tokens (theme/dark.css). */
 function readTerminalTheme(): ITheme {
@@ -52,10 +60,16 @@ interface TerminalViewProps {
 }
 
 /**
- * xterm.js-Wrapper (Spec 0007, Abschnitt 7): `open_terminal` beim Öffnen,
+ * xterm.js-Wrapper (Spec 0007, Abschnitt 7): `open_terminal` beim Öffnen
+ * (nach `close_all_terminals`, das Shells eines früheren Frontend-Ladens
+ * beendet),
  * `terminal-output`-Events schreiben in xterm, Tastatureingaben gehen über
  * `terminal_input`, Größenänderungen (Fenster-Resize, `ResizeObserver`)
  * über `terminal_resize`.
+ *
+ * One terminal at a time: when its shell ends, or a new one cannot be opened
+ * on a live connection, "New terminal" offers another (issue #2241). Unmounting
+ * closes the shell with `close_terminal`.
  */
 export function TerminalView({ sessionId, link = "live", onReconnect }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -65,6 +79,12 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
   const linkRef = useRef(link);
   const onReconnectRef = useRef(onReconnect);
   const lostShownRef = useRef(false);
+  // Issue #2241: the terminal this view shows, and whether it has no shell
+  // (ended, or could not be opened), so that "New terminal" is offered.
+  const terminalIdRef = useRef("");
+  const [ended, setEnded] = useState(false);
+  const endedRef = useRef(ended);
+  endedRef.current = ended;
   // Issue #678: touch key row and sticky one-shot Ctrl/Alt (Spec 0114).
   const coarse = useMediaQuery("(pointer: coarse)");
   const showKeyRow = coarse || detectFallbackPlatform() === "android";
@@ -101,13 +121,17 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
     });
 
     let disposed = false;
-    let unlistenOutput: (() => void) | undefined;
+    const unlisteners: (() => void)[] = [];
     let resizeObserver: ResizeObserver | undefined;
 
     if (containerRef.current) {
       term.open(containerRef.current);
       fitAddon.fit();
     }
+
+    // An ended terminal takes no input, so Tab and Shift+Tab move the focus on
+    // (to "New terminal") instead of being swallowed by xterm.
+    term.attachCustomKeyEventHandler((event) => !(endedRef.current && event.key === "Tab"));
 
     const send = (raw: string) => {
       // Issue #355: im toten Terminal geht nichts an den Server; nur R
@@ -116,7 +140,8 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
         if (raw === "r" || raw === "R") onReconnectRef.current?.();
         return;
       }
-      terminalInput(sessionId, new TextEncoder().encode(raw)).catch((err) =>
+      if (endedRef.current) return;
+      terminalInput(sessionId, terminalIdRef.current, new TextEncoder().encode(raw)).catch((err) =>
         console.error(commandErrorMessage(err)),
       );
     };
@@ -149,7 +174,7 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
       const { cols, rows } = term;
       const id = ++latestSend;
       pending = { cols, rows };
-      return terminalResize(sessionId, cols, rows).then(
+      return terminalResize(sessionId, terminalIdRef.current, cols, rows).then(
         () => {
           if (id === latestSend) pending = undefined;
           if (id > latestAccepted) {
@@ -165,13 +190,64 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
       );
     };
 
+    const listening = (registration: Promise<() => void>) =>
+      registration.then((unlisten) => {
+        if (disposed) unlisten();
+        else unlisteners.push(unlisten);
+      });
+    // Before the first shell: the listeners must not miss what it says, and
+    // shells of an earlier load of the frontend have to be gone.
+    const ready = Promise.allSettled([
+      listening(
+        onTerminalOutput((event) => {
+          if (disposed || event.sessionId !== sessionId) return;
+          if (event.terminalId !== terminalIdRef.current) return;
+          term.write(base64ToBytes(event.data));
+        }),
+      ),
+      listening(
+        onTerminalEnded((event) => {
+          if (disposed || event.sessionId !== sessionId) return;
+          if (event.terminalId !== terminalIdRef.current) return;
+          // After a lost connection the notice and the R key apply instead.
+          if (linkRef.current !== "live") return;
+          endedRef.current = true;
+          setEnded(true);
+        }),
+      ),
+      closeAllTerminals(sessionId),
+    ]);
+
     const startShell = () => {
-      openTerminal(sessionId)
-        .then((start) => {
+      const terminalId = crypto.randomUUID();
+      terminalIdRef.current = terminalId;
+      lastSent = undefined;
+      pending = undefined;
+      endedRef.current = false;
+      setEnded(false);
+      const superseded = () => disposed || terminalIdRef.current !== terminalId;
+      ready
+        .then(async () => {
+          if (superseded()) return;
+          const start = await openTerminal(sessionId, terminalId).catch((err: unknown) => {
+            // No shell on a live connection (e.g. the server's session
+            // limit): "New terminal" comes back for another try.
+            if (!superseded() && linkRef.current === "live") {
+              endedRef.current = true;
+              setEnded(true);
+            }
+            throw err;
+          });
+          // Unmounted while opening: nobody would end this shell.
+          if (disposed) {
+            await closeTerminal(sessionId, terminalId);
+            return;
+          }
           notifyMissingStartDirectory(t, start?.missingDirectory ?? null);
-          return sendSize();
+          await sendSize();
         })
         .catch((err) => {
+          if (superseded()) return;
           term.writeln(
             `\r\n[${t("session.terminalOpenFailed", { error: commandErrorMessage(err) })}]`,
           );
@@ -181,17 +257,6 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
     termRef.current = term;
     startShell();
 
-    onTerminalOutput((event) => {
-      if (event.sessionId !== sessionId || disposed) return;
-      term.write(base64ToBytes(event.data));
-    }).then((unlisten) => {
-      if (disposed) {
-        unlisten();
-      } else {
-        unlistenOutput = unlisten;
-      }
-    });
-
     if (containerRef.current) {
       const container = containerRef.current;
       resizeObserver = new ResizeObserver(() => {
@@ -199,6 +264,8 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
         // has no size, so neither fit nor send — the terminal keeps its grid.
         if (container.clientWidth === 0 || container.clientHeight === 0) return;
         fitAddon.fit();
+        // No shell to tell; a new one is sent the size when it opens.
+        if (endedRef.current) return;
         for (const sent of [lastSent, pending]) {
           if (sent && sent.cols === term.cols && sent.rows === term.rows) return;
         }
@@ -216,7 +283,9 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
       termRef.current = null;
       dataSubscription.dispose();
       resizeObserver?.disconnect();
-      unlistenOutput?.();
+      for (const unlisten of unlisteners) unlisten();
+      // The session may already be gone; then its shells are too.
+      closeTerminal(sessionId, terminalIdRef.current)?.catch(() => {});
       themeObserver.disconnect();
       term.dispose();
     };
@@ -232,6 +301,8 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
     if (!term) return;
     if ((link === "lost" || link === "reconnecting") && !lostShownRef.current) {
       lostShownRef.current = true;
+      endedRef.current = false;
+      setEnded(false);
       term.writeln(`\r\n${t("session.connectionLostPressR")}`);
     } else if (link === "live" && lostShownRef.current) {
       lostShownRef.current = false;
@@ -240,6 +311,14 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t is read only when the link state changes
   }, [link]);
+
+  const openNewTerminal = () => {
+    const term = termRef.current;
+    if (!term) return;
+    term.reset();
+    startShellRef.current();
+    term.focus();
+  };
 
   const onRowKey = useCallback((key: TerminalKeyId) => {
     const m = modsRef.current;
@@ -257,6 +336,14 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
       <div className="min-h-0 flex-1 overflow-hidden bg-[var(--term-bg)] p-4 narrow:p-2.5" data-testid="terminal-surface">
         <div ref={containerRef} className="h-full w-full overflow-hidden" />
       </div>
+      {ended && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-4 py-2">
+          <output className="text-sm text-fg">{t("session.terminalClosed")}</output>
+          <Button type="button" onClick={openNewTerminal}>
+            {t("session.newTerminal")}
+          </Button>
+        </div>
+      )}
       {showKeyRow && (
         <TerminalKeyRow
           ctrl={mods.ctrl}

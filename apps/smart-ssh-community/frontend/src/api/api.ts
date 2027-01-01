@@ -266,14 +266,22 @@ export const cancelAuthPrompt = (id: string) =>
 
 /** Spec 0102: das Ergebnis trägt ggf. den einmaligen Hinweis auf ein
  * fehlendes Startverzeichnis. */
-export const openTerminal = (sessionId: string) =>
-  invoke<TerminalStartDto>("open_terminal", { sessionId });
+export const openTerminal = (sessionId: string, terminalId: string) =>
+  invoke<TerminalStartDto>("open_terminal", { sessionId, terminalId });
 
-export const terminalInput = (sessionId: string, data: Uint8Array) =>
-  invoke<void>("terminal_input", { sessionId, data: Array.from(data) });
+export const terminalInput = (sessionId: string, terminalId: string, data: Uint8Array) =>
+  invoke<void>("terminal_input", { sessionId, terminalId, data: Array.from(data) });
 
-export const terminalResize = (sessionId: string, cols: number, rows: number) =>
-  invoke<void>("terminal_resize", { sessionId, cols, rows });
+export const terminalResize = (sessionId: string, terminalId: string, cols: number, rows: number) =>
+  invoke<void>("terminal_resize", { sessionId, terminalId, cols, rows });
+
+/** Issue #2241: ends one shell; unknown ids are harmless. */
+export const closeTerminal = (sessionId: string, terminalId: string) =>
+  invoke<void>("close_terminal", { sessionId, terminalId });
+
+/** Issue #2241: ends every shell of the session (left over after a reload). */
+export const closeAllTerminals = (sessionId: string) =>
+  invoke<void>("close_all_terminals", { sessionId });
 
 export const sendChatMessage = (sessionId: string, text: string, attachmentIds?: string[]) =>
   invoke<void>("send_chat_message", {

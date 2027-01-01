@@ -1518,6 +1518,8 @@
     "moreActions": "Lisää toimintoja",
     "thisDevice": "tämä laite",
     "paneSwitch": "Paneelin vaihto",
+    "terminalClosed": "Pääte suljettu",
+    "newTerminal": "Uusi pääte",
     "terminalOpenFailed": "Päätettä ei voitu avata: {{error}}",
     "extraKeys": {
       "group": "Lisänäppäimet",

@@ -1514,6 +1514,8 @@
     "moreActions": "További műveletek",
     "thisDevice": "ez az eszköz",
     "paneSwitch": "Panelváltó",
+    "terminalClosed": "A terminál bezárult",
+    "newTerminal": "Új terminál",
     "terminalOpenFailed": "A terminál nem nyitható meg: {{error}}",
     "extraKeys": {
       "group": "Extra billentyűk",

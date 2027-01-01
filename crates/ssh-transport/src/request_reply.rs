@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use russh::client::Msg;
-use russh::{Channel, ChannelMsg};
+use russh::{Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf};
 use ssh_manager_core::ssh::SshError;
 
 /// How long a server may take to answer a shell, exec or SFTP subsystem
@@ -222,7 +222,8 @@ pub(crate) async fn require_accepted_or(
 
 /// A channel whose first messages are the ones that arrived before the
 /// request reply. Only the methods its callers need are forwarded, so no
-/// caller can reach the inner `wait()` and skip the buffered messages.
+/// caller skips the buffered messages by accident; a caller of `split()` gets
+/// them with the halves and must hand them out first.
 pub(crate) struct ReplayChannel {
     channel: Channel<Msg>,
     early: VecDeque<ChannelMsg>,
@@ -260,16 +261,11 @@ impl ReplayChannel {
         self.channel.data_bytes(data).await
     }
 
-    pub(crate) async fn window_change(
-        &self,
-        col_width: u32,
-        row_height: u32,
-        pix_width: u32,
-        pix_height: u32,
-    ) -> Result<(), russh::Error> {
-        self.channel
-            .window_change(col_width, row_height, pix_width, pix_height)
-            .await
+    /// The early messages and both halves of the channel, for a caller that
+    /// gives up receiving while it still sends.
+    pub(crate) fn split(self) -> (VecDeque<ChannelMsg>, ChannelReadHalf, ChannelWriteHalf<Msg>) {
+        let (read, write) = self.channel.split();
+        (self.early, read, write)
     }
 
     pub(crate) async fn signal(&self, signal: russh::Sig) -> Result<(), russh::Error> {

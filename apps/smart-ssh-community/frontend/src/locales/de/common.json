@@ -1518,6 +1518,8 @@
     "moreActions": "Weitere Aktionen",
     "thisDevice": "dieses Gerät",
     "paneSwitch": "Bereichsumschalter",
+    "terminalClosed": "Terminal geschlossen",
+    "newTerminal": "Neues Terminal",
     "terminalOpenFailed": "Terminal konnte nicht geöffnet werden: {{error}}",
     "extraKeys": {
       "group": "Zusatztasten",

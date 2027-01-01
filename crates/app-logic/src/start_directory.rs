@@ -459,7 +459,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn terminal_writes_visible_cd_line_into_the_shell() {
+    async fn terminal_writes_visible_cd_line_into_every_new_shell() {
         let (session, written) = session_recording(
             Some("/srv/it's my app"),
             Some(stub(&["/srv/it's my app"], &[])),
@@ -468,6 +468,10 @@ mod tests {
         let (_shell, dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(written_text(&written), "cd -- '/srv/it'\\''s my app'\r");
         assert_eq!(dto.missing_directory, None);
+        // Issue #2241: a further terminal of the session starts there too.
+        written.lock().unwrap().clear();
+        open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        assert_eq!(written_text(&written), "cd -- '/srv/it'\\''s my app'\r");
     }
 
     #[tokio::test]

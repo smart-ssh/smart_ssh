@@ -1,0 +1,4 @@
+image = "openssh-current"
+hostname = "terminals-maxsessions"
+networks = ["terminals-net"]
+publish = true

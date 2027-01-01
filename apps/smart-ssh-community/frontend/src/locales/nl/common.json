@@ -1518,6 +1518,8 @@
     "moreActions": "Meer acties",
     "thisDevice": "dit apparaat",
     "paneSwitch": "Paneelschakelaar",
+    "terminalClosed": "Terminal gesloten",
+    "newTerminal": "Nieuwe terminal",
     "terminalOpenFailed": "Terminal kon niet worden geopend: {{error}}",
     "extraKeys": {
       "group": "Extra toetsen",

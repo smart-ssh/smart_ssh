@@ -1544,6 +1544,8 @@
     "moreActions": "Більше дій",
     "thisDevice": "цей пристрій",
     "paneSwitch": "Перемикач панелей",
+    "terminalClosed": "Термінал закрито",
+    "newTerminal": "Новий термінал",
     "terminalOpenFailed": "Не вдалося відкрити термінал: {{error}}",
     "extraKeys": {
       "group": "Додаткові клавіші",

@@ -49,7 +49,7 @@ Da SFTP kein `~` kennt, aber relative Pfade gegen das Home auflöst, wird
 
 ### 4.2 Terminal
 
-Nach dem Start der Login-Shell schreibt die Anwendung sichtbar eine
+Nach dem Start der Login-Shell jedes neuen Terminals schreibt die Anwendung sichtbar eine
 `cd`-Zeile samt Eingabetaste ins Terminal, wenn das Verzeichnis gefunden
 wurde: `cd -- '<Verzeichnis>'`. Bei `~/…` steht nur `~/` ungequotet (damit
 die Shell die Tilde expandiert), der Rest ist gequotet; `~/` allein ergibt

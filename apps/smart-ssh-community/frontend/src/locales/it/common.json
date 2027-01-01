@@ -1531,6 +1531,8 @@
     "moreActions": "Altre azioni",
     "thisDevice": "questo dispositivo",
     "paneSwitch": "Selettore del riquadro",
+    "terminalClosed": "Terminale chiuso",
+    "newTerminal": "Nuovo terminale",
     "terminalOpenFailed": "Impossibile aprire il terminale: {{error}}",
     "extraKeys": {
       "group": "Tasti aggiuntivi",

@@ -338,7 +338,9 @@ export type SuggestionPatternDto = { patternType: PatternType, patternValue: str
 
 export type SuggestionVerdictDto = { autoExec: boolean, reasons: Array<VerdictReasonDto>, };
 
-export type TerminalOutputPayload = { sessionId: string, data: string, };
+export type TerminalEndedPayload = { sessionId: string, terminalId: string, };
+
+export type TerminalOutputPayload = { sessionId: string, terminalId: string, data: string, };
 
 export type TestConnectionReport = { steps: Array<ConnectStepRecord>, } & ({ "kind": "success" } | { "kind": "authenticationFailed" } | { "kind": "hostKeyUnknown", host: string, port: number, rawKey: Array<number>, fingerprint: string, keyType: string | null, } | { "kind": "hostKeyMismatch", host: string, port: number, rawKey: Array<number>, expectedFingerprint: string, actualFingerprint: string, keyType: string | null, knownKeys: Array<StoredHostKeyDto>, } | { "kind": "networkError", message: string, code: string | null, } | { "kind": "timeout" });
 
@@ -417,5 +419,6 @@ export type EventPayloads = {
   "sftp-transfer-finished": SftpTransferFinishedPayload,
   "sftp-transfer-progress": SftpTransferProgressPayload,
   "sftp-transfer-started": SftpTransferStartedPayload,
+  "terminal-ended": TerminalEndedPayload,
   "terminal-output": TerminalOutputPayload,
 };

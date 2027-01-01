@@ -173,9 +173,8 @@ impl<'a> CloseContext<'a> {
             session.transport.lock().await.disconnect().await
         })
         .await;
-        // Dropping the sender ends the terminal actor on its next receive
-        // without a second status event.
-        *lock_tolerating_poison(&session.conn.terminal) = None;
+        // Ends every terminal without a second status event.
+        session.conn.terminals.discard_all();
 
         tracing::info!(session_id = %session_id, "session disconnected");
         emit_connection_status_changed(
@@ -921,14 +920,25 @@ mod tests {
         let scope = rig.tasks.session_scope(id);
         let actor_events = Arc::new(TestEmitter::default());
         let (chunk_tx, chunk_rx) = tokio::sync::mpsc::channel(16);
-        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::channel(4);
-        *rig.f.session.conn.terminal.lock().unwrap() = Some(cmd_tx);
+        let (_, _cmd_tx, seat) = app_logic::session::Terminals::seat_for_tests(&rig.f.session);
+        let (_, _second_tx, second_seat) =
+            app_logic::session::Terminals::seat_for_tests(&rig.f.session);
+        let (_second_chunk_tx, second_chunks) = tokio::sync::mpsc::channel(1);
+        app_logic::session::spawn_terminal_actor(
+            id,
+            rig.f.session.clone(),
+            app_logic::session::OpenedOn::capture(&rig.f.session),
+            Box::new(ChannelShell(second_chunks)),
+            second_seat,
+            actor_events.clone(),
+            &scope,
+        );
         app_logic::session::spawn_terminal_actor(
             id,
             rig.f.session.clone(),
             app_logic::session::OpenedOn::capture(&rig.f.session),
             Box::new(ChannelShell(chunk_rx)),
-            cmd_rx,
+            seat,
             actor_events.clone(),
             &scope,
         );
@@ -940,7 +950,7 @@ mod tests {
             actor_events.clone(),
             &scope,
         );
-        assert_eq!(rig.tasks.running_in(id), 2);
+        assert_eq!(rig.tasks.running_in(id), 3);
 
         chunk_tx.send(b"before".to_vec()).await.unwrap();
         // Output is coalesced (issue #922): it arrives after the interval.
@@ -949,6 +959,8 @@ mod tests {
 
         assert!(rig.ctx().close(id).await.is_some());
         assert_eq!(rig.tasks.running_in(id), 0);
+        // Issue #2241: no terminal stays registered.
+        assert!(rig.f.session.conn.terminals.ids().is_empty());
 
         // The shell would deliver more; nobody reads it any more.
         let _ = chunk_tx.send(b"after".to_vec()).await;
@@ -969,13 +981,13 @@ mod tests {
         let scope = rig.tasks.session_scope(id);
         let events = Arc::new(TestEmitter::default());
         let (chunk_tx, chunk_rx) = tokio::sync::mpsc::channel(16);
-        let (_cmd_tx, cmd_rx) = tokio::sync::mpsc::channel(4);
+        let (_, _cmd_tx, seat) = app_logic::session::Terminals::seat_for_tests(&rig.f.session);
         app_logic::session::spawn_terminal_actor(
             id,
             rig.f.session.clone(),
             app_logic::session::OpenedOn::capture(&rig.f.session),
             Box::new(ChannelShell(chunk_rx)),
-            cmd_rx,
+            seat,
             events.clone(),
             &scope,
         );

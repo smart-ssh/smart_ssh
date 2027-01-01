@@ -1527,6 +1527,8 @@
     "moreActions": "Mai multe acțiuni",
     "thisDevice": "acest dispozitiv",
     "paneSwitch": "Comutator de panouri",
+    "terminalClosed": "Terminal închis",
+    "newTerminal": "Terminal nou",
     "terminalOpenFailed": "Terminalul nu a putut fi deschis: {{error}}",
     "extraKeys": {
       "group": "Taste suplimentare",

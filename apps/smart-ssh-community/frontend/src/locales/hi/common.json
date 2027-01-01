@@ -1518,6 +1518,8 @@
     "moreActions": "अधिक क्रियाएँ",
     "thisDevice": "यह डिवाइस",
     "paneSwitch": "पैनल स्विच",
+    "terminalClosed": "टर्मिनल बंद हो गया",
+    "newTerminal": "नया टर्मिनल",
     "terminalOpenFailed": "टर्मिनल नहीं खुल सका: {{error}}",
     "extraKeys": {
       "group": "अतिरिक्त कुंजियाँ",

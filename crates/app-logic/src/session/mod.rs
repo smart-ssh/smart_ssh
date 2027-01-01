@@ -16,10 +16,10 @@
 //!    konsumieren) — eine `std::sync::MutexGuard` über einen Await-Punkt
 //!    hinweg zu halten ist nicht `Send` und lässt sich in einer async
 //!    Tauri-Command-Funktion nicht compilieren.
-//! 3. Der interaktive Terminal-Kanal (`InteractiveShell`) bekommt **keinen**
-//!    Mutex, sondern einen Aktor: ein einzelner Hintergrund-Task besitzt
-//!    die `Box<dyn InteractiveShell>` exklusiv und wählt per `tokio::select!`
-//!    zwischen "nächster Chunk vom Server" (`shell.read()`, kann beliebig
+//! 3. Ein interaktiver Terminal-Kanal (`InteractiveShell`) bekommt **keinen**
+//!    Mutex, sondern einen Aktor: je Terminal (s. [`Terminals`]) besitzt ein
+//!    Hintergrund-Task die `Box<dyn InteractiveShell>` exklusiv und wählt per
+//!    `tokio::select!` zwischen "nächster Chunk vom Server" (`shell.read()`, kann beliebig
 //!    lange blockieren) und "nächstes Kommando vom Frontend"
 //!    (`terminal_input`/`terminal_resize` über einen `mpsc`-Kanal). Ein
 //!    Mutex um die Shell hätte hier ein echtes Problem: `read()` "blockiert,
@@ -34,7 +34,7 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::sync::Mutex as StdMutex;
 
-use tokio::sync::{mpsc, Mutex as AsyncMutex};
+use tokio::sync::Mutex as AsyncMutex;
 
 #[cfg(any(test, feature = "test-support"))]
 use ssh_manager_core::ai::AiProvider;
@@ -70,6 +70,8 @@ mod transport_state;
 
 pub use ai_config::{AiConfig, SessionProvider};
 mod terminal_output;
+mod terminals;
+pub use crate::ids::TerminalId;
 pub use chat_persistence::{ChatPersistence, TitleAttempts};
 pub use locks::SessionLocks;
 pub use manager::*;
@@ -79,6 +81,7 @@ pub use swappable::{SwappableRedactor, SwappableSudoPassword};
 pub use terminal_output::{
     TERMINAL_COALESCE_INTERVAL, TERMINAL_COALESCE_MAX_BYTES, TERMINAL_COMMAND_CAPACITY,
 };
+pub use terminals::{TerminalReservation, TerminalSeat, Terminals};
 pub use transport_state::{ConfirmationOrigin, TransportState};
 
 /// Kommando an den Terminal-Aktor (s. Modul-Kommentar, Punkt 3).
@@ -785,8 +788,8 @@ impl Session {
 
     /// Issue #355: retires the dead connection before a reconnect: no new
     /// command starts, a running AI command is told to stop (by the
-    /// caller, via `running_action`), the old transport is closed on a
-    /// best-effort basis.
+    /// caller, via `running_action`), all terminals are closed and the old
+    /// transport is closed on a best-effort basis.
     pub async fn retire_connection(&self) {
         self.transport.mark_closed();
         let _ = tokio::time::timeout(
@@ -795,7 +798,7 @@ impl Session {
         )
         .await;
         let _ = self.transport.lock().await.disconnect().await;
-        *ssh_manager_core::sync::lock_tolerating_poison(&self.conn.terminal) = None;
+        self.conn.terminals.close_all().await;
     }
 
     /// Issue #355: replaces transport, normal SFTP channel and redactor of
@@ -1052,10 +1055,11 @@ pub(crate) use capabilities::SessionCapabilitiesChangedPayload;
 pub use capabilities::{
     spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
 };
+pub(crate) use terminal_actor::close_shell;
 pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle, OpenedOn};
 
 /// Issue #353: the one status transition for every way a connection can end
-/// unexpectedly (terminal EOF, keepalive timeout, any other loss the
+/// unexpectedly (a shell ending with its connection, keepalive timeout, any other loss the
 /// transport reports). Sets `Disconnected` and emits
 /// `connection-status-changed` — exactly once per session: later reports
 /// find the status already `Disconnected` and do nothing. Returns whether

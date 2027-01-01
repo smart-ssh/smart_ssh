@@ -1505,6 +1505,8 @@
     "moreActions": "その他の操作",
     "thisDevice": "このデバイス",
     "paneSwitch": "ペイン切り替え",
+    "terminalClosed": "ターミナルは終了しました",
+    "newTerminal": "新しいターミナル",
     "terminalOpenFailed": "ターミナルを開けませんでした: {{error}}",
     "extraKeys": {
       "group": "追加キー",

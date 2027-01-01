@@ -15,6 +15,7 @@ export const EVENT = {
   CONNECT_PROGRESS: "connect-progress",
   CONNECT_WARNINGS: "connect-warnings",
   TERMINAL_OUTPUT: "terminal-output",
+  TERMINAL_ENDED: "terminal-ended",
   CHAT_TEXT_DELTA: "chat-text-delta",
   CHAT_AUTO_CONTINUATION_STARTED: "chat-auto-continuation-started",
   AI_BUDGET_WAITING: "ai-budget-waiting",

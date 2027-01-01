@@ -141,7 +141,7 @@ pub(super) fn dummy_session(server_id: ServerId) -> Session {
             chat_session_id: AsyncMutex::new(None),
         },
         conn: crate::session::TransportState {
-            terminal: StdMutex::new(None),
+            terminals: Default::default(),
             status: StdMutex::new(ConnectionStatus::Connected),
             pending_action: StdMutex::new(None),
             open_actions: StdMutex::new(Default::default()),
@@ -1256,15 +1256,15 @@ mod terminal_wake_lock {
         let controller = KeepAliveController::new(rec.clone());
         controller.on_session_count(1);
         let (out_tx, out_rx) = tokio::sync::mpsc::unbounded_channel();
-        let (cmd_tx, cmd_rx) = mpsc::channel(8);
         let session = Arc::new(dummy_session(ServerId::new()));
+        let (_, cmd_tx, seat) = Terminals::seat_for_tests(&session);
         let scope = test_scope();
         spawn_terminal_actor_with_idle(
             Uuid::new_v4(),
             Arc::clone(&session),
             OpenedOn::capture(&session),
             Box::new(ChannelShell { rx: out_rx }),
-            cmd_rx,
+            seat,
             Arc::new(crate::events::TestEmitter::default()),
             &scope,
             IdleActivity::with_controller(Some(controller), Duration::from_secs(60)),
@@ -1388,7 +1388,6 @@ mod shell_ends_at_once {
     struct Rig {
         session: Arc<Session>,
         out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
-        input: mpsc::Sender<TerminalCommand>,
         emitter: Arc<crate::events::TestEmitter>,
         /// Resolves once the actor has ended and dropped its shell.
         ended: tokio::sync::oneshot::Receiver<()>,
@@ -1398,23 +1397,21 @@ mod shell_ends_at_once {
         let session = Arc::new(dummy_session(ServerId::new()));
         session.set_loss_watch_for_tests(loss);
         let (out, rx) = tokio::sync::mpsc::unbounded_channel();
-        let (input, cmd_rx) = mpsc::channel(8);
+        let (_, _, seat) = Terminals::seat_for_tests(&session);
         let emitter = Arc::new(crate::events::TestEmitter::default());
         let (ended_tx, ended) = tokio::sync::oneshot::channel();
-        *session.conn.terminal.lock().unwrap() = Some(input.clone());
         spawn_terminal_actor(
             Uuid::new_v4(),
             Arc::clone(&session),
             OpenedOn::capture(&session),
             Box::new(ChannelShell(rx, Some(ended_tx))),
-            cmd_rx,
+            seat,
             emitter.clone(),
             &test_scope(),
         );
         Rig {
             session,
             out,
-            input,
             emitter,
             ended,
         }
@@ -1456,7 +1453,7 @@ mod shell_ends_at_once {
             ConnectionStatus::Connected
         );
         assert_eq!(status_events(&rig.emitter), 0);
-        assert!(rig.session.conn.terminal.lock().unwrap().is_none());
+        assert!(rig.session.conn.terminals.ids().is_empty());
     }
 
     /// A transport of a reconnect whose shell opens; records that it was asked.
@@ -1683,7 +1680,7 @@ mod shell_ends_at_once {
             )
             .await;
         let (shell_out, shell_rx) = tokio::sync::mpsc::unbounded_channel();
-        let (_input, cmd_rx) = mpsc::channel(8);
+        let (_, _input, seat) = Terminals::seat_for_tests(&session);
         let emitter = Arc::new(crate::events::TestEmitter::default());
         let (ended_tx, ended) = tokio::sync::oneshot::channel();
         spawn_terminal_actor(
@@ -1691,7 +1688,7 @@ mod shell_ends_at_once {
             Arc::clone(&session),
             opened_on,
             Box::new(ChannelShell(shell_rx, Some(ended_tx))),
-            cmd_rx,
+            seat,
             emitter.clone(),
             &test_scope(),
         );
@@ -1705,15 +1702,15 @@ mod shell_ends_at_once {
         );
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn test_shell_ending_after_5s_is_a_connection_loss_as_before() {
-        let rig = rig(None);
-        tokio::time::advance(Duration::from_secs(6)).await;
-        drop(rig.out);
-        settle(&rig.session, |s| {
-            *s.conn.status.lock().unwrap() == ConnectionStatus::Disconnected
-        })
-        .await;
+    async fn assert_only_the_terminal_ended(rig: Rig) {
+        let _ = rig.ended.await;
+        tokio::task::yield_now().await;
+        assert_eq!(
+            *rig.session.conn.status.lock().unwrap(),
+            ConnectionStatus::Connected
+        );
+        assert_eq!(status_events(&rig.emitter), 0);
+        assert!(rig.session.conn.terminals.ids().is_empty());
         assert_ne!(
             rig.session.capabilities().shell,
             ShellCapability::Unavailable
@@ -1721,22 +1718,15 @@ mod shell_ends_at_once {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn test_shell_ending_after_input_is_a_connection_loss_as_before() {
+    async fn test_shell_ending_after_5s_ends_only_the_terminal() {
         let rig = rig(None);
-        rig.input
-            .send(TerminalCommand::Write(b"exit\n".to_vec()))
-            .await
-            .unwrap();
-        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_secs(6)).await;
         drop(rig.out);
-        settle(&rig.session, |s| {
-            *s.conn.status.lock().unwrap() == ConnectionStatus::Disconnected
+        assert_only_the_terminal_ended(Rig {
+            out: tokio::sync::mpsc::unbounded_channel().0,
+            ..rig
         })
         .await;
-        assert_ne!(
-            rig.session.capabilities().shell,
-            ShellCapability::Unavailable
-        );
     }
 
     #[tokio::test(start_paused = true)]

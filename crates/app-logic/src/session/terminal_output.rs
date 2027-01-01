@@ -1,6 +1,6 @@
 //! Terminal output coalescing (issue #922).
 
-use super::{EventEmitter, SessionId};
+use super::{EventEmitter, SessionId, TerminalId};
 
 /// Issue #922: longest time terminal output is held back to be merged with
 /// the following chunks into one `terminal-output` event.
@@ -19,12 +19,13 @@ pub const TERMINAL_COMMAND_CAPACITY: usize = 64;
 pub(super) fn flush_terminal_output(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
+    terminal_id: TerminalId,
     pending: &mut Vec<u8>,
     flush_at: &mut Option<tokio::time::Instant>,
 ) {
     *flush_at = None;
     if !pending.is_empty() {
-        crate::events::emit_terminal_output(emitter, session_id, pending);
+        crate::events::emit_terminal_output(emitter, session_id, terminal_id, pending);
         pending.clear();
     }
 }

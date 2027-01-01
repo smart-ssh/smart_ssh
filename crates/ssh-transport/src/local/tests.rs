@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::*;
 
 /// Wall-clock budget for the "`execute()` does not hang" tests

@@ -191,7 +191,7 @@ fn session_with_ai_transport_and_server_id(
             chat_session_id: AsyncMutex::new(None),
         },
         conn: crate::session::TransportState {
-            terminal: std::sync::Mutex::new(None),
+            terminals: Default::default(),
             status: std::sync::Mutex::new(crate::events::ConnectionStatus::Connected),
             pending_action: std::sync::Mutex::new(None),
             open_actions: std::sync::Mutex::new(Default::default()),

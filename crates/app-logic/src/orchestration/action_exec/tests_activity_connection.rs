@@ -362,13 +362,13 @@ async fn test_no_input_marker_reaches_any_event() {
     let sup = crate::tasks::TaskSupervisor::new();
     let scope = sup.session_scope(Uuid::new_v4());
     spawn_user_activity_tick(&session, &scope);
-    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    let (_, tx, seat) = crate::session::Terminals::seat_for_tests(&session);
     crate::session::spawn_terminal_actor(
         Uuid::new_v4(),
         Arc::clone(&session),
         crate::session::OpenedOn::capture(&session),
         Box::new(SilentShell),
-        rx,
+        seat,
         Arc::new(TestEmitter::default()),
         &scope,
     );

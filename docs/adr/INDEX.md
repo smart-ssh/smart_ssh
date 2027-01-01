@@ -193,3 +193,4 @@
 | 0188 | AI file actions: which paths run automatically and how rules match them | Accepted | [0188-ai-file-action-path-matching.md](0188-ai-file-action-path-matching.md) |
 | 0190 | Send-time redaction of fence-escaped text | Accepted | [0190-send-time-redaction-of-fence-escaped-text.md](0190-send-time-redaction-of-fence-escaped-text.md) |
 | 0195 | Sessions without an AI provider | Accepted | [0195-session-without-ai-provider.md](0195-session-without-ai-provider.md) |
+| 0197 | Ending old shells after a frontend reload | Accepted | [0197-end-old-shells-after-a-frontend-reload.md](0197-end-old-shells-after-a-frontend-reload.md) |

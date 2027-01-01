@@ -1,5 +1,6 @@
 //! Issue #1846: how `open_sftp` ends against servers that close the channel
 //! instead of answering, answer slowly, or never answer (the caller cancels).
+//! Also: closing a shell under back-pressure (issue #2241).
 #![expect(clippy::unwrap_used, reason = "integration test")]
 #![allow(
     dead_code,
@@ -16,12 +17,12 @@ use ssh_manager_core::profiles::{
 };
 use ssh_manager_core::ssh::{
     ConnectionTarget, Hop, HostKeyDecision, HostKeyStore, KeyFileContent, KeyFileError,
-    KeyFileFacts, KeyFileReader, SshError, SshTransport,
+    KeyFileFacts, KeyFileReader, PtySize, SshError, SshTransport,
 };
 use ssh_transport::ConnectOutcome;
 
 use fixtures::connect_plain::connect_plain;
-use fixtures::test_server::{RunningTestServer, TEST_PASSWORD, TEST_USERNAME};
+use fixtures::test_server::{RunningTestServer, FLOOD_SHELL_COLS, TEST_PASSWORD, TEST_USERNAME};
 
 struct NoKeyFiles;
 impl KeyFileReader for NoKeyFiles {
@@ -276,4 +277,37 @@ async fn test_cancelled_open_during_the_handshake_closes_the_channel() {
             .await,
         "the open cancelled during the handshake left the server-side channel open"
     );
+}
+
+/// Issue #2241: closing reaches the server although the shell's receive
+/// buffer is full and nobody reads it, which stalls the whole connection.
+#[tokio::test]
+async fn test_close_of_a_flooded_shell_reaches_the_server() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let mut shell = transport
+        .open_shell(PtySize {
+            cols: u16::try_from(FLOOD_SHELL_COLS).unwrap(),
+            rows: 24,
+        })
+        .await
+        .expect("open_shell() sollte gelingen");
+    // Lets the flood fill the buffer; a slower flood only makes the test
+    // prove less, it cannot fail it.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+    tokio::time::timeout(std::time::Duration::from_secs(10), shell.close())
+        .await
+        .expect("close() must not hang")
+        .expect("close() succeeds");
+
+    // The shell is still held: the close must not depend on dropping it.
+    assert!(
+        server
+            .flooded_channel
+            .closed_within(std::time::Duration::from_secs(10))
+            .await,
+        "the server never saw the channel close"
+    );
+    drop(shell);
 }

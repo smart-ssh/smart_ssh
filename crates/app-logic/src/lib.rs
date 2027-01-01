@@ -134,6 +134,7 @@ pub mod status;
 pub mod system_prompt;
 /// Issue #879: owner for background tasks (scopes, cancel, shutdown).
 pub mod tasks;
+pub mod terminal;
 pub mod test_connection;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;

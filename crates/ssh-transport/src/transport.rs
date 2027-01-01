@@ -452,9 +452,9 @@ impl SshTransport for RusshTransport {
             REQUEST_SHELL,
         )
         .await?;
-        Ok(Box::new(RusshShell {
-            channel: ReplayChannel::new(channel, early),
-        }))
+        Ok(Box::new(RusshShell::new(ReplayChannel::new(
+            channel, early,
+        ))))
     }
 
     /// Spec 0020, Abschnitt 3: `sftp`-Subsystem-Channel derselben

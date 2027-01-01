@@ -403,12 +403,16 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
 - **Shell:** Kann der Server weder Exec noch SFTP, wird einmal geprüft, ob eine
   Shell möglich ist; lehnt der Server die Shell oder das Terminal (PTY, etwa
   `PermitTTY no`) ab, ist sie es nicht. Öffnet der Nutzer ein Terminal und der
-  Server lehnt es so ab, gilt die Shell ebenfalls als nicht verfügbar. Ist auch sie nicht möglich, schlägt das Verbinden mit
+  Server lehnt es so ab, gilt die Shell ebenfalls als nicht verfügbar – außer
+  auf dieser Verbindung war schon ein Terminal nutzbar: Dann scheitert nur das
+  weitere Terminal (etwa bei `MaxSessions`). Ist auch sie nicht möglich, schlägt das Verbinden mit
   einer klaren Meldung fehl (`SERVER_NO_USABLE_CHANNEL`). Bietet der Server
   SFTP, aber kein Exec, gilt die Shell als nicht verfügbar.
-- **Endet die Shell sofort** (innerhalb von 5 s, ohne dass der Nutzer etwas
-  eingegeben hat, und ohne dass die Verbindung abgerissen ist), gilt die Shell
-  als nicht verfügbar. Es folgt weder ein „Verbindung getrennt“ noch eine
+- **Endet die Shell sofort** (innerhalb von 5 s, ohne dass der Nutzer in
+  dieses Terminal etwas eingegeben hat, und ohne dass die Verbindung abgerissen
+  ist), gilt die Shell als nicht verfügbar. Das gilt nur, solange auf der
+  Verbindung keine andere Shell geöffnet wurde; sonst endet das Terminal
+  allein. Es folgt weder ein „Verbindung getrennt“ noch eine
   Wiederverbindungsschleife; das Terminal öffnet keinen weiteren Kanal. Weil
   ein Verbindungsabriss kurz nach dem Öffnen so spät gemeldet werden kann,
   dass er wie ein sofortiges Ende aussieht, gilt dieses Urteil nur bis zum

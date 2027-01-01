@@ -1,5 +1,5 @@
 // Issue #565: the terminal opens exactly one new shell after any reconnect.
-import { render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { testI18n } from "../testI18n";
@@ -12,7 +12,11 @@ vi.stubGlobal(
   },
 );
 const writeln = vi.fn();
-const terms = vi.hoisted(() => [] as { themeWrites: unknown[] }[]);
+type EndedEvent = { sessionId: string; terminalId: string };
+const ended = vi.hoisted(() => ({ listener: undefined as ((e: EndedEvent) => void) | undefined }));
+const terms = vi.hoisted(
+  () => [] as { themeWrites: unknown[]; keyHandler?: (e: { key: string }) => boolean }[],
+);
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     themeWrites: unknown[] = [];
@@ -34,12 +38,18 @@ vi.mock("@xterm/xterm", () => ({
     cols = 80;
     rows = 24;
     loadAddon() {}
+    keyHandler?: (e: { key: string }) => boolean;
+    attachCustomKeyEventHandler(handler: (e: { key: string }) => boolean) {
+      this.keyHandler = handler;
+    }
     open() {}
     onData() {
       return { dispose() {} };
     }
     writeln = writeln;
     write() {}
+    reset() {}
+    focus() {}
     dispose() {}
   },
 }));
@@ -52,11 +62,19 @@ vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 vi.mock("../api/events", () => ({
   base64ToBytes: () => new Uint8Array(),
   onTerminalOutput: () => Promise.resolve(() => {}),
+  onTerminalEnded: (cb: (e: EndedEvent) => void) => {
+    ended.listener = cb;
+    return Promise.resolve(() => {});
+  },
 }));
-const openTerminal = vi.fn(() => Promise.resolve(null));
+const openTerminal = vi.fn((..._a: unknown[]) => Promise.resolve(null));
+const closeTerminal = vi.fn((..._a: unknown[]) => Promise.resolve());
+const closeAllTerminals = vi.fn((..._a: unknown[]) => Promise.resolve());
 vi.mock("../api/api", async () =>
   (await import("../test/apiMock")).createApiMock({
-    openTerminal: (...a: unknown[]) => openTerminal(...(a as [])) as never,
+    openTerminal: (...a: unknown[]) => openTerminal(...a) as never,
+    closeTerminal: (...a: unknown[]) => closeTerminal(...a),
+    closeAllTerminals: (...a: unknown[]) => closeAllTerminals(...a),
     terminalInput: () => Promise.resolve(),
     terminalResize: () => Promise.resolve(),
   }),
@@ -67,16 +85,26 @@ vi.mock("../lib/startDirectory", () => ({
 
 import { TerminalView, type TerminalLink } from "./TerminalView";
 
-function run(links: TerminalLink[]) {
-  const ui = (link: TerminalLink) => (
-    <I18nextProvider i18n={testI18n}>
-      <TerminalView sessionId="s1" link={link} />
-    </I18nextProvider>
-  );
+const ui = (link: TerminalLink) => (
+  <I18nextProvider i18n={testI18n}>
+    <TerminalView sessionId="s1" link={link} />
+  </I18nextProvider>
+);
+
+/** Lets the pending promises of the view run. */
+const flush = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+
+async function run(links: TerminalLink[]) {
   const view = render(ui(links[0]));
-  for (const l of links.slice(1)) view.rerender(ui(l));
+  await flush();
+  for (const l of links.slice(1)) {
+    view.rerender(ui(l));
+    await flush();
+  }
   view.unmount();
 }
+
+const openedIds = () => openTerminal.mock.calls.map((c) => c[1] as string);
 
 describe("TerminalView reconnect", () => {
   beforeEach(() => {
@@ -84,21 +112,129 @@ describe("TerminalView reconnect", () => {
     openTerminal.mockClear();
   });
 
-  it("live → reconnecting → live starts one new shell", () => {
-    run(["live", "reconnecting", "live"]);
+  it("live → reconnecting → live starts one new shell", async () => {
+    await run(["live", "reconnecting", "live"]);
     expect(openTerminal).toHaveBeenCalledTimes(2); // initial + new
+    expect(new Set(openedIds()).size).toBe(2);
     expect(writeln).toHaveBeenCalledTimes(2); // loss notice + separator
   });
 
-  it("live → lost → reconnecting → live starts one new shell", () => {
-    run(["live", "lost", "reconnecting", "live"]);
+  it("live → lost → reconnecting → live starts one new shell", async () => {
+    await run(["live", "lost", "reconnecting", "live"]);
     expect(openTerminal).toHaveBeenCalledTimes(2);
   });
 
-  it("live → live starts none", () => {
-    run(["live", "live"]);
+  it("live → live starts none", async () => {
+    await run(["live", "live"]);
     expect(openTerminal).toHaveBeenCalledTimes(1);
     expect(writeln).not.toHaveBeenCalled();
+  });
+});
+
+describe("TerminalView terminal ids (issue #2241)", () => {
+  beforeEach(() => {
+    openTerminal.mockClear();
+    closeTerminal.mockClear();
+    closeAllTerminals.mockClear();
+  });
+
+  const end = (terminalId: string) =>
+    act(async () => ended.listener!({ sessionId: "s1", terminalId }));
+
+  it("ends leftover shells before it opens its own, and closes it on unmount", async () => {
+    let release!: () => void;
+    closeAllTerminals.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    const view = render(ui("live"));
+    await flush();
+    expect(closeAllTerminals).toHaveBeenCalledWith("s1");
+    expect(openTerminal).not.toHaveBeenCalled();
+    await act(async () => release());
+    await flush();
+    expect(openTerminal).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(closeTerminal).toHaveBeenCalledWith("s1", openedIds()[0]);
+  });
+
+  it("shows “Terminal closed”; “New terminal” opens one with a new id", async () => {
+    const view = render(ui("live"));
+    await flush();
+    expect(view.queryByText("Terminal geschlossen")).toBeNull();
+
+    await end("some-other-terminal");
+    expect(view.queryByText("Terminal geschlossen")).toBeNull();
+    await end(openedIds()[0]);
+    expect(view.getByText("Terminal geschlossen")).toBeTruthy();
+
+    fireEvent.click(view.getByRole("button", { name: "Neues Terminal" }));
+    await flush();
+    expect(view.queryByText("Terminal geschlossen")).toBeNull();
+    expect(openedIds()).toHaveLength(2);
+    expect(openedIds()[1]).not.toBe(openedIds()[0]);
+    view.unmount();
+  });
+
+  it("offers “New terminal” again when the server refuses the shell", async () => {
+    const view = render(ui("live"));
+    await flush();
+    await end(openedIds()[0]);
+    openTerminal.mockImplementationOnce(() => Promise.reject(new Error("session limit")));
+
+    fireEvent.click(view.getByRole("button", { name: "Neues Terminal" }));
+    await flush();
+    fireEvent.click(view.getByRole("button", { name: "Neues Terminal" }));
+    await flush();
+
+    expect(openedIds()).toHaveLength(3);
+    expect(view.queryByText("Terminal geschlossen")).toBeNull();
+    view.unmount();
+  });
+
+  it("lets Tab through only while the terminal is ended", async () => {
+    const view = render(ui("live"));
+    await flush();
+    const handler = terms.at(-1)?.keyHandler;
+    expect(handler?.({ key: "Tab" })).toBe(true);
+
+    await act(async () => ended.listener?.({ sessionId: "s1", terminalId: openedIds()[0] }));
+
+    expect(handler?.({ key: "Tab" })).toBe(false);
+    expect(handler?.({ key: "a" })).toBe(true);
+    view.unmount();
+  });
+
+  it("closes a shell that opens only after the view is gone", async () => {
+    let release!: () => void;
+    openTerminal.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(null))),
+    );
+    const view = render(ui("live"));
+    await flush();
+    view.unmount();
+    closeTerminal.mockClear();
+    await act(async () => release());
+    await flush();
+    expect(closeTerminal).toHaveBeenCalledWith("s1", openedIds()[0]);
+  });
+
+  it("drops “Terminal closed” when the connection is lost, so R reconnects", async () => {
+    const view = render(ui("live"));
+    await flush();
+    await end(openedIds()[0]);
+    expect(view.getByText("Terminal geschlossen")).toBeTruthy();
+    view.rerender(ui("lost"));
+    expect(view.queryByText("Terminal geschlossen")).toBeNull();
+    view.unmount();
+  });
+
+  it("keeps the lost-connection behaviour instead of “Terminal closed”", async () => {
+    const view = render(ui("live"));
+    await flush();
+    view.rerender(ui("lost"));
+    await end(openedIds()[0]);
+    expect(view.queryByText("Terminal geschlossen")).toBeNull();
+    view.unmount();
   });
 });
 

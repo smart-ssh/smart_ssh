@@ -63,6 +63,9 @@ export const onConnectWarnings = typedListener(EVENT.CONNECT_WARNINGS);
 
 export const onTerminalOutput = typedListener(EVENT.TERMINAL_OUTPUT);
 
+/** Issue #2241: a shell ended on a live connection. */
+export const onTerminalEnded = typedListener(EVENT.TERMINAL_ENDED);
+
 export const onChatTextDelta = typedListener(EVENT.CHAT_TEXT_DELTA);
 
 export const onChatActionProposed =

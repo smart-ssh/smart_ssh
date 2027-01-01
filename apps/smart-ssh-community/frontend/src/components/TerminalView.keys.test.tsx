@@ -19,6 +19,7 @@ vi.mock("@xterm/xterm", () => ({
     rows = 24;
     modes = { applicationCursorKeysMode: false };
     loadAddon() {}
+    attachCustomKeyEventHandler() {}
     open() {}
     focus() {}
     onData(cb: (d: string) => void) {
@@ -35,6 +36,7 @@ vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 vi.mock("../api/events", () => ({
   base64ToBytes: () => new Uint8Array(),
   onTerminalOutput: () => Promise.resolve(() => {}),
+  onTerminalEnded: () => Promise.resolve(() => {}),
 }));
 const terminalInput = vi.fn((..._a: unknown[]) => Promise.resolve());
 vi.mock("../api/api", async () =>
@@ -48,7 +50,7 @@ vi.mock("../lib/startDirectory", () => ({ notifyMissingStartDirectory: () => {} 
 
 import { TerminalView } from "./TerminalView";
 
-const sent = () => terminalInput.mock.calls.map((c) => new TextDecoder().decode(c[1] as Uint8Array));
+const sent = () => terminalInput.mock.calls.map((c) => new TextDecoder().decode(c[2] as Uint8Array));
 const show = () =>
   render(
     <I18nextProvider i18n={testI18n}>

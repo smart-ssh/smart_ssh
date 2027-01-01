@@ -548,7 +548,7 @@ pub(crate) fn session_with_ai_provider(
             chat_session_id: AsyncMutex::new(None),
         },
         conn: TransportState {
-            terminal: StdMutex::new(None),
+            terminals: Default::default(),
             status: StdMutex::new(crate::events::ConnectionStatus::Connected),
             pending_action: StdMutex::new(None),
             open_actions: StdMutex::new(Default::default()),
