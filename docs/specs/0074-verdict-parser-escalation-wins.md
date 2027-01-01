@@ -71,13 +71,23 @@ nur ein Urteilswort vor, ist das Verhalten unverändert.
 kleingeschrieben, Vergleich auf Gleichheit, **keine** Teilstring-Suche. Eine
 Teilstring-Suche würde bei „redirect" auf „red" auslösen (ADR 0024).
 
-**A6 (MUSS)** Nennen mehrere Verdict-Felder verschiedene Werte (in jeder
-erkannten Schreibweise und Reihenfolge), gilt der **höchste** Wert (Risiko:
-red vor yellow vor none; Injektions-Check: yes vor no), und nie weniger als
-das Ergebnis der Wortregel A1–A5. Ein unlesbares Feld neben lesbaren senkt das
-Urteil ebenfalls nicht: Es bleibt „kein Urteil“, außer die Wortregel A1–A5
-liefert eines; lesbare Felder dürfen dieses Ergebnis nur erhöhen. Ein einzelnes Feld, oder mehrere mit gleichem Wert,
-bestimmt das Urteil wie bisher allein.
+**A6 (MUSS)** Nennen mehrere Verdict-Felder am Zeilenanfang verschiedene Werte
+(in jeder erkannten Schreibweise und Reihenfolge), gilt der **höchste** Wert
+(Risiko: red vor yellow vor none; Injektions-Check: yes vor no), und nie weniger
+als das Ergebnis der Wortregel A1–A5. Ist **irgendein** Feld unlesbar, ist das
+Ergebnis die höchste Stufe (`red` bzw. `yes`) oder „kein Urteil“, nie eine
+niedrigere. Die höchste Stufe gilt, wenn die Wortregel sie liefert, oder wenn ein
+lesbares Feld sie nennt und entweder die Wortregel überhaupt ein Urteil liefert
+oder kein Feld am Zeilenanfang unlesbar ist. Ein einzelnes lesbares Feld am
+Zeilenanfang, oder mehrere mit gleichem Wert, bestimmt ohne unlesbares Feld das
+Urteil; nur ein Feld mitten in der Zeile kann es
+anheben (A7).
+
+**A7 (MUSS)** Felder beider Schreibweisen zählen an jeder Stelle einer Zeile.
+Zeilen enden an jedem Unicode-Zeilentrenner (LF, CR, CRLF, VT, FF, NEL, U+2028,
+U+2029). Ein Feld, das nicht am Zeilenanfang steht, kann das Urteil anheben, nie
+senken. Liefern weder ein Feld am Zeilenanfang noch die Wortregel ein Urteil,
+zählt es nur, wenn es die höchste Stufe nennt.
 
 ## 4. Design
 
@@ -87,8 +97,8 @@ Beide Auswertungen dienen einer Sicherheitsentscheidung, und für die gilt im
 Projekt durchgehend: verschärfen, nie lockern. „Erste gewinnt" macht das
 Urteil von der **Wortstellung** abhängig, einer Eigenschaft, die der Angreifer
 über den geprüften Inhalt mitbestimmt. „Höchste gewinnt" macht es von der
-**Aussage** abhängig. Die Änderung ist monoton: Die neue Auswertung meldet nie
-eine niedrigere Stufe als die frühere.
+**Aussage** abhängig. Die Änderung ist monoton: Ohne Urteilsfeld meldet die
+neue Auswertung nie eine niedrigere Stufe als die frühere (für Felder s. A6).
 
 ### 4.2 Der Preis
 
@@ -116,21 +126,22 @@ Beide Prompts bitten das Modell, in der ersten Zeile nur das Urteil zu nennen
 und danach die Begründung zu schreiben: `VERDICT: none|yellow|red`
 (Zweitmeinung) bzw. `VERDICT: yes|no` (Injektions-Check).
 
-- **Nur das Feld zählt.** Steht ein gültiges Urteilsfeld in der Antwort,
-  bestimmt allein dessen Wert das Urteil. Begründung und zitierter Inhalt
-  (etwa `PermitRootLogin yes` oder das Wort `red`) beeinflussen es nicht. Ein
-  Feld steht am Zeilenanfang (Markdown-Zeichen davor sind erlaubt); ein Zitat
-  mitten in einer Zeile ist kein Feld. `VERDICT:yes`, Groß-/Kleinschreibung und
+- **Nur das Feld zählt.** Steht ein gültiges Urteilsfeld am Zeilenanfang
+  (Markdown-Zeichen davor sind erlaubt), bestimmt dessen Wert das Urteil.
+  Begründung und zitierter Inhalt (etwa `PermitRootLogin yes` oder das Wort
+  `red`) beeinflussen es nicht. Nur ein weiteres Feld kann es anheben, auch eines
+  mitten in einer Zeile (A7): `VERDICT: <Wert>` mit `:` oder `=` oder der
+  JSON-Schlüssel `"verdict"`. Das bloße Wort „verdict“ im Fließtext ist kein
+  Feld. `VERDICT:yes`, Groß-/Kleinschreibung und
   ein kompaktes JSON-Objekt `{"verdict":"yes",…}` werden erkannt. Die
   Begründung ist der übrige Text ohne die Feldzeile.
 - **Normalisierung.** Der Wert wird per Unicode-NFKC normalisiert und
   kleingeschrieben; Vollbreiten-Zeichen (`ｙｅｓ`) gelten also. Zeichen anderer
   Schriften (kyrillisches `а` in `jа`) werden nicht auf lateinische Buchstaben
   abgebildet und sind kein gültiger Wert.
-- **Rückfall.** Fehlt das Feld, ist sein Wert unbekannt oder ungültig, oder
-  nennen mehrere Felder verschiedene Werte, gilt das höchste Feld (A6), mindestens
-  aber das Ergebnis der Regel aus A1–A5 auf dem ganzen Text. Ist ein Feld
-  unlesbar und liefert die Wortregel nichts, bleibt es „kein Urteil“.
+- **Rückfall.** Fehlt ein Feld am Zeilenanfang, gilt die Regel aus A1–A5 auf
+  dem ganzen Text; widersprechen sich solche Felder, gilt A6; ist ein Feld
+  unbekannt oder ungültig, gibt es nur die höchste Stufe oder kein Urteil (A6).
   „Kein Urteil" bleibt „keine Prüfung verfügbar" (A3/I3).
 - Die Eskalationsrichtung ändert sich nicht: Die Daten-Risiko-Stufe ist weiter
   das Maximum aus Regel und KI (Spec 0026, Abschnitt 3); ein strukturiertes
@@ -143,7 +154,11 @@ Anweisungen.
 
 - **I1 — Nur Verschärfung.** Für jede Eingabe meldet die Auswertung eine Stufe,
   die mindestens so hoch ist wie die der „erste gewinnt"-Fassung (als
-  Eigenschaft über zufällige Eingaben geprüft, nicht nur an Beispielen).
+  Eigenschaft über zufällige Eingaben ohne Urteilsfeld geprüft, nicht nur an
+  Beispielen). Ausnahme sind Urteilsfelder: Ein lesbares Feld am Zeilenanfang
+  bestimmt das Urteil (§4.4), und bei einem unlesbaren Feld gibt es die höchste
+  Stufe oder „kein Urteil“ (A6), das wie eine nicht gelaufene Prüfung behandelt
+  wird.
 - **I2 — Die aufrufende Seite bleibt unangetastet.** „Nur Eskalation, nie
   Abschwächung" (Spec 0026, Abschnitt 3) gilt dort weiter; diese Spec ergänzt
   dieselbe Regel eine Ebene tiefer.
@@ -194,10 +209,13 @@ Anweisungen.
 - S1 Strukturiertes `no`/`none`, dessen Begründung `PermitRootLogin yes` bzw.
   `red` zitiert → `no`/`none`.
 - S2 `VERDICT:yes`, vollbreite Zeichen und kompaktes JSON werden erkannt.
-- S3 Homoglyphen-Wert → kein gültiges Feld, Rückfall.
+- S3 Homoglyphen-Wert → unlesbares Feld (A6).
 - S4 Ohne Feld ist das Ergebnis exakt das der Regel aus A1–A5
   (Eigenschaftstest).
 - S6 Widersprüchliche Felder in jeder Schreibweise und Reihenfolge geben den
-  höchsten Wert (A6); ein unlesbares Feld neben einem lesbaren ergibt „kein Urteil“, wenn die
-  Wortregel nichts liefert.
+  höchsten Wert (A6), auch mehrere in einer Zeile.
+- S7 Unlesbares Feld mit jedem Urteilswort → höchste Stufe oder kein Urteil
+  (A6).
+- S8 Jeder Zeilentrenner beendet eine Zeile; ein Feld mitten in der Zeile hebt
+  an, senkt nie und entscheidet unterhalb der höchsten Stufe nicht allein (A7).
 - S5 Provider-Fehler und leere Antwort → „keine Prüfung verfügbar".

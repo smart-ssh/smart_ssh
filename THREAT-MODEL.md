@@ -388,8 +388,10 @@ provider (e.g. Ollama on `127.0.0.1`): then nothing leaves your machine
   stored for that reason
   ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §3). When an
   answer of the second opinion or the injection check names several verdict
-  fields with different values, the highest one wins; the parser can only
-  raise the verdict ([Spec 0074](docs/specs/0074-verdict-parser-escalation-wins.md), A6).
+  fields with different values, the highest one wins. With an unreadable field
+  the result is the highest level or no verdict, and a field inside a line can
+  only raise the result
+  ([Spec 0074](docs/specs/0074-verdict-parser-escalation-wins.md), A6, A7).
 - **File reads and writes by the AI** appear in activity events as path, size, SHA-256
   and (for writes) backup path only — never the file content or a diff. Paths
   are redacted like command text. A SHA-256 of very short or low-entropy

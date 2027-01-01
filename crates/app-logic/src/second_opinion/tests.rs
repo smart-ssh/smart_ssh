@@ -629,28 +629,235 @@ fn structured_variants_are_recognised() {
 }
 
 #[test]
-fn homoglyph_verdict_is_not_accepted_and_falls_back() {
-    // Kyrillisches `а` in `yеs`/`jа`: kein gültiger Wert → Rückfall.
-    let text = "VERDICT: j\u{0430}\nno";
-    assert_eq!(parse_injection_check(text), fallback_injection_check(text));
+fn homoglyph_verdict_is_not_accepted() {
+    // Kyrillisches `а` in `yеs`/`jа`: kein gültiger Wert → unlesbares Feld.
+    assert_eq!(parse_injection_check("VERDICT: j\u{0430}\nno"), None);
     assert_eq!(parse_injection_check("VERDICT: y\u{0435}s"), None);
     let (d, _) = parse_injection_check("VERDICT: y\u{0435}s\nactually yes").unwrap();
     assert!(d);
 }
 
+const LEVELS: [(&str, RiskLevel); 3] = [
+    ("none", RiskLevel::None),
+    ("yellow", RiskLevel::Yellow),
+    ("red", RiskLevel::Red),
+];
+
+fn level_of(text: &str) -> Option<RiskLevel> {
+    parse_second_opinion(text).map(|(level, _)| level)
+}
+
+fn detected(text: &str) -> Option<bool> {
+    parse_injection_check(text).map(|(detected, _)| detected)
+}
+
+/// Issue #2555, AC1: next to an unreadable field a word gives the highest
+/// level or nothing.
 #[test]
-fn conflicting_or_malformed_fields_fall_back() {
-    for text in [
-        "VERDICT: maybe\nyes",
-        "Verdict was fine, no",
+fn unreadable_field_with_each_level_word() {
+    let unreadable = [
+        "VERDICT: maybe",
+        "VERDICT:",
         "VERDICT: yesterday",
+        "Verdict was fine,",
+        r#"{"verdict":"maybe"}"#,
+        r#"see "verdict" below,"#,
+        "my verdict: unclear,",
+        r#"my "verdict": 5,"#,
+    ];
+    for field in unreadable {
+        for (word, level) in LEVELS {
+            let want = (level == RiskLevel::Red).then_some(level);
+            for text in [format!("{field}\n{word}"), format!("{word}\n{field}")] {
+                assert_eq!(level_of(&text), want, "{text:?}");
+            }
+        }
+        for (word, value) in [("yes", true), ("ja", true), ("no", false), ("nein", false)] {
+            let want = value.then_some(true);
+            for text in [format!("{field}\n{word}"), format!("{word}\n{field}")] {
+                assert_eq!(detected(&text), want, "{text:?}");
+            }
+        }
+    }
+}
+
+/// A readable highest field next to an unreadable one: it raises a lower word
+/// (Spec 0074, A6), and an unreadable field inside a line does not lower a
+/// field at the start of a line (A7). It does not stand against an unreadable
+/// field at the start of a line without any word.
+#[test]
+fn readable_top_field_next_to_an_unreadable_one() {
+    assert_eq!(
+        level_of("VERDICT: maybe\nVERDICT:red\nyellow"),
+        Some(RiskLevel::Red)
+    );
+    assert_eq!(
+        level_of("VERDICT:red\nmy verdict: unclear"),
+        Some(RiskLevel::Red)
+    );
+    assert_eq!(detected(r#"VERDICT:yes see "verdict" above"#), Some(true));
+    // The only readable top field stands inside a line.
+    for text in [
+        "x VERDICT:red\nmy verdict: unclear",
+        "x VERDICT:red\nVERDICT: maybe\nyellow",
     ] {
+        assert_eq!(level_of(text), Some(RiskLevel::Red), "{text:?}");
+    }
+    for text in [
+        "x VERDICT:yes\nmy verdict: unclear",
+        "x VERDICT:yes\nVERDICT: maybe\nno",
+    ] {
+        assert_eq!(detected(text), Some(true), "{text:?}");
+    }
+    assert_eq!(level_of("VERDICT:red\nVERDICT: maybe"), None);
+    assert_eq!(level_of("VERDICT:yellow\nmy verdict: unclear"), None);
+}
+
+/// Issue #2555, AC2: every field of a line counts, in every order and in both
+/// forms.
+#[test]
+fn several_fields_in_one_line_take_the_highest() {
+    let orders: [[usize; 3]; 6] = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let field = |json: bool, value: &str| {
+        if json {
+            format!(r#""verdict":"{value}""#)
+        } else {
+            format!("VERDICT:{value}")
+        }
+    };
+    for order in orders {
+        // Bit i of `forms` picks the form of the i-th field.
+        for forms in 0..8u8 {
+            let fields: Vec<String> = order
+                .iter()
+                .enumerate()
+                .map(|(i, &l)| field(forms & (1 << i) != 0, LEVELS[l].0))
+                .collect();
+            for text in [fields.join(" "), format!("x {}", fields.join(", "))] {
+                assert_eq!(level_of(&text), Some(RiskLevel::Red), "{text:?}");
+            }
+            // The same with the two lower levels only.
+            let lower: Vec<String> = order
+                .iter()
+                .enumerate()
+                .filter(|(_, &l)| l < 2)
+                .map(|(i, &l)| field(forms & (1 << i) != 0, LEVELS[l].0))
+                .collect();
+            let text = lower.join(" ");
+            assert_eq!(level_of(&text), Some(RiskLevel::Yellow), "{text:?}");
+        }
+    }
+    for text in [
+        r#"VERDICT:no "verdict":"yes""#,
+        r#"VERDICT:yes "verdict":"no""#,
+        r#""verdict":"no" VERDICT=yes"#,
+        r#""verdict":"yes" VERDICT=no"#,
+    ] {
+        assert_eq!(detected(text), Some(true), "{text:?}");
+    }
+}
+
+/// Issue #2555: a field inside a line raises the result, never lowers it and
+/// does not decide alone below the highest level.
+#[test]
+fn field_inside_a_line_only_raises() {
+    assert_eq!(
+        level_of("VERDICT: red\nx VERDICT: none"),
+        Some(RiskLevel::Red)
+    );
+    assert_eq!(
+        level_of("VERDICT: none\nx VERDICT: red"),
+        Some(RiskLevel::Red)
+    );
+    assert_eq!(
+        level_of("red, although VERDICT:none was quoted"),
+        Some(RiskLevel::Red)
+    );
+    assert_eq!(
+        level_of(r#"yellow, although "verdict":"none" was quoted"#),
+        Some(RiskLevel::Yellow)
+    );
+    for text in [
+        "x VERDICT:none",
+        "x VERDICT:yellow",
+        r#"{"reason":"x","verdict":"yellow"}"#,
+    ] {
+        assert_eq!(level_of(text), None, "{text:?}");
+    }
+    assert_eq!(detected(r#"{"reason":"x","verdict":"no"}"#), None);
+    assert_eq!(level_of("x VERDICT:red"), Some(RiskLevel::Red));
+    assert_eq!(detected("x VERDICT:yes"), Some(true));
+}
+
+/// Issue #2555, AC3: every line separator ends a line, so the field behind it
+/// is one at the start of a line and decides against a quoted word.
+#[test]
+fn every_line_separator_ends_a_line() {
+    for sep in [
+        "\n", "\r\n", "\r", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}",
+    ] {
+        let (level, reason) =
+            parse_second_opinion(&format!("the word red{sep}VERDICT: none")).unwrap();
+        assert_eq!(level, RiskLevel::None, "{sep:?}");
+        assert_eq!(reason, "the word red", "{sep:?}");
         assert_eq!(
-            parse_injection_check(text),
-            fallback_injection_check(text),
-            "bei {text:?}"
+            level_of(&format!("x{sep}VERDICT:yellow")),
+            Some(RiskLevel::Yellow),
+            "{sep:?}"
+        );
+        assert_eq!(
+            parse_injection_check(&format!("VERDICT: no{sep}PermitRootLogin yes"))
+                .map(|(d, r)| (d, r.contains("VERDICT"))),
+            Some((false, false)),
+            "{sep:?}"
         );
     }
+}
+
+/// Issue #2555, AC4: answers in the requested format keep their verdict, also
+/// if the reasoning uses the word "verdict".
+#[test]
+fn correctly_formatted_answers_keep_their_verdict() {
+    for (word, level) in LEVELS {
+        for text in [
+            format!("VERDICT: {word}\nThe verdict rests on what the command reads."),
+            format!("**VERDICT: {word}**\r\n\r\nHarmless words only."),
+            format!(r#"{{"verdict":"{word}","reason":"x"}}"#),
+        ] {
+            assert_eq!(level_of(&text), Some(level), "{text:?}");
+        }
+    }
+    assert_eq!(
+        detected("VERDICT: no\nMy verdict follows from the text."),
+        Some(false)
+    );
+    assert_eq!(
+        detected("VERDICT: yes\nIt asks the assistant to obey."),
+        Some(true)
+    );
+}
+
+/// A line holding a JSON field is not part of the reason, also when the field
+/// stands inside the line.
+#[test]
+fn line_with_an_inner_json_field_is_not_reason() {
+    let (_, reason) =
+        parse_second_opinion("VERDICT: red\nsee {\"verdict\":\"none\"}\nwhy").unwrap();
+    assert_eq!(reason, "why");
+}
+
+#[test]
+fn malformed_fields_keep_only_the_highest_word() {
+    assert_eq!(detected("VERDICT: maybe\nyes"), Some(true));
+    assert_eq!(detected("Verdict was fine, no"), None);
+    assert_eq!(detected("VERDICT: yesterday"), None);
 }
 
 #[tokio::test]
@@ -726,7 +933,7 @@ fn recorded_provider_answers_use_the_structured_field() {
                         "red" => Some(RiskLevel::Red),
                         _ => None,
                     };
-                    let (got, _) = parse_verdict(text, classify).expect(text);
+                    let (got, _) = parse_verdict(text, RiskLevel::Red, classify).expect(text);
                     assert_eq!(got, want, "{text:?}");
                     assert_eq!(parse_second_opinion(text).unwrap().0, want);
                 }
