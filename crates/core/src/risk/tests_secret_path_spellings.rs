@@ -408,7 +408,10 @@ fn test_long_parent_steps_do_not_stall() {
 /// A value that starts with `-` is a path all the same.
 #[test]
 fn test_value_starting_like_an_option_is_joined() {
-    assert_all_found(&["cd ~/.kube && cat if=-/../config"]);
+    assert_all_found(&[
+        "cd ~/.kube && cat if=-/../config",
+        "cd ~/.kube && cat --file=-/../config",
+    ]);
 }
 
 /// A relative path with a process directory in it stays a relative path.
@@ -433,6 +436,9 @@ fn test_output_globs_and_numbers_by_path_structure() {
         "cp .env /d*/x/2",
         "cd $X && cp .env 1",
         "cd - && cp .env 2",
+        "cp .env /d?v/fd/?",
+        "cp .env /pr?c/self/fd/?",
+        "cd /proc && cp /etc/shadow ~+/1/mem",
     ]);
     for command in ["cp .env /tmp/?", "cp .env $X/backup", "cp .env ../*"] {
         assert_eq!(secret_path_read_reason(command), None, "{command}");
@@ -451,6 +457,7 @@ fn test_spellings_of_the_process_directory_behind_the_descriptors() {
         "cd /dev/fd && cat ../environ",
         "cd /dev && cat fd/../environ",
         "cd /dev//fd/.. && cat environ",
+        "cd /dev && cat fd/../cwd/config",
     ]);
 }
 
@@ -464,6 +471,8 @@ fn test_quoted_operator_characters_are_part_of_the_path() {
         "cat '/home/u/.kube/(a)/../config'",
         "cat '/home/u/.kube/a>b/../config'",
         "tar c '/home/u/.ssh/a;b/..'",
+        // Only the directory check sees this one, no file pattern.
+        "tar c '/home/u/.aws/a;b/..'",
     ]);
 }
 

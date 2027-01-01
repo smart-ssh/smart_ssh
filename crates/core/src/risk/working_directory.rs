@@ -168,7 +168,7 @@ fn glob_matches_output(path: &str, budget: &WorkBudget) -> bool {
 }
 
 /// Matches an output glob by the structure of the path: `/dev/stdout`,
-/// `/dev/stderr`, a terminal, anything in the descriptor or terminal
+/// `/dev/stderr`, a terminal, a numbered entry of the descriptor or terminal
 /// directory, and a descriptor below any form of `/proc/<process>`. Leading
 /// parent steps may lead to the root.
 fn glob_names_output(path: &str) -> bool {
