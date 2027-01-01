@@ -604,7 +604,12 @@ HTTP client
 connection pauses and shows the fingerprint until you confirm it. A changed
 host key is a hard stop with a strong warning; for a host with stored keys,
 a key of another type counts as changed, never as unknown, and the warning
-names the stored keys. If the stored keys cannot be reloaded after a backup
+names the stored keys. Your answer is stored only if the stored keys still give
+the finding the dialog showed (they can change while it is open, e.g. by a
+backup import): the connect flow compares and writes in one database
+transaction and otherwise asks again. Each question is its own dialog, and its
+trust button is disabled for 500 ms, so a double click cannot answer a question
+nobody has read. If the stored keys cannot be reloaded after a backup
 import, every host is refused (never shown as unknown) and exports, safety
 backups and the start of an import (preview, also into empty data) are refused,
 until the app restarts. Algorithms of stored keys are

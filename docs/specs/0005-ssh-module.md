@@ -183,6 +183,9 @@ der Server ein Host-Zertifikat, zählt der darin enthaltene Schlüssel.
   bleiben nebeneinander bestehen. Ein Schlüssel eines neuen Algorithmus für
   einen bekannten Host kommt nur über „Trotzdem vertrauen" in diesem
   Warndialog hinzu.
+- Gespeichert wird nur, wenn die bekannten Schlüssel beim Speichern noch das
+  ergeben, was der Dialog gezeigt hat; sonst wird erneut gefragt bzw. erneut
+  getestet (Spec 0100, A11).
 
 **6.5 Wo die Abfrage erscheint.** Dieselbe Abfrage erscheint bei jedem
 Verbindungsaufbau: aus der Serverliste, bei „Verbindung testen" im Server-Formular

@@ -207,7 +207,7 @@ describe.each(branches)("HostKeyDialog ($name)", ({ event, role, rejectLabel, tr
     expect(onDecisionTrust).toHaveBeenCalledWith({ decision: "trust" });
   });
 
-  it("T13: „vertrauen“ ist erst nach der Wartezeit bedienbar, auch mit der Tastatur (A8.1)", () => {
+  it("T13: „vertrauen“ ist erst nach der Wartezeit bedienbar, auch mit der Tastatur (A9)", () => {
     vi.useFakeTimers();
     try {
       const onDecision = vi.fn();

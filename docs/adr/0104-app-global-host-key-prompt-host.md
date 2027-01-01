@@ -37,6 +37,9 @@ Abfrage wird verpasst.
    (`clearHostKeyPrompt()` / `subscribeHostKeyPromptClear()`, Bus-Muster
    wie `toastBus.ts`). `ServerList.performConnect` ruft im `finally`
    `clearHostKeyPrompt()` und behält so das bisherige Verhalten.
+   **Überholt durch Issue #2557:** `hostKeyPromptBus.ts` ist entfernt; er
+   schloss auch die Abfrage eines anderen Verbindungsaufbaus. Das Ende meldet
+   allein das Backend (ADR 0108).
 6. Eine Abfrage zu einem vom Backend ausgelösten Verbindungsaufbau, die das
    Backend bereits per Timeout abgelehnt hat, bleibt sichtbar, bis der
    Nutzer entscheidet; die Entscheidung scheitert dann mit einem
