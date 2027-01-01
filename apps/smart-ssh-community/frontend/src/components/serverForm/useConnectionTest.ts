@@ -99,9 +99,13 @@ export function useConnectionTest({ serverId, buildInput, setError }: Options) {
   const handleTrustAndRetest = async () => {
     if (testResult?.kind !== "hostKeyUnknown" && testResult?.kind !== "hostKeyMismatch") return;
     const { host: h, port: p, rawKey } = testResult;
+    const expected =
+      testResult.kind === "hostKeyMismatch" ? testResult.expectedFingerprint : null;
     setPendingHostKey(null);
     try {
-      await trustHostKey(h, p, rawKey);
+      // Nothing is stored if the known keys changed since the dialog appeared;
+      // the new test then shows the current question.
+      await trustHostKey(h, p, rawKey, expected);
       await runTest();
     } catch (err) {
       setError(commandErrorText(t, err));

@@ -31,6 +31,7 @@ test("host key prompt: shows the key, accepts nothing without a click, Reject le
 
   const reject = dialog.getByRole("button", { name: "Reject", exact: true });
   const trust = dialog.getByRole("button", { name: "Trust", exact: true });
+  await expect(trust).toBeEnabled();
   await expectUsable(reject);
   await expectUsable(trust);
   // Both decisions are reachable by keyboard inside the dialog.
@@ -79,6 +80,7 @@ test("host key prompt: a changed key shows both fingerprints, accepts nothing wi
 
   const cancel = dialog.getByRole("button", { name: "Cancel Connection", exact: true });
   const trustAnyway = dialog.getByRole("button", { name: "Trust Anyway", exact: true });
+  await expect(trustAnyway).toBeEnabled();
   await expectUsable(cancel);
   await expectUsable(trustAnyway);
   await expectReachableByTab(page, trustAnyway, { maxPresses: 4 });
@@ -94,4 +96,24 @@ test("host key prompt: a changed key shows both fingerprints, accepts nothing wi
   const snapshot = (await page.evaluate(() => window.__e2e!.snapshot())) as { sessions: unknown[] };
   expect(snapshot.sessions).toEqual([]);
   await expect(page.locator("form textarea")).toHaveCount(0);
+});
+
+// Issue #2557: Trust is enabled a moment after the dialog appears.
+test("host key prompt: Trust works with the keyboard once it is enabled", async ({ app }) => {
+  await app.launch({
+    settings: { ...ACKNOWLEDGED },
+    servers: [server({ id: "s-new", name: "fresh-host", host: "fresh.example.test" })],
+    hostKeys: { "s-new": { kind: "unknown", fingerprint: FINGERPRINT, keyType: "ssh-ed25519" } },
+  });
+  const page = app.page;
+  await page.getByRole("button", { name: /^fresh-host\b/ }).click();
+  const dialog = page.getByRole("dialog");
+  const trust = dialog.getByRole("button", { name: "Trust", exact: true });
+  await expect(trust).toBeEnabled();
+  await page.keyboard.press("Tab");
+  await expect(trust).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  const decisions = await app.calls("confirm_host_key");
+  expect(decisions.map((d) => d.args.decision)).toEqual([{ decision: "trust" }]);
 });

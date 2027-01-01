@@ -381,14 +381,22 @@ pub async fn test_connection(
 /// 0007) braucht `test_connection` dafür keine wartende Session/
 /// `oneshot`-Bestätigung — es ist ein einzelner, synchroner
 /// Vertrauens-Eintrag, danach ist der Aufruf fertig.
+///
+/// `expected_fingerprint` is the one the dialog showed as known (`None` for an
+/// unknown host). If the stored keys no longer give that finding, nothing is
+/// stored; the caller tests again, which shows the current one.
 #[tauri::command]
 pub async fn trust_host_key(
     state: State<'_, AppState>,
     host: String,
     port: u16,
     raw_key: Vec<u8>,
+    expected_fingerprint: Option<String>,
 ) -> CommandResult<()> {
-    state.host_key_store.trust(&host, port, &raw_key)?;
+    let shown = app_logic::host_key_store::shown_decision(&raw_key, expected_fingerprint);
+    state
+        .host_key_store
+        .trust_if_unchanged(&host, port, &raw_key, &shown)?;
     Ok(())
 }
 
@@ -1001,5 +1009,55 @@ mod local_server_tests {
         assert!(reject_local_jump_host(Some(LOCAL_SERVER_ID)).is_err());
         assert!(reject_local_jump_host(Some(ServerId::new())).is_ok());
         assert!(reject_local_jump_host(None).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod trust_host_key_tests {
+    use ssh_manager_core::ssh::HostKeyDecision;
+    use tauri::Manager as _;
+
+    use super::*;
+    use crate::first_run_notice::test_support::{lock_async, test_app};
+
+    /// Issue #2557: the "test connection" dialog showed a first contact, but
+    /// the host got another key meanwhile: the shown key is not stored.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_trust_host_key_stores_only_for_the_shown_finding() {
+        let _guard = lock_async().await;
+        let app = test_app();
+        let (mut state, dir, _server) =
+            crate::commands::connect::tests_flow::app_state_for_tests().await;
+        state.host_key_store =
+            std::sync::Arc::new(app_logic::test_support::database_host_keys(dir.path()).await);
+        app.manage(state);
+        let key = |data: &[u8]| [&[0, 0, 0, 11][..], b"ssh-ed25519", data].concat();
+        let state = app.state::<AppState>();
+
+        state
+            .host_key_store
+            .trust("h.invalid", 22, &key(b"imported"))
+            .unwrap();
+        trust_host_key(app.state(), "h.invalid".into(), 22, key(b"shown"), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            state
+                .host_key_store
+                .check("h.invalid", 22, &key(b"imported")),
+            HostKeyDecision::Trusted,
+            "the stored key stays"
+        );
+
+        trust_host_key(app.state(), "new.invalid".into(), 22, key(b"shown"), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            state
+                .host_key_store
+                .check("new.invalid", 22, &key(b"shown")),
+            HostKeyDecision::Trusted,
+            "a first contact that still holds is stored"
+        );
     }
 }

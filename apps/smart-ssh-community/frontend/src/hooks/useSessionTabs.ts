@@ -39,7 +39,6 @@ import {
   onMcpActionTabRequested,
 } from "../api/events";
 import { forgetChatSessionId, setChatSessionId } from "../lib/chatSessionIds";
-import { clearHostKeyPrompt } from "../buses/hostKeyPromptBus";
 import type {
   ConnectStepRecord,
   ConnectStepSnapshot,
@@ -471,8 +470,6 @@ export function useSessionTabs() {
             : t,
         ),
       );
-    } finally {
-      clearHostKeyPrompt();
     }
   };
 

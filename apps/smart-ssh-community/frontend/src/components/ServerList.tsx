@@ -190,9 +190,7 @@ function KeyFileMissingNote({ path }: { path: string }) {
  * Die Host-Key-Abfrage (`host-key-verification-needed`) zeigt nicht diese
  * Liste, sondern das stets gemountete `HostKeyPromptHost` an der
  * `App`-Wurzel (Issue #12 / ADR 0104) — diese Liste ist bei aktivem
- * "Verwalten"-/"Filter-Regeln"-Tab nicht gemountet. Endet ein `connect()`,
- * schließt `useSessionTabs` eine evtl. noch offene Abfrage
- * (`clearHostKeyPrompt()`).
+ * "Verwalten"-/"Filter-Regeln"-Tab nicht gemountet.
  */
 export function ServerList({
   onStartConnect,

@@ -337,17 +337,32 @@ impl SqliteSecurityStore {
         algorithm: &str,
         raw_key: &[u8],
     ) -> PersistenceResult<()> {
-        sqlx::query(
-            "INSERT INTO known_host_keys (host, port, algorithm, raw_key) VALUES (?, ?, ?, ?) \
-             ON CONFLICT(host, port, algorithm) DO UPDATE SET raw_key = excluded.raw_key",
-        )
-        .bind(host)
-        .bind(i64::from(port))
-        .bind(algorithm)
-        .bind(raw_key)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        let mut conn = self.pool.acquire().await?;
+        upsert_host_key_in(&mut conn, host, port, algorithm, raw_key).await
+    }
+
+    /// Like [`Self::upsert_host_key`], but only if `still_valid` accepts the
+    /// keys stored for `host` and `port`. Reading, deciding and writing share
+    /// one write transaction (`BEGIN IMMEDIATE`), so no other writer gets in
+    /// between. Returns whether the key was written, and the keys that were
+    /// read.
+    pub async fn upsert_host_key_if(
+        &self,
+        host: &str,
+        port: u16,
+        algorithm: &str,
+        raw_key: &[u8],
+        still_valid: impl FnOnce(&[HostKeyRecord]) -> bool + Send,
+    ) -> PersistenceResult<(bool, Vec<HostKeyRecord>)> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut stored = host_keys_in(&mut tx).await?;
+        stored.retain(|(h, p, _, _)| h == host && *p == port);
+        let write = still_valid(&stored);
+        if write {
+            upsert_host_key_in(&mut tx, host, port, algorithm, raw_key).await?;
+        }
+        tx.commit().await?;
+        Ok((write, stored))
     }
 
     /// Replaces every trusted key with `records` in one transaction.
@@ -446,6 +461,21 @@ impl SqliteSecurityStore {
         )
     }
 
+    /// [`Self::upsert_host_key_if`] for synchronous callers.
+    pub fn upsert_host_key_if_blocking(
+        &self,
+        host: &str,
+        port: u16,
+        algorithm: &str,
+        raw_key: &[u8],
+        still_valid: impl FnOnce(&[HostKeyRecord]) -> bool + Send,
+    ) -> PersistenceResult<(bool, Vec<HostKeyRecord>)> {
+        crate::runtime_bridge::block_on_io(
+            &self.handle,
+            self.upsert_host_key_if(host, port, algorithm, raw_key, still_valid),
+        )
+    }
+
     /// [`Self::migration_state`] for synchronous callers.
     pub fn migration_state_blocking(&self) -> PersistenceResult<SecurityMigrationState> {
         crate::runtime_bridge::block_on_io(&self.handle, self.migration_state())
@@ -463,6 +493,28 @@ impl SqliteSecurityStore {
     }
 }
 
+/// Stores `raw_key` on the caller's connection, replacing the key of the same
+/// host, port and algorithm.
+async fn upsert_host_key_in(
+    conn: &mut sqlx::SqliteConnection,
+    host: &str,
+    port: u16,
+    algorithm: &str,
+    raw_key: &[u8],
+) -> PersistenceResult<()> {
+    sqlx::query(
+        "INSERT INTO known_host_keys (host, port, algorithm, raw_key) VALUES (?, ?, ?, ?) \
+         ON CONFLICT(host, port, algorithm) DO UPDATE SET raw_key = excluded.raw_key",
+    )
+    .bind(host)
+    .bind(i64::from(port))
+    .bind(algorithm)
+    .bind(raw_key)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Replaces every trusted key with `records` on the caller's connection, so
 /// the caller decides what shares the transaction (a backup import).
 pub(crate) async fn replace_host_keys_in(
@@ -473,16 +525,7 @@ pub(crate) async fn replace_host_keys_in(
         .execute(&mut *conn)
         .await?;
     for (host, port, algorithm, raw_key) in records {
-        sqlx::query(
-            "INSERT INTO known_host_keys (host, port, algorithm, raw_key) VALUES (?, ?, ?, ?) \
-             ON CONFLICT(host, port, algorithm) DO UPDATE SET raw_key = excluded.raw_key",
-        )
-        .bind(host)
-        .bind(i64::from(*port))
-        .bind(algorithm)
-        .bind(raw_key)
-        .execute(&mut *conn)
-        .await?;
+        upsert_host_key_in(conn, host, *port, algorithm, raw_key).await?;
     }
     Ok(())
 }

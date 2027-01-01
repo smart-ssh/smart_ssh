@@ -42,6 +42,8 @@ Unverändert: `trust_host_key`,
 rein informativ und kann keine Vertrauensentscheidung auslösen oder
 beschleunigen. `ServerList` schließt die Abfrage weiterhin zusätzlich über
 `hostKeyPromptBus`, wenn sein eigener `connect()` endet (ADR 0104, Punkt 5).
+**Überholt durch Issue #2557:** dieser zusätzliche Weg ist entfernt; die
+Abfrage schließt allein auf das Ende-Ereignis mit passender Kennung.
 
 ## Abgewogene Alternativen
 

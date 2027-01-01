@@ -86,6 +86,34 @@ löst keine zweite aus.
 **A7 Fokus zurück.** Nach der Entscheidung kehrt der Fokus auf das Element
 zurück, das ihn vor dem Öffnen hatte, sofern es noch existiert.
 
+**A9 Vertrauen erst nach kurzer Wartezeit.** Die vertrauende Schaltfläche ist
+nach dem Erscheinen einer Abfrage 500 ms lang deaktiviert, in beiden Zweigen,
+für Maus wie Tastatur. So kann ein Klick, der etwas anderem galt (etwa die
+zweite Hälfte eines Doppelklicks), keinem ungelesenen Schlüssel vertrauen.
+Ablehnen und Escape wirken sofort.
+
+**A10 Jede Abfrage steht für sich.** Ersetzt eine neue Abfrage die angezeigte
+(andere Sitzung oder neue Abfrage derselben Sitzung), erscheint ein neuer
+Dialog: A2 und A9 beginnen von vorn, und ein Klick, der der ersetzten Abfrage
+galt, beantwortet die neue nicht.
+
+**A11 Vor dem Speichern wird erneut geprüft.** Bei „vertrauen" wird der
+Schlüssel nur gespeichert, wenn der Vergleich mit den bekannten Schlüsseln
+noch dasselbe ergibt, was der Dialog gezeigt hat; die bekannten Schlüssel
+können sich ändern, während er offen ist (etwa durch den Import eines
+Backups). Sonst wird nichts gespeichert:
+- Beim Verbindungsaufbau erscheint eine neue Abfrage mit dem aktuellen Stand
+  (zum Beispiel „geändert" statt „unbekannt"), mit eigener Bestätigungsfrist.
+- Beim Verbindungstest läuft der Test erneut und zeigt den aktuellen Stand.
+
+Ist genau der angebotene Schlüssel inzwischen schon vertraut, wird nicht erneut
+gefragt. Lassen sich die bekannten Schlüssel nicht mehr laden, scheitert die
+Verbindung; es wird weder gespeichert noch neu gefragt.
+
+**A12 Ende eines Verbindungsaufbaus.** Endet ein Verbindungsaufbau, schließt
+sich nur seine eigene Abfrage. Die Abfrage eines anderen, noch laufenden
+Aufbaus bleibt stehen.
+
 ## 3. Sicherheitszusagen
 
 - **Abbruch lehnt ab, er gewährt nie.** Escape, Fokusverlust,
@@ -94,12 +122,15 @@ zurück, das ihn vor dem Öffnen hatte, sofern es noch existiert.
   abgelehnt (Verbindung scheitert mit `SSH_HOST_KEY_CONFIRM_TIMEOUT`).
 - **Die sichere Wahl ist die bequemste.** Der Anfangsfokus liegt auf der
   ablehnenden Schaltfläche (A2).
+- **Vertraut wird nur dem, was gezeigt wurde.** Die Antwort gilt allein der
+  angezeigten Abfrage (A9, A10), und gespeichert wird nur, solange deren
+  Befund noch stimmt (A11).
 - Filter, Redaction und Credentials sind von diesem Verhalten nicht berührt.
 
 ## 4. Prüffälle
 
-Die Komponententests verweisen mit diesen Kennungen auf die Anforderungen;
-jeder Fall läuft für beide Zweige.
+Die Tests verweisen mit diesen Kennungen auf die Anforderungen. Die
+Komponententests zu T1 bis T13 laufen für beide Zweige.
 
 - **T1** Ansage (A1).
 - **T2** Anfangsfokus, auch nach Ereignis- und Zweigwechsel (A2).
@@ -118,6 +149,15 @@ jeder Fall läuft für beide Zweige.
   StrictMode (A7).
 - **T12** Escape nach überlappendem Ereigniswechsel gilt dem neuen Ereignis
   (A4). Die Kennung T11 wird nicht verwendet.
+- **T13** „Vertrauen" ist erst nach der Wartezeit bedienbar, auch mit der
+  Tastatur; „ablehnen" sofort (A9).
+- **T14** Eine zweite Abfrage trifft zwischen zwei Klicks ein und wird nicht
+  beantwortet (A10).
+- **T15** Während der Abfrage ersetzte bekannte Schlüssel: Der gezeigte
+  Schlüssel wird nicht gespeichert, der Nutzer wird erneut gefragt; der
+  gewöhnliche Erstkontakt speichert wie bisher (A11).
+- **T16** Zwei parallele Aufbauten: Endet einer, bleibt die Abfrage des anderen
+  (A12).
 
 ## 5. Grenzen
 

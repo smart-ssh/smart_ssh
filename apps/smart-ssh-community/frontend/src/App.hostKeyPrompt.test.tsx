@@ -230,6 +230,13 @@ async function expectVisibleFocusedDialog(
   return { dialog, reject };
 }
 
+/** The trust button once the delay after the question has passed. */
+async function enabledTrust() {
+  const trust = await screen.findByRole("button", { name: "Vertrauen" });
+  await waitFor(() => expect(trust).toBeEnabled(), { timeout: 5000 });
+  return trust;
+}
+
 describe("App host key prompt in every tab state (Issue #12)", () => {
   it.each([
     { tabLabel: "Verwalten", viewTestId: "management-view", inputLabel: "server name" },
@@ -325,7 +332,7 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
     await waitFor(() => expect(subscribers.size).toBe(1));
 
     emitHostKey(events[0]);
-    fireEvent.click(await screen.findByRole("button", { name: "Vertrauen" }));
+    fireEvent.click(await enabledTrust());
 
     await waitFor(() =>
       expect(confirmHostKey).toHaveBeenCalledWith(sessionId, expect.any(Number), { decision: "trust" }),
@@ -347,7 +354,7 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
     await waitFor(() => expect(subscribers.size).toBe(1));
 
     emitHostKey(events[0]);
-    fireEvent.click(await screen.findByRole("button", { name: "Vertrauen" }));
+    fireEvent.click(await enabledTrust());
 
     await waitFor(() =>
       expect(confirmHostKey).toHaveBeenCalledWith(sessionId, events[0].promptId, {
@@ -373,7 +380,7 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
     await waitFor(() => expect(subscribers.size).toBe(1));
 
     emitHostKey(events[0]);
-    const trustOld = await screen.findByRole("button", { name: "Vertrauen" });
+    const trustOld = await enabledTrust();
     // Inside one act() the newer event is not rendered yet when the click on
     // the old dialog runs, so the handler still holds the old prompt.
     await act(async () => {
@@ -396,7 +403,7 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
     );
   });
 
-  it("clears the prompt when the ServerList connect that requested it settles", async () => {
+  it("leaves closing the prompt to the backend's end event, also when a connect settles", async () => {
     vi.mocked(listServers).mockResolvedValue([remoteServer()]);
     let rejectConnect: ((err: unknown) => void) | null = null;
     vi.mocked(connect).mockImplementation(
@@ -415,7 +422,10 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
     await act(async () => {
       rejectConnect?.({ code: null, message: "Verbindung fehlgeschlagen" });
     });
+    // The frontend does not know whose question is shown; only the backend does.
+    expect(screen.getByRole("alertdialog")).toBeVisible();
 
+    emitHostKeyEnded({ sessionId, promptId: events[1].promptId, reason: "abandoned" });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(confirmHostKey).not.toHaveBeenCalled();
   });

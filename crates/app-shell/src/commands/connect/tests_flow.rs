@@ -135,9 +135,11 @@ impl Connector for ScriptedConnector {
 
 struct NoHostKeys;
 impl HostKeyStore for NoHostKeys {
-    fn check(&self, _host: &str, _port: u16, key: &[u8]) -> HostKeyDecision {
+    // The finding of `pending_unknown`: a store that disagrees with the prompt
+    // makes the connect ask again.
+    fn check(&self, _host: &str, _port: u16, _key: &[u8]) -> HostKeyDecision {
         HostKeyDecision::Unknown {
-            fingerprint: format!("{}", key.len()),
+            fingerprint: "SHA256:x".to_string(),
         }
     }
     fn trust(&self, _host: &str, _port: u16, _key: &[u8]) -> Result<(), SshError> {

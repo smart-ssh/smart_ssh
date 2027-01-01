@@ -118,6 +118,8 @@ test("host key dialog: Escape rejects, Tab cycles Trust and Reject inside the di
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: "Reject", exact: true })).toBeFocused();
+  // Trust joins the Tab order once its delay has passed.
+  await expect(dialog.getByRole("button", { name: "Trust", exact: true })).toBeEnabled();
   const stops = await walkTabOrder(page, 2);
   expect(stops.map((s) => s.name)).toEqual(["Trust", "Reject"]);
   expect(stops.filter((s) => !s.indicator).map((s) => s.name)).toEqual([]);
@@ -192,6 +194,30 @@ test("screenshots of the host key dialog", async ({ app }) => {
     hostKeys: { "s-new": { kind: "unknown", fingerprint: "SHA256:abc", keyType: "ssh-ed25519" } },
   });
   await app.page.getByRole("button", { name: /^fresh-host\b/ }).click();
-  await expect(app.page.getByRole("dialog")).toBeVisible();
+  await expect(app.page.getByRole("button", { name: "Trust", exact: true })).toBeEnabled();
   await captureScreen(app.page, "host-key-unknown");
+});
+
+test("screenshots of the host key dialog before Trust is enabled", async ({ app }) => {
+  test.skip(!process.env.SCREENSHOT_LABEL, "only when SCREENSHOT_LABEL is set");
+  if (process.env.SCREENSHOT_SCHEME === "dark") await app.page.emulateMedia({ colorScheme: "dark" });
+  // Hold back the dialog's 500 ms timer, so it stays as it opens. Not
+  // `page.clock`: that also stops the animation frames `captureScreen` awaits.
+  await app.page.addInitScript(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, ms?: number, ...args: unknown[]) =>
+      ms === 500 ? 0 : real(handler, ms, ...args)) as typeof window.setTimeout;
+  });
+  await app.launch({
+    settings: { ...ACKNOWLEDGED },
+    servers: [server({ id: "s-new", name: "fresh-host", host: "fresh.example.test" })],
+    hostKeys: { "s-new": { kind: "unknown", fingerprint: "SHA256:abc", keyType: "ssh-ed25519" } },
+  });
+  await app.page.getByRole("button", { name: /^fresh-host\b/ }).click();
+  await expect(app.page.getByRole("dialog")).toBeVisible();
+  // The "before" run shows the base, which has no delay.
+  if (process.env.SCREENSHOT_LABEL?.startsWith("after")) {
+    await expect(app.page.getByRole("button", { name: "Trust", exact: true })).toBeDisabled();
+  }
+  await captureScreen(app.page, "host-key-unknown-just-opened");
 });

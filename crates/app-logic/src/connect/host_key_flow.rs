@@ -1,13 +1,16 @@
 //! The host key decision of a connect (Spec 0007 §4/§6, Spec 0017, Spec 0069
 //! A4, issues #37 and #546, ADR 0007): an unknown or changed key is shown to
 //! the user, who trusts or rejects it. Only an explicit `Trust` for exactly
-//! the registration (generation) this flow made stores the key; timeout,
-//! cancel, abandon and reject never do.
+//! the registration (generation) this flow made stores the key, and only if
+//! the stored keys still give the finding that was shown; timeout, cancel,
+//! abandon and reject never do.
 
 use std::future::Future;
 
 use ssh_manager_core::shared::ServerId;
-use ssh_manager_core::ssh::{ConnectLog, ConnectStepSnapshot, HostKeyDecision, HostKeyStore};
+use ssh_manager_core::ssh::{
+    ConnectLog, ConnectStepSnapshot, HostKeyDecision, HostKeyStore, TrustOutcome,
+};
 
 use crate::confirmation::{ConfirmationRegistry, RegistrationGeneration, ResolveRefusal};
 use crate::dto::HostKeyUserDecision;
@@ -100,12 +103,15 @@ pub struct HostKeyFlowContext<'a> {
 
 /// Handles `ConnectOutcome::PendingHostKeyConfirmation`. `Ok(())` means the
 /// user trusted the key, it is stored, and the caller retries with the same
-/// target. Every other end is an error that already carries the step log:
+/// target. If the stored keys changed while the question was open, nothing is
+/// stored and the user is asked again with the current finding (a new prompt
+/// with its own id and time limit). Every other end is an error that already carries the step log:
 /// `SSH_HOST_KEY_NOT_TRUSTED` (automatic reconnect or reject),
 /// `SSH_HOST_KEY_CONFIRM_TIMEOUT`, `SSH_CONNECTION_ABANDONED`,
-/// `SSH_CONNECT_CANCELLED` (`cancel` resolved while waiting) and
+/// `SSH_CONNECT_CANCELLED` (`cancel` resolved while waiting),
 /// `HOST_KEYS_RESTART_REQUIRED` (the store could not reload its keys after an
-/// import; no prompt is shown).
+/// import; no further prompt is shown) and the store's own error when the
+/// trusted key cannot be written.
 pub async fn resolve_pending_host_key(
     ctx: HostKeyFlowContext<'_>,
     host: String,
@@ -115,14 +121,7 @@ pub async fn resolve_pending_host_key(
     cancel: impl Future<Output = ()>,
 ) -> CommandResult<()> {
     if ctx.host_key_store.restart_required() {
-        // The stored keys could not be reloaded after an import: the check
-        // refused this host without knowing what is stored, so neither a
-        // "changed key" warning nor a trust prompt would be true.
-        return Err(CommandError::with_code(
-            format!("Verbindung zu {host}:{port} nicht möglich (gespeicherte Host-Keys nicht ladbar, Neustart nötig)"),
-            HOST_KEYS_RESTART_REQUIRED,
-        )
-        .with_connect_log(ctx.attempt_log.snapshot()));
+        return Err(restart_required_error(&ctx, &host, port));
     }
     if !ctx.interactive {
         // Issue #356, Spec 0107 §8: an automatic attempt
@@ -140,45 +139,80 @@ pub async fn resolve_pending_host_key(
         )
         .with_connect_log(ctx.attempt_log.snapshot()));
     }
-    let prompt = prompt_for(decision);
-    let (generation, rx) = register_and_emit_prompt(&ctx, &host, port, &raw_key, prompt);
-    // Issue #1709: reported from the prompt until this function returns,
-    // on every path; the name falls back to the host if the key belongs to
-    // no saved entry.
-    let _notice = ctx.pending_requests.map(|notifier| {
-        begin_request(
-            notifier,
-            ctx.server_name.clone().unwrap_or_else(|| host.clone()),
-            PendingRequestKind::HostKey,
-            RequestSource::App,
-            Some(ctx.session_id),
-        )
-    });
-    match await_decision(&ctx, generation, rx, &host, port, cancel).await? {
-        HostKeyUserDecision::Trust => {
-            tracing::info!(session_id = %ctx.session_id, host = %host, port, "host key trusted");
-            ctx.host_key_store.trust(&host, port, &raw_key)?;
-            // Erneuter Versuch mit demselben `target` — s. ADR 0007.
-            Ok(())
-        }
-        HostKeyUserDecision::Reject => {
-            tracing::warn!(
-                session_id = %ctx.session_id,
-                host = %host,
-                port,
-                "host key rejected, connection aborted",
-            );
-            (ctx.progress)(ctx.attempt_log.progress_snapshot());
-            // Spec 0069, Teil A4: Code zusätzlich zur
-            // bisherigen, host:port-tragenden Meldung
-            // (Text unverändert).
-            Err(CommandError::with_code(
-                format!("Verbindung zu {host}:{port} abgelehnt (Host-Key nicht vertraut)"),
-                "SSH_HOST_KEY_NOT_TRUSTED",
+    tokio::pin!(cancel);
+    let mut decision = decision;
+    loop {
+        let prompt = prompt_for(decision.clone());
+        let (generation, rx) = register_and_emit_prompt(&ctx, &host, port, &raw_key, prompt);
+        // Issue #1709: reported from the prompt until it is answered and
+        // handled, on every path; the name falls back to the host if the key
+        // belongs to no saved entry.
+        let _notice = ctx.pending_requests.map(|notifier| {
+            begin_request(
+                notifier,
+                ctx.server_name.clone().unwrap_or_else(|| host.clone()),
+                PendingRequestKind::HostKey,
+                RequestSource::App,
+                Some(ctx.session_id),
             )
-            .with_connect_log(ctx.attempt_log.snapshot()))
+        });
+        match await_decision(&ctx, generation, rx, &host, port, cancel.as_mut()).await? {
+            HostKeyUserDecision::Trust => {
+                let stored = ctx
+                    .host_key_store
+                    .trust_if_unchanged(&host, port, &raw_key, &decision);
+                // A failed import reload can end the wait as well: neither
+                // storing nor asking again would be right then.
+                if ctx.host_key_store.restart_required() {
+                    return Err(restart_required_error(&ctx, &host, port));
+                }
+                match stored? {
+                    TrustOutcome::Stored => {
+                        tracing::info!(session_id = %ctx.session_id, host = %host, port, "host key trusted");
+                        // Erneuter Versuch mit demselben `target` — s. ADR 0007.
+                        return Ok(());
+                    }
+                    TrustOutcome::Changed(current) => {
+                        tracing::warn!(
+                            session_id = %ctx.session_id,
+                            host = %host,
+                            port,
+                            "stored host keys changed while the question was open, asking again",
+                        );
+                        decision = current;
+                    }
+                }
+            }
+            HostKeyUserDecision::Reject => {
+                tracing::warn!(
+                    session_id = %ctx.session_id,
+                    host = %host,
+                    port,
+                    "host key rejected, connection aborted",
+                );
+                (ctx.progress)(ctx.attempt_log.progress_snapshot());
+                // Spec 0069, Teil A4: Code zusätzlich zur
+                // bisherigen, host:port-tragenden Meldung
+                // (Text unverändert).
+                return Err(CommandError::with_code(
+                    format!("Verbindung zu {host}:{port} abgelehnt (Host-Key nicht vertraut)"),
+                    "SSH_HOST_KEY_NOT_TRUSTED",
+                )
+                .with_connect_log(ctx.attempt_log.snapshot()));
+            }
         }
     }
+}
+
+/// The stored keys could not be reloaded after an import: the check refuses
+/// every host without knowing what is stored, so neither a "changed key"
+/// warning nor a trust prompt would be true.
+fn restart_required_error(ctx: &HostKeyFlowContext<'_>, host: &str, port: u16) -> CommandError {
+    CommandError::with_code(
+        format!("Verbindung zu {host}:{port} nicht möglich (gespeicherte Host-Keys nicht ladbar, Neustart nötig)"),
+        HOST_KEYS_RESTART_REQUIRED,
+    )
+    .with_connect_log(ctx.attempt_log.snapshot())
 }
 
 /// What the prompt shows: the kind of finding and its fingerprints.

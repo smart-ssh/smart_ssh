@@ -437,8 +437,12 @@ export const testConnection = (input: ServerInput, attemptId: string, existingSe
     existingServerId: existingServerId ?? null,
   });
 
-export const trustHostKey = (host: string, port: number, rawKey: number[]) =>
-  invoke<void>("trust_host_key", { host, port, rawKey });
+export const trustHostKey = (
+  host: string,
+  port: number,
+  rawKey: number[],
+  expectedFingerprint: string | null,
+) => invoke<void>("trust_host_key", { host, port, rawKey, expectedFingerprint });
 
 /** Spec 0008: stored host keys (algorithm + fingerprint) for the saved
  * host and port of a server; read-only, never returns key bytes. */

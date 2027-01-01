@@ -1,7 +1,12 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { HostKeyInfo, HostKeyUserDecision } from "../api/types";
 import { Button, DialogFrame, Icon } from "./ui";
+
+/** How long the trust button stays disabled after a question appears, so a
+ * click meant for something else (the second half of a double click) cannot
+ * trust a key nobody has read. Rejecting is possible at once. */
+export const TRUST_ENABLE_DELAY_MS = 500;
 
 interface HostKeyDialogProps {
   event: HostKeyInfo;
@@ -37,6 +42,13 @@ export function HostKeyDialog({ event, onDecision }: HostKeyDialogProps) {
   const decidedRef = useRef(false);
   useEffect(() => {
     decidedRef.current = false;
+  }, [event]);
+
+  // Enabled per event: a changed `event` is disabled from its first render.
+  const [trustEnabledFor, setTrustEnabledFor] = useState<HostKeyInfo | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setTrustEnabledFor(event), TRUST_ENABLE_DELAY_MS);
+    return () => clearTimeout(timer);
   }, [event]);
 
   function decide(decision: HostKeyUserDecision["decision"]) {
@@ -144,6 +156,7 @@ export function HostKeyDialog({ event, onDecision }: HostKeyDialogProps) {
         <Button
           variant={isMismatch ? "danger" : "primary"}
           onClick={() => decide("trust")}
+          disabled={trustEnabledFor !== event}
         >
           {trustLabel}
         </Button>
