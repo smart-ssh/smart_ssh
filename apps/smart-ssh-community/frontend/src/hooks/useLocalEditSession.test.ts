@@ -304,6 +304,31 @@ describe("useLocalEditSession", () => {
     expect(result.current.session?.status).toBe("editing");
   });
 
+  // Issue #2275: the footer shows this message; the transfer row is hidden for
+  // an edit upload, so this is where the file left on the server is named.
+  it("a failed upload names the temporary file left on the server", async () => {
+    vi.mocked(sftpOpenForEditing).mockResolvedValue({
+      localPath: "/tmp/edit/nginx.conf",
+      remoteModified: null,
+    });
+    vi.mocked(localFileMtime).mockResolvedValue(null);
+    vi.mocked(sftpUpload).mockRejectedValue({
+      code: "SFTP_REPLACE_RENAME_FAILED",
+      message: "raw",
+      leftover_path: "/etc/.tmp\u200b",
+    });
+
+    const { result } = renderHook(() => useLocalEditSession("session-1"));
+    await act(async () => {
+      await result.current.startEditing(entry);
+    });
+    await act(async () => {
+      await result.current.confirmUpload({ linkTarget: null, inPlace: false });
+    });
+
+    expect(result.current.session?.error).toContain("/etc/.tmp\\u200b");
+  });
+
   it("cleans up the downloaded temp file if opening it locally fails", async () => {
     // Spec-Reviewer-Fund (Spec 0054, Review des Gesamtpakets): ein
     // Fehlschlag NACH dem erfolgreichen Download (hier: `openEditCopy` findet
