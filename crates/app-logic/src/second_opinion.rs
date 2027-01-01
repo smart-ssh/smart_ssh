@@ -410,9 +410,10 @@ fn field_reason(text: &str, reason_lines: &[&str]) -> String {
     }
 }
 
-/// Liest `none`/`yellow`/`red` aus der Antwort der Zweitmeinung. Kommen
-/// mehrere davon vor, gewinnt die **höchste** Stufe (Spec 0074, A2) —
-/// Begründung und Wortbereinigung s. [`parse_escalating_verdict`].
+/// Liest `none`/`yellow`/`red` aus der Antwort der Zweitmeinung. Ohne
+/// Urteilsfeld gewinnt bei mehreren Wörtern die **höchste** Stufe (Spec 0074,
+/// A2, [`parse_escalating_verdict`]); für Felder, auch unlesbare, s.
+/// [`parse_verdict`].
 fn parse_second_opinion(text: &str) -> Option<(RiskLevel, String)> {
     parse_verdict(text, RiskLevel::Red, |cleaned| match cleaned {
         "none" => Some(RiskLevel::None),
@@ -526,9 +527,10 @@ fn sealed_text(context: &RedactedContext) -> Option<&str> {
 /// `yellow`/`red` — zusätzlich `yes`/`no` erkannt, falls ein nicht
 /// lokalisiertes Modell trotz des deutschen Prompts auf Englisch antwortet.
 ///
-/// Kommt irgendwo in der Antwort ein `ja`/`yes` vor, ist das Ergebnis
-/// `true` — auch wenn davor ein `nein`/`no` steht (Spec 0074, A1).
-/// `false` nur, wenn ein `nein`/`no` vorkommt und **kein** `ja`/`yes`.
+/// Ohne Urteilsfeld gilt: Kommt irgendwo in der Antwort ein `ja`/`yes` vor,
+/// ist das Ergebnis `true` — auch wenn davor ein `nein`/`no` steht (Spec 0074,
+/// A1). `false` nur, wenn ein `nein`/`no` vorkommt und **kein** `ja`/`yes`.
+/// Für Felder, auch unlesbare, s. [`parse_verdict`].
 /// Dieser Parser bekommt die
 /// Begründung zu einem **vom Angreifer gestalteten** Text zu lesen; ein in
 /// der Begründung zitiertes „no" darf das eigentliche Urteil nicht

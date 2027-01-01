@@ -24,6 +24,8 @@ nicht selbst.
 3. Sicherheit: Hält sich ein Anbieter nicht an das Format, greift der
    Rückfall („höchste Stufe gewinnt", Spec 0074). Das Ergebnis ist dann
    nie niedriger als heute; es kann höchstens öfter eskalieren.
+   Nachtrag (#2555): Bei einem unlesbaren Feld gilt das nicht mehr; dann
+   gibt es die höchste Stufe oder kein Urteil (Spec 0074, A6).
 4. Neue Abhängigkeiten (vom Maintainer freigegeben):
    `unicode-normalization` (NFKC, schon im Lockfile) und `proptest`
    (nur Dev) für den Eigenschaftstest gegen den Rückfall.

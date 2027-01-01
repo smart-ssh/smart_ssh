@@ -80,7 +80,8 @@ niedrigere. Die höchste Stufe gilt, wenn die Wortregel sie liefert, oder wenn e
 lesbares Feld sie nennt und entweder die Wortregel überhaupt ein Urteil liefert
 oder kein Feld am Zeilenanfang unlesbar ist. Ein einzelnes lesbares Feld am
 Zeilenanfang, oder mehrere mit gleichem Wert, bestimmt ohne unlesbares Feld das
-Urteil wie bisher allein.
+Urteil; nur ein Feld mitten in der Zeile kann es
+anheben (A7).
 
 **A7 (MUSS)** Felder beider Schreibweisen zählen an jeder Stelle einer Zeile.
 Zeilen enden an jedem Unicode-Zeilentrenner (LF, CR, CRLF, VT, FF, NEL, U+2028,
@@ -96,8 +97,8 @@ Beide Auswertungen dienen einer Sicherheitsentscheidung, und für die gilt im
 Projekt durchgehend: verschärfen, nie lockern. „Erste gewinnt" macht das
 Urteil von der **Wortstellung** abhängig, einer Eigenschaft, die der Angreifer
 über den geprüften Inhalt mitbestimmt. „Höchste gewinnt" macht es von der
-**Aussage** abhängig. Die Änderung ist monoton: Die neue Auswertung meldet nie
-eine niedrigere Stufe als die frühere.
+**Aussage** abhängig. Die Änderung ist monoton: Ohne Urteilsfeld meldet die
+neue Auswertung nie eine niedrigere Stufe als die frühere (für Felder s. A6).
 
 ### 4.2 Der Preis
 
@@ -153,7 +154,11 @@ Anweisungen.
 
 - **I1 — Nur Verschärfung.** Für jede Eingabe meldet die Auswertung eine Stufe,
   die mindestens so hoch ist wie die der „erste gewinnt"-Fassung (als
-  Eigenschaft über zufällige Eingaben geprüft, nicht nur an Beispielen).
+  Eigenschaft über zufällige Eingaben ohne Urteilsfeld geprüft, nicht nur an
+  Beispielen). Ausnahme sind Urteilsfelder: Ein lesbares Feld am Zeilenanfang
+  bestimmt das Urteil (§4.4), und bei einem unlesbaren Feld gibt es die höchste
+  Stufe oder „kein Urteil“ (A6), das wie eine nicht gelaufene Prüfung behandelt
+  wird.
 - **I2 — Die aufrufende Seite bleibt unangetastet.** „Nur Eskalation, nie
   Abschwächung" (Spec 0026, Abschnitt 3) gilt dort weiter; diese Spec ergänzt
   dieselbe Regel eine Ebene tiefer.

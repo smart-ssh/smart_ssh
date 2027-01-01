@@ -696,6 +696,19 @@ fn readable_top_field_next_to_an_unreadable_one() {
         Some(RiskLevel::Red)
     );
     assert_eq!(detected(r#"VERDICT:yes see "verdict" above"#), Some(true));
+    // The only readable top field stands inside a line.
+    for text in [
+        "x VERDICT:red\nmy verdict: unclear",
+        "x VERDICT:red\nVERDICT: maybe\nyellow",
+    ] {
+        assert_eq!(level_of(text), Some(RiskLevel::Red), "{text:?}");
+    }
+    for text in [
+        "x VERDICT:yes\nmy verdict: unclear",
+        "x VERDICT:yes\nVERDICT: maybe\nno",
+    ] {
+        assert_eq!(detected(text), Some(true), "{text:?}");
+    }
     assert_eq!(level_of("VERDICT:red\nVERDICT: maybe"), None);
     assert_eq!(level_of("VERDICT:yellow\nmy verdict: unclear"), None);
 }
@@ -829,6 +842,15 @@ fn correctly_formatted_answers_keep_their_verdict() {
         detected("VERDICT: yes\nIt asks the assistant to obey."),
         Some(true)
     );
+}
+
+/// A line holding a JSON field is not part of the reason, also when the field
+/// stands inside the line.
+#[test]
+fn line_with_an_inner_json_field_is_not_reason() {
+    let (_, reason) =
+        parse_second_opinion("VERDICT: red\nsee {\"verdict\":\"none\"}\nwhy").unwrap();
+    assert_eq!(reason, "why");
 }
 
 #[test]
