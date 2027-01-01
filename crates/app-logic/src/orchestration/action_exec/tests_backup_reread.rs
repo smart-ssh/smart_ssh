@@ -1,12 +1,19 @@
 //! Issue #1790: the content check of the backup before an AI file write
 //! (re-read by path, attribute check, handle support); Spec 0020 §4.2.4.
 
+use std::time::Duration;
+
 use ssh_manager_core::ssh::mock::MockSftpSession;
 
+use crate::activity::ActivityEventKind;
+use crate::events::TestEmitter;
+
+use super::super::test_support::*;
 use super::tests_activity::{
-    assert_failed_backup_left_nothing, confirmed_write, run_confirmed_write,
-    run_confirmed_write_with_sudo, sha256_of,
+    assert_failed_backup_left_nothing, confirmed_write, observed, propose, run_confirmed_write,
+    run_confirmed_write_with_sudo, session_allowing_all, sha256_of,
 };
+use super::*;
 
 /// Issue #1790: with handle support all chunks of the copy come from one open
 /// file, byte for byte; the by-path reads are only the re-read that checks
@@ -275,5 +282,58 @@ async fn test_backup_content_mismatch_wins_over_a_permission_error_after_the_cop
         );
         assert_eq!(sftp.file_content(path), Some(vec![2u8; len]));
         assert_failed_backup_left_nothing(&sftp);
+    }
+}
+
+/// Issue #2031: a `stat` that fails with something other than "no such file"
+/// also stops a write that needs no sudo: the existing file is not
+/// overwritten without a backup. The write is recorded as failed, and the
+/// `path` field of the error is redacted.
+#[tokio::test]
+async fn test_regular_write_stops_when_the_target_cannot_be_checked() {
+    for denied in [false, true] {
+        let path = "/home/deploy/AKIAIOSFODNN7EXAMPLE.conf";
+        let sftp = MockSftpSession::new().with_file(path, b"old".to_vec());
+        let sftp = if denied {
+            sftp.with_stat_permission_denied_after(path, 0)
+        } else {
+            sftp.with_stat_failure_after(path, 0)
+        };
+        let (session, events) = observed(session_allowing_all(MockSshTransport::default()));
+        session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+        let emitter = TestEmitter::default();
+        let confirmations = ConfirmationRegistry::new();
+        tokio::join!(
+            propose(
+                &session,
+                AiAction::WriteRemoteFile {
+                    path: path.to_string(),
+                    content: "new".to_string(),
+                },
+                ActionOrigin::Internal,
+                &emitter,
+                &confirmations,
+                Uuid::new_v4(),
+            ),
+            approve_first_proposed_action(&emitter, &confirmations)
+        );
+        let error = single_chat_error(&emitter);
+        assert_eq!(error["code"], "SSH_SFTP_EXISTENCE_UNKNOWN", "{error}");
+        let shown = error["path"].as_str().unwrap();
+        assert!(
+            shown.contains("[REDACTED]") && !shown.contains("AKIA"),
+            "{error}"
+        );
+        let recorded = std::iter::from_fn(|| events.recv_timeout(Duration::from_secs(10)).ok())
+            .find_map(|event| match event.kind {
+                ActivityEventKind::FileWriteFailed { error_code, .. } => Some(error_code),
+                _ => None,
+            });
+        assert_eq!(recorded.as_deref(), Some("SSH_SFTP_EXISTENCE_UNKNOWN"));
+        assert_eq!(sftp.file_content(path), Some(b"old".to_vec()));
+        // Nothing was read, copied or written: the `stat` is the last request.
+        let calls = sftp.calls();
+        assert_eq!(calls.last(), Some(&format!("stat {path}")), "{calls:?}");
+        assert_eq!(sftp.paths(), vec![path.to_string()]);
     }
 }

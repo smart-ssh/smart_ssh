@@ -741,6 +741,7 @@
     "LEFTOVER_ON_SERVER_one": "{{error}}. En tillfällig kopia kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera den och ta sedan bort den själv.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Tillfälliga kopior kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera dem och ta sedan bort dem själv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen ändrades under säkerhetskopieringen, så kopieringen avbröts och filen skrevs inte",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "”{{path}}” skrevs inte: det gick inte att kontrollera om filen redan finns, så ingen säkerhetskopia kunde göras. Kontrollera behörigheterna och anslutningen och försök igen, eller skriv filen själv i terminalen.",
     "OUTGOING_PREVIEW_CHANGED": "Texten som skulle skickas ändrades efter att förhandsvisningen visades, så ingenting kördes. Kontrollera den nya förhandsvisningen och kör kommandot igen.",
     "EDIT_RULES_UNAVAILABLE": "Filterreglerna kunde inte läsas för det redigerade kommandot, så ingenting kördes. Kommandot kan föreslås igen.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Serverns aktuella data kunde inte läsas eller ändrades medan det redigerade kommandot kontrollerades, så ingenting kördes. Kommandot kan föreslås igen.",

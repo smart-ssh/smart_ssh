@@ -741,6 +741,7 @@
     "LEFTOVER_ON_SERVER_one": "{{error}}. En midlertidig kopi kunne ikke fjernes og ligger måske stadig på serveren: {{paths}}. Kontrollér den, og slet den derefter selv.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Midlertidige kopier kunne ikke fjernes og ligger måske stadig på serveren: {{paths}}. Kontrollér dem, og slet dem derefter selv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen blev ændret under sikkerhedskopieringen, så kopieringen blev afbrudt, og filen blev ikke skrevet",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "”{{path}}” blev ikke skrevet: det kunne ikke kontrolleres, om filen allerede findes, så der kunne ikke laves en sikkerhedskopi. Kontrollér adgangsrettighederne og forbindelsen, og prøv igen, eller skriv selv filen i terminalen.",
     "OUTGOING_PREVIEW_CHANGED": "Teksten, der ville blive sendt, ændrede sig, efter at forhåndsvisningen blev vist, så intet blev kørt. Tjek den nye forhåndsvisning, og kør kommandoen igen.",
     "EDIT_RULES_UNAVAILABLE": "Filterreglerne kunne ikke læses for den redigerede kommando, så intet blev kørt. Kommandoen kan foreslås igen.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Serverens aktuelle data kunne ikke læses eller ændrede sig, mens den redigerede kommando blev kontrolleret, så intet blev kørt. Kommandoen kan foreslås igen.",

@@ -5,7 +5,9 @@ use uuid::Uuid;
 
 use super::approval::{ActionRun, ApprovedFileWrite, AutoScope};
 
-use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, UntrustedKind};
+use ssh_manager_core::ai::{
+    fence_untrusted, ChatMessage, MessageContent, OutputRedactor, Role, UntrustedKind,
+};
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
 use ssh_manager_core::ssh::elevated::{sh_command_with_data_args, shell_single_quote};
@@ -178,7 +180,46 @@ async fn emit_sftp_error(
         messages,
         (path, &err.to_string()),
         Some(err.code()),
-        err.leftover_paths(),
+        crate::events::ChatErrorDetails {
+            leftover_paths: Some(err.leftover_paths().to_vec()).filter(|p| !p.is_empty()),
+            ..Default::default()
+        },
+        persist,
+    ))
+    .await
+}
+
+const EXISTENCE_UNKNOWN_CODE: &str = "SSH_SFTP_EXISTENCE_UNKNOWN";
+
+/// The write was refused because `stat` failed with something other than
+/// "no such file", so whether there is a file to back up is not known.
+async fn emit_existence_unknown(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    (session_id, action_id): (SessionId, ActionId),
+    path: &str,
+    err: &SshError,
+    persist: bool,
+) -> bool {
+    Box::pin(emit_action_error_with_server_text(
+        session,
+        emitter,
+        session_id,
+        action_id,
+        (
+            &format!(
+                "'{path}' nicht geschrieben: Ob die Datei schon existiert, ließ sich nicht \
+                 prüfen, ein Backup wäre also nicht möglich"
+            ),
+            "Datei nicht geschrieben: Ob sie schon existiert, ließ sich nicht prüfen, ein \
+             Backup wäre also nicht möglich",
+        ),
+        (path, &err.to_string()),
+        Some(EXISTENCE_UNKNOWN_CODE),
+        crate::events::ChatErrorDetails {
+            path: Some(session.redactor.redact_text(path)),
+            ..Default::default()
+        },
         persist,
     ))
     .await
@@ -738,16 +779,31 @@ pub(crate) async fn execute_write_remote_file(
     let stat_result = {
         let mut guard = session.lock_sftp().await;
         match guard.sftp_or_err() {
-            Ok(sftp) => Ok(match sftp.stat(&path).await {
-                Ok(entry) => (true, Some(entry.permissions), Some(entry.size)),
-                Err(_) => (false, None, None),
-            }),
+            Ok(sftp) => Ok(sftp.stat(&path).await),
             // s. `execute_read_remote_file`: melden erst nach dem Block.
             Err(err) => Err(err),
         }
     };
+    // Spec 0020, 4.3: only "no such file" means there is nothing to back up.
+    // After any other failure the file may exist, and a write (above all the
+    // privileged `install`) would replace it without a backup: stop here.
     let (existed, old_mode, stat_size) = match stat_result {
-        Ok(found) => found,
+        Ok(Ok(entry)) => (true, Some(entry.permissions), Some(entry.size)),
+        Ok(Err(SshError::SftpNoSuchFile(_))) => (false, None, None),
+        Ok(Err(err)) => {
+            session
+                .emit_file_write_failed(ledger_source, action_id, &path, EXISTENCE_UNKNOWN_CODE)
+                .await;
+            return emit_existence_unknown(
+                session,
+                emitter,
+                (session_id, action_id),
+                &path,
+                &err,
+                persist,
+            )
+            .await;
+        }
         Err(err) => {
             return emit_sftp_channel_error(
                 session,
@@ -811,7 +867,7 @@ pub(crate) async fn execute_write_remote_file(
                         ),
                         (&path, &original),
                         code,
-                        &[],
+                        Default::default(),
                         persist,
                     ))
                     .await;

@@ -741,6 +741,7 @@
     "LEFTOVER_ON_SERVER_one": "{{error}}. Eine temporäre Kopie ließ sich nicht entfernen und liegt womöglich noch auf dem Server: {{paths}}. Prüfe sie und lösche sie dann selbst.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Temporäre Kopien ließen sich nicht entfernen und liegen womöglich noch auf dem Server: {{paths}}. Prüfe sie und lösche sie dann selbst.",
     "SSH_SFTP_BACKUP_CHANGED": "Die Datei hat sich während der Sicherung geändert; die Sicherung wurde abgebrochen, die Datei wurde nicht geschrieben",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "„{{path}}“ wurde nicht geschrieben: Ob die Datei schon existiert, ließ sich nicht prüfen, ein Backup war also nicht möglich. Prüfe die Zugriffsrechte und die Verbindung und versuche es erneut, oder schreibe die Datei selbst im Terminal.",
     "OUTGOING_PREVIEW_CHANGED": "Der Text, der gesendet würde, hat sich seit der Anzeige der Vorschau geändert, deshalb wurde nichts ausgeführt. Prüfe die neue Vorschau und führe den Befehl erneut aus.",
     "EDIT_RULES_UNAVAILABLE": "Die Filterregeln konnten für den bearbeiteten Befehl nicht gelesen werden, deshalb wurde nichts ausgeführt. Der Befehl kann erneut vorgeschlagen werden.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Die aktuellen Serverdaten konnten nicht gelesen werden oder haben sich während der Prüfung des bearbeiteten Befehls geändert, deshalb wurde nichts ausgeführt. Der Befehl kann erneut vorgeschlagen werden.",

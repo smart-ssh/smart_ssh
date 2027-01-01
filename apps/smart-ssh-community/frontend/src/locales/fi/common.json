@@ -741,6 +741,7 @@
     "LEFTOVER_ON_SERVER_one": "{{error}}. Väliaikaisen kopion poisto epäonnistui, ja se saattaa yhä olla palvelimella: {{paths}}. Tarkista se ja poista se itse.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Väliaikaisten kopioiden poisto epäonnistui, ja ne saattavat yhä olla palvelimella: {{paths}}. Tarkista ne ja poista ne itse.",
     "SSH_SFTP_BACKUP_CHANGED": "Tiedosto muuttui varmuuskopioinnin aikana, joten varmuuskopiointi keskeytettiin eikä tiedostoa kirjoitettu",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "Tiedostoa ”{{path}}” ei kirjoitettu: ei voitu tarkistaa, onko tiedosto jo olemassa, joten varmuuskopiota ei voitu tehdä. Tarkista käyttöoikeudet ja yhteys ja yritä uudelleen tai kirjoita tiedosto itse päätteessä.",
     "OUTGOING_PREVIEW_CHANGED": "Lähetettävä teksti muuttui esikatselun näyttämisen jälkeen, joten mitään ei suoritettu. Tarkista uusi esikatselu ja suorita komento uudelleen.",
     "EDIT_RULES_UNAVAILABLE": "Suodatussääntöjä ei voitu lukea muokatulle komennolle, joten mitään ei suoritettu. Komennon voi ehdottaa uudelleen.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Palvelimen nykyisiä tietoja ei voitu lukea tai ne muuttuivat muokatun komennon tarkistuksen aikana, joten mitään ei suoritettu. Komennon voi ehdottaa uudelleen.",

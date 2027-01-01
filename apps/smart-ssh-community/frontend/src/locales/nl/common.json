@@ -741,6 +741,7 @@
     "LEFTOVER_ON_SERVER_one": "{{error}}. Een tijdelijke kopie kon niet worden verwijderd en staat mogelijk nog op de server: {{paths}}. Controleer haar en verwijder haar daarna zelf.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Tijdelijke kopieën konden niet worden verwijderd en staan mogelijk nog op de server: {{paths}}. Controleer ze en verwijder ze daarna zelf.",
     "SSH_SFTP_BACKUP_CHANGED": "Het bestand is tijdens de back-up gewijzigd; de back-up is afgebroken en het bestand is niet geschreven",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "'{{path}}' is niet geschreven: er kon niet worden gecontroleerd of het bestand al bestaat, dus een back-up was niet mogelijk. Controleer de toegangsrechten en de verbinding en probeer het opnieuw, of schrijf het bestand zelf in de terminal.",
     "OUTGOING_PREVIEW_CHANGED": "De tekst die verstuurd zou worden is veranderd nadat het voorbeeld werd getoond, dus er is niets uitgevoerd. Bekijk het nieuwe voorbeeld en voer de opdracht opnieuw uit.",
     "EDIT_RULES_UNAVAILABLE": "De filterregels konden niet worden gelezen voor de bewerkte opdracht, dus er is niets uitgevoerd. De opdracht kan opnieuw worden voorgesteld.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "De actuele servergegevens konden niet worden gelezen of veranderden tijdens de controle van de bewerkte opdracht, dus er is niets uitgevoerd. De opdracht kan opnieuw worden voorgesteld.",

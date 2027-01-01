@@ -744,6 +744,7 @@
     "LEFTOVER_ON_SERVER_many": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
     "SSH_SFTP_BACKUP_CHANGED": "Il file è cambiato durante il backup, quindi il backup è stato interrotto e il file non è stato scritto",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "«{{path}}» non è stato scritto: non è stato possibile verificare se il file esiste già, quindi non si poteva creare un backup. Controlla i permessi e la connessione e riprova, oppure scrivi il file tu stesso nel terminale.",
     "OUTGOING_PREVIEW_CHANGED": "Il testo che verrebbe inviato è cambiato dopo la comparsa dell'anteprima, quindi non è stato eseguito nulla. Controlla la nuova anteprima ed esegui di nuovo il comando.",
     "EDIT_RULES_UNAVAILABLE": "Non è stato possibile leggere le regole di filtro per il comando modificato, quindi non è stato eseguito nulla. Il comando può essere proposto di nuovo.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "I dati attuali del server non sono leggibili o sono cambiati durante il controllo del comando modificato, quindi non è stato eseguito nulla. Il comando può essere proposto di nuovo.",

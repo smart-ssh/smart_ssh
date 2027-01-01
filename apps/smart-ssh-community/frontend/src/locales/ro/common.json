@@ -744,6 +744,7 @@
     "LEFTOVER_ON_SERVER_few": "{{error}}. Niște copii temporare nu au putut fi șterse și pot fi încă pe server: {{paths}}. Verifică-le, apoi șterge-le tu însuți.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Niște copii temporare nu au putut fi șterse și pot fi încă pe server: {{paths}}. Verifică-le, apoi șterge-le tu însuți.",
     "SSH_SFTP_BACKUP_CHANGED": "Fișierul s-a modificat în timpul copierii de rezervă, deci copierea a fost oprită și fișierul nu a fost scris",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "„{{path}}” nu a fost scris: nu s-a putut verifica dacă fișierul există deja, deci nu se putea face o copie de rezervă. Verificați drepturile de acces și conexiunea și încercați din nou sau scrieți fișierul dumneavoastră în terminal.",
     "OUTGOING_PREVIEW_CHANGED": "Textul care ar fi fost trimis s-a schimbat după afișarea previzualizării, așa că nu s-a rulat nimic. Verifică noua previzualizare și rulează din nou comanda.",
     "EDIT_RULES_UNAVAILABLE": "Regulile de filtrare nu au putut fi citite pentru comanda editată, așa că nu s-a rulat nimic. Comanda poate fi propusă din nou.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Datele curente ale serverului nu au putut fi citite sau s-au schimbat în timpul verificării comenzii editate, așa că nu s-a rulat nimic. Comanda poate fi propusă din nou.",

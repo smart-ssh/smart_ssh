@@ -61,7 +61,7 @@ describe("translateErrorCode", () => {
       const t = testI18n.getFixedT(lng);
       for (const code of [...KNOWN_ERROR_CODES].filter((c) => c.startsWith("SSH_"))) {
         for (const count of [1, 2]) {
-          const text = translateErrorCode(t, code, "x", { paths: "'/a', '/b'", count });
+          const text = translateErrorCode(t, code, "x", { paths: "'/a', '/b'", count, path: "/p" });
           expect(text, `${lng} ${code}`).not.toMatch(/[.。।][.。।]/u);
           // a question or exclamation mark is never followed by the join's stop
           expect(text, `${lng} ${code}`).not.toMatch(/[?!;\u037E\u061F？！][.。।]/u);

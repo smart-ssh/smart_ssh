@@ -290,6 +290,18 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
 
+**Ob die Datei existiert, muss feststehen.** Vor jedem Schreiben (regulär wie
+über Sudo) fragt die App den Dateizustand ab. Nur die Antwort „diese Datei gibt
+es nicht“ heißt: neue Datei, kein Backup. Scheitert die Abfrage anders (Zugriff
+verweigert, Verbindungs- oder Serverfehler), wird nichts geschrieben und kein
+Sudo-Kommando ausgeführt; die Meldung nennt den Pfad, und das Protokoll
+verzeichnet „Datei-Schreiben fehlgeschlagen“ (Fehlercode
+`SSH_SFTP_EXISTENCE_UNKNOWN`). Es gibt keine privilegierte Ersatzprüfung. Das
+gilt damit auch für Pfade in Verzeichnissen, die der Login-Nutzer nicht
+durchsuchen darf (etwa `/root`): Dort kann die KI über diese Aktion weder eine
+Datei anlegen noch überschreiben. Der Dateibrowser mit erhöhten Rechten
+(Spec 0067) ist davon nicht betroffen.
+
 Die Sudo-Kommandos aus Punkt 3 und 4 (`cp`, `ln`, `rm`, `install`) laufen unter
 `/bin/sh -c`, unabhängig von der Login-Shell des Kontos (bash, zsh, csh/tcsh,
 fish …). Die Login-Shell liest nur einen festen Skripttext; die Pfade stehen

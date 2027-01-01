@@ -741,6 +741,7 @@
     "LEFTOVER_ON_SERVER_one": "{{error}}. Egy ideiglenes másolatot nem sikerült eltávolítani, ezért lehet, hogy még a szerveren van: {{paths}}. Ellenőrizze, majd törölje saját kezűleg.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Ideiglenes másolatokat nem sikerült eltávolítani, ezért lehet, hogy még a szerveren vannak: {{paths}}. Ellenőrizze, majd törölje őket saját kezűleg.",
     "SSH_SFTP_BACKUP_CHANGED": "A fájl megváltozott a mentés közben, ezért a mentés megszakadt, és a fájl nem lett írva",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "A(z) „{{path}}” nem lett megírva: nem sikerült ellenőrizni, hogy a fájl létezik-e már, ezért nem lehetett biztonsági mentést készíteni. Ellenőrizze a hozzáférési jogokat és a kapcsolatot, majd próbálja újra, vagy írja meg a fájlt saját maga a terminálban.",
     "OUTGOING_PREVIEW_CHANGED": "A elküldendő szöveg megváltozott az előnézet megjelenítése után, ezért semmi sem futott le. Ellenőrizd az új előnézetet, és futtasd újra a parancsot.",
     "EDIT_RULES_UNAVAILABLE": "A szűrőszabályokat nem sikerült beolvasni a szerkesztett parancshoz, ezért semmi sem futott le. A parancs újra javasolható.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "A kiszolgáló aktuális adatait nem sikerült beolvasni, vagy megváltoztak a szerkesztett parancs ellenőrzése közben, ezért semmi sem futott le. A parancs újra javasolható.",

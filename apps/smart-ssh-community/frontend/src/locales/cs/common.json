@@ -747,6 +747,7 @@
     "LEFTOVER_ON_SERVER_many": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",
     "SSH_SFTP_BACKUP_CHANGED": "Soubor se během zálohování změnil, proto bylo zálohování přerušeno a soubor nebyl zapsán",
+    "SSH_SFTP_EXISTENCE_UNKNOWN": "Soubor „{{path}}“ nebyl zapsán: nepodařilo se ověřit, zda už existuje, takže nebylo možné vytvořit zálohu. Zkontrolujte přístupová práva a připojení a zkuste to znovu, nebo soubor zapište sami v terminálu.",
     "OUTGOING_PREVIEW_CHANGED": "Text, který by se odeslal, se po zobrazení náhledu změnil, proto se nic nespustilo. Zkontrolujte nový náhled a spusťte příkaz znovu.",
     "EDIT_RULES_UNAVAILABLE": "Pravidla filtru se pro upravený příkaz nepodařilo přečíst, proto se nic nespustilo. Příkaz lze navrhnout znovu.",
     "EDIT_SERVER_DATA_UNAVAILABLE": "Aktuální data serveru se nepodařilo přečíst nebo se změnila během kontroly upraveného příkazu, proto se nic nespustilo. Příkaz lze navrhnout znovu.",

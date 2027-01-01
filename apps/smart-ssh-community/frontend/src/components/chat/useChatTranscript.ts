@@ -196,6 +196,7 @@ export function useChatTranscript(
             timeoutSecs: e.timeoutSecs,
             accessReturns: e.accessReturns,
             leftoverPaths: e.leftoverPaths,
+            path: e.path,
           },
           isRetryableCode: isRetryableAiError(e.code),
         });

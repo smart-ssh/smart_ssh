@@ -1090,6 +1090,7 @@ pub(crate) fn ai_error_details(
             _ => None,
         },
         leftover_paths: None,
+        path: None,
         ai_text: None,
     }
 }

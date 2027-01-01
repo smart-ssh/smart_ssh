@@ -32,6 +32,7 @@ export function chatError(
     timeoutSecs: null,
     accessReturns: null,
     leftoverPaths: null,
+    path: null,
     aiText: null,
     ...p,
   };
