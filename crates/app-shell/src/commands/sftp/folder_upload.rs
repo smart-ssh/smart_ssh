@@ -349,6 +349,7 @@ fn failed_entry(channel: &BrowserChannel, path: &str, err: &CommandError) -> Fai
         path: path.to_string(),
         error,
         error_code: code.map(str::to_owned),
+        leftover_path: err.leftover_path.as_ref().map(|p| p.0.clone()),
     }
 }
 
@@ -510,6 +511,7 @@ pub(super) async fn upload_folder_impl(
                     path: file.relative.clone(),
                     error: "Am Zielpfad existiert bereits ein Ordner.".to_string(),
                     error_code: None,
+                    leftover_path: None,
                 });
                 continue;
             }

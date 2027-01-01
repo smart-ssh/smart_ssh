@@ -423,7 +423,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     3. **Ordner nicht beschreibbar, oder Besitzer und Gruppe nicht zu
        halten:** Die App schreibt in die bestehende Datei, nur bei einer
        normalen Datei. „Nicht zu halten“ heißt: Der Server verweigert die
-       Änderung mit „keine Berechtigung“ oder wendet sie nicht an; jeder
+       Änderung mit „keine Berechtigung“ oder wendet sie nicht an, oder er
+       meldet Besitzer oder Gruppe nicht, obwohl sie abweichen; jeder
        andere Fehler beendet den Upload. Geleert wird die Datei erst, wenn
        die geöffnete Datei noch Besitzer, Gruppe und Rechte der geprüften
        hat. Die Überschreib-Vorschau sagt vorher, dass ein

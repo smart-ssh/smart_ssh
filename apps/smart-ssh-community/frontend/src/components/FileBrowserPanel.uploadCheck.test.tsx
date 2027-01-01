@@ -174,9 +174,8 @@ describe("FileBrowserPanel upload and rename checks (issue #2270)", () => {
     await screen.findByText(/a\.txt/);
     fireEvent.click(screen.getByText("Hochladen"));
 
-    expect(
-      await screen.findByText(testI18n.t("fileBrowser.overwriteLink", { path: "/x" })),
-    ).toBeVisible();
+    expect(await screen.findByText(testI18n.t("fileBrowser.overwriteLink"))).toBeVisible();
+    expect(screen.getByText("/x")).toBeVisible();
     expect(screen.getByText(testI18n.t("fileBrowser.overwriteInPlace"))).toBeVisible();
     fireEvent.click(screen.getByText("Überschreiben"));
 

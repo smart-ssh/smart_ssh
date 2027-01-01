@@ -3326,10 +3326,10 @@ describe("FileBrowserPanel edit flow errors (issue #655)", () => {
     [{ message: "Verbindung weg" }, /nicht gelesen werden \(Verbindung weg\)/],
   ])("the diff hint names the read error %#", async (err, hint) => {
     await openChangedEdit(() => Promise.reject(err));
-    const footer = screen.getByText(/wurde lokal geändert/).parentElement!;
-    fireEvent.click(within(footer).getByText("Hochladen"));
+    fireEvent.click(within(screen.getByText(/wurde lokal geändert/).parentElement!).getByText("Hochladen"));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(hint)).toBeVisible();
+    expect(within(dialog).getByText("a.txt")).toBeVisible();
   }, 15000);
 
   it("the upload-conflict dialog names a permission error too", async () => {

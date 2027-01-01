@@ -82,6 +82,8 @@ struct Inner {
     /// Issue #2275: owner and group of a new private file.
     login: Option<(u32, u32)>,
     chown_refused: bool,
+    /// Mode of a new private file, where it is not the 0600 asked for.
+    private_mode: Option<u32>,
     /// Issue #2275: folders in which nothing can be created.
     unwritable_dirs: HashSet<String>,
     remove_fails_containing: Option<String>,
@@ -253,6 +255,12 @@ impl MockSftpSession {
     /// `create_private_file_writer`.
     pub fn with_login(self, uid: u32, gid: u32) -> Self {
         lock_tolerating_poison(&self.inner).login = Some((uid, gid));
+        self
+    }
+
+    /// A server that ignores the mode asked for a private file.
+    pub fn with_private_mode(self, mode: u32) -> Self {
+        lock_tolerating_poison(&self.inner).private_mode = Some(mode);
         self
     }
 
@@ -1140,8 +1148,9 @@ impl SftpSession for MockSftpSession {
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
         let writer = self.create_file_exclusive_writer(path).await?;
         let mut inner = lock_tolerating_poison(&self.inner);
+        let mode = inner.private_mode.unwrap_or(0o600);
         if let Some(file) = inner.files.get_mut(path) {
-            file.permissions = 0o600;
+            file.permissions = mode;
         }
         if let Some(login) = inner.login {
             inner.owners.insert(path.to_string(), login);

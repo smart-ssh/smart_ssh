@@ -442,3 +442,13 @@ async fn test_2275_a_vanished_target_is_never_renamed_over() {
     );
     assert_eq!(remote.file_content("/t/a").unwrap(), b"old");
 }
+
+/// The exchange itself tightens a temporary file the server created with
+/// another mode, before any content.
+#[tokio::test]
+async fn test_2275_a_temporary_file_created_readable_is_tightened_first() {
+    let remote = remote().with_private_mode(0o644);
+    let exchange = exchange(&remote).await;
+    assert_eq!(remote.file_permissions(&exchange.temp), Some(0o600));
+    assert_eq!(remote.file_content(&exchange.temp).unwrap(), b"");
+}

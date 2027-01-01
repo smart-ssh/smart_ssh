@@ -8,7 +8,7 @@ use app_logic::folder_upload::OverwriteTarget;
 use app_logic::sftp_ops::replace::{
     preview_overwrite, ConfirmedOverwrite, REPLACE_ATTRIBUTES_FAILED,
     REPLACE_ELEVATED_NOT_POSSIBLE, REPLACE_IN_PLACE_UNCONFIRMED, REPLACE_LINK_CHANGED,
-    REPLACE_LINK_UNRESOLVED, REPLACE_NOT_A_FILE, REPLACE_RENAME_FAILED,
+    REPLACE_LINK_UNRESOLVED, REPLACE_NOT_A_FILE, REPLACE_RENAME_FAILED, REPLACE_TARGET_CHANGED,
 };
 use ssh_manager_core::ssh::mock::{lstat_entry, MockSftpSession};
 
@@ -214,6 +214,167 @@ async fn test_2275_a_temporary_file_that_stays_is_named() {
     assert_eq!(temp.len(), 1);
     assert_eq!(end(&s)["incompleteRemotePath"], temp[0].as_str());
     assert_eq!(remote.file_content(TARGET).unwrap(), b"old");
+}
+
+/// The command error names it too: the edit upload shows no transfer row.
+#[tokio::test]
+async fn test_2275_the_command_error_names_a_temporary_file_that_stays() {
+    for stop in [false, true] {
+        let s = setup().await;
+        let transfer_id = uuid::Uuid::new_v4();
+        let ops = s.registry.ops().clone();
+        let session_id = s.session_id;
+        let mut remote = remote_with_target().with_remove_failure_containing(".smartssh-tmp-");
+        remote = if stop {
+            remote.with_on_write(move |_, _| {
+                ops.cancel(session_id, transfer_id);
+            })
+        } else {
+            remote.with_write_failure_containing(".smartssh-tmp-")
+        };
+        connect(&s, &remote).await;
+        let channel = normal(&s);
+        let local = source(&s, &large());
+        let guard = channel.register_op(transfer_id, OpKind::Upload, TARGET);
+        let run = FileRun {
+            emitter: &s.emitter,
+            session: &s.session,
+            channel: &channel,
+            session_id,
+            op: guard.handle(),
+            folder: false,
+        };
+
+        let err = transfer::upload_file(
+            &run,
+            transfer_id,
+            &local,
+            TARGET,
+            0,
+            Some(&ConfirmedOverwrite::default()),
+        )
+        .await
+        .expect_err("stopped or failed");
+
+        let temp = temp_files(&remote);
+        assert_eq!(temp.len(), 1);
+        assert_eq!(
+            err.leftover_path.map(|p| p.0),
+            Some(temp[0].clone()),
+            "stop: {stop}"
+        );
+    }
+}
+
+/// With elevated rights a folder that cannot be shown to lie where it seems to
+/// refuses the overwrite, also the folder a linked path leads to.
+#[tokio::test]
+async fn test_2275_elevated_a_target_in_an_unpinned_folder_is_refused() {
+    let s = setup().await;
+    let remote = MockSftpSession::new()
+        .with_dir("/r")
+        .with_file("/r/a.txt", "old")
+        .with_file(TARGET, "old")
+        .with_posix_rename()
+        .with_real_path("/t", "/r")
+        .with_real_path("/r", "/elsewhere");
+    let channel = elevated(&s, &remote);
+
+    let err = preview(&s, &channel, TARGET)
+        .await
+        .expect_err("preview refused");
+    assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{err:?}");
+    let confirmed = ConfirmedOverwrite {
+        link_target: Some("/r/a.txt".to_string()),
+        ..Default::default()
+    };
+    let err = upload(&s, &channel, b"new", TARGET, &confirmed)
+        .await
+        .expect_err("upload refused");
+    assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{err:?}");
+    assert_nothing_sent(&remote);
+    assert_eq!(remote.file_content("/r/a.txt").unwrap(), b"old");
+}
+
+/// Writing in place empties the file only if the opened handle is the checked
+/// file.
+#[tokio::test]
+async fn test_2275_in_place_an_opened_file_with_another_owner_is_not_emptied() {
+    let s = setup().await;
+    // The name shows another owner than the file the open then leads to.
+    let remote = remote_with_target()
+        .with_unwritable_dir("/t")
+        .with_lstat_rule(|p| {
+            (p == TARGET).then(|| {
+                let mut entry = lstat_entry(p, false, false);
+                entry.uid = Some(4711);
+                Ok(entry)
+            })
+        });
+    connect(&s, &remote).await;
+    let channel = normal(&s);
+    let shown = preview(&s, &channel, TARGET).await.unwrap().unwrap();
+    assert!(shown.in_place);
+
+    let err = upload(&s, &channel, b"new", TARGET, &shown)
+        .await
+        .expect_err("refused");
+
+    assert_eq!(err.code, Some(REPLACE_TARGET_CHANGED), "{err:?}");
+    assert_eq!(remote.file_content(TARGET).unwrap(), b"old");
+    let calls = remote.calls();
+    assert!(
+        calls.iter().any(|c| c == "open_file_writer /t/a.txt"),
+        "{calls:?}"
+    );
+    assert!(
+        calls.iter().all(|c| !c.starts_with("ftruncate")),
+        "{calls:?}"
+    );
+}
+
+/// A folder upload names the temporary file of a failed entry.
+#[tokio::test]
+async fn test_2275_a_folder_upload_summary_names_the_temporary_file() {
+    let s = setup().await;
+    let src = tempfile::tempdir().unwrap();
+    let folder = src.path().join("proj");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("a.txt"), b"new").unwrap();
+    s.grants.grant(s.session_id, vec![folder.clone()]);
+    let root = authorize_local_path(
+        &s.sessions,
+        &s.grants,
+        s.edit_root(),
+        s.session_id,
+        folder.to_str().unwrap(),
+    )
+    .unwrap();
+    let snapshot = s.grants.snapshot(s.session_id, None);
+    let remote = MockSftpSession::new()
+        .with_dir("/t/proj")
+        .with_file("/t/proj/a.txt", "old")
+        .with_rename_failure_containing(".smartssh-tmp-");
+    connect(&s, &remote).await;
+    let confirmed = HashMap::from([("/t/proj/a.txt".to_string(), Default::default())]);
+
+    let summary = folder_upload::upload_folder_impl(
+        &s.emitter,
+        &s.session,
+        &normal(&s),
+        s.session_id,
+        &snapshot,
+        &root,
+        "/t",
+        &confirmed,
+    )
+    .await
+    .unwrap();
+
+    let temp = temp_files(&remote);
+    assert_eq!(temp.len(), 1);
+    assert_eq!(summary.failed.len(), 1, "{summary:?}");
+    assert_eq!(summary.failed[0].leftover_path.as_ref(), Some(&temp[0]));
 }
 
 /// AC 2: owner, group and permissions stay, also where the uploading user is
@@ -911,6 +1072,7 @@ async fn test_2275_a_revoked_writer_changes_no_attributes() {
         .set_permissions(0o777)
         .await
         .expect_err("permissions");
+    writer.truncate().await.expect_err("truncate");
     assert_eq!(remote.calls(), before);
     assert_eq!(remote.file_permissions("/t/tmp"), Some(0o600));
 }

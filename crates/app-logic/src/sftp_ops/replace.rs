@@ -333,8 +333,9 @@ enum OwnerProbe {
 }
 
 /// Tries the change of owner and group on the empty file behind `writer`.
-/// Only "permission denied" and a change that was not applied mean
-/// [`OwnerProbe::Fixed`]; every other error is returned. A file this changed
+/// "Permission denied", a change that was not applied and differing files
+/// without a reported owner or group mean [`OwnerProbe::Fixed`]; every error
+/// other than "permission denied" is returned. A file this changed
 /// must not get content: someone else could read it.
 async fn probe_owner(
     writer: &mut dyn ExclusiveFileWriter,

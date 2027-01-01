@@ -742,7 +742,8 @@ overwrite; the existence check uses `lstat`, so a link counts as taken and only
    the app writes into the existing regular file, but only if the confirmation
    said that a stopped upload can leave it incomplete. With elevated rights
    there is no such fallback: the upload fails and the target is unchanged.
-   Only a refused or not applied change of owner leads here, and the file is
+   For owner and group, only a refused or not applied change, or an
+   unreported id where the two differ, leads here. The file is
    opened without truncating and emptied only if the handle still has the
    checked owner, group and mode.
 4. For a link the confirmation names the file it leads to; that file is

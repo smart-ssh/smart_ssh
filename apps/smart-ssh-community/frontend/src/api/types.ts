@@ -427,6 +427,8 @@ export interface FolderFailedEntryDto {
   path: string;
   error: string;
   errorCode?: string;
+  /** Issue #2275: a temporary file the failed replacement left on the server. */
+  leftoverPath?: string;
 }
 
 /** Issue #2275: what the overwrite confirmation shows about one existing

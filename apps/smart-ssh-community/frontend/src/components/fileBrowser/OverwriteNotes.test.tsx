@@ -108,7 +108,7 @@ describe("folder upload confirmation", () => {
       folder([
         { path: "/srv/site/link", linkTarget: linked.linkTarget, inPlace: false },
         { path: "/srv/site/locked", linkTarget: null, inPlace: true },
-        { path: "/srv/site/plain", ...plain },
+        { path: "/srv/site/pl\u200bain", ...plain },
       ]),
     );
     const [link, locked, other] = within(screen.getByRole("dialog")).getAllByRole("listitem");
@@ -117,7 +117,7 @@ describe("folder upload confirmation", () => {
     expect(within(link).getByText(shownTarget)).toBeInTheDocument();
     expect(within(link).queryByText(entry)).not.toBeInTheDocument();
     expect(within(locked).getByText(entry)).toBeInTheDocument();
-    expect(other.textContent).toBe("/srv/site/plain");
+    expect(other.textContent).toBe("/srv/site/pl\\u200bain");
     expect(screen.getByText(severalText())).toBeInTheDocument();
   });
 
@@ -147,5 +147,30 @@ describe("folder upload summary", () => {
     const [entry] = within(screen.getByRole("dialog")).getAllByRole("listitem");
     expect(entry).toHaveTextContent(testI18n.t("errors.SFTP_REPLACE_LINK_CHANGED"));
     expect(entry).not.toHaveTextContent("raw");
+  });
+
+  it("names the temporary file a failed replacement left, escaped", () => {
+    wrap(
+      <FolderSummaryDialog
+        folderSummary={{
+          folderName: "site",
+          filesUploaded: 0,
+          foldersCreated: 0,
+          skipped: [],
+          failed: [
+            {
+              path: "a",
+              error: "raw",
+              errorCode: "SFTP_REPLACE_RENAME_FAILED",
+              leftoverPath: "/srv/.tmp\u200b",
+            },
+          ],
+          notAttempted: 0,
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+    const [entry] = within(screen.getByRole("dialog")).getAllByRole("listitem");
+    expect(entry).toHaveTextContent("/srv/.tmp\\u200b");
   });
 });

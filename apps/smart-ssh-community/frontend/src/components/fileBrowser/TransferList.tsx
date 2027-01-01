@@ -252,7 +252,6 @@ function TransferRow({
   );
 }
 
-/** Running and finished transfers with progress, cancel and result display. */
 /** Issue #2275: these errors speak of a temporary file, so the row names it
  * with the error and not as an incomplete file. */
 function namesTempFile(code: string | undefined): boolean {
@@ -267,6 +266,7 @@ function failureText(
   return namesTempFile(row.errorCode) ? withLeftoverPath(t, text, row.errorCode, row.incompleteRemotePath) : text;
 }
 
+/** Running and finished transfers with progress, cancel and result display. */
 export function TransferList({ transfers, sessionId, onDismiss }: TransferListProps) {
   return (
     <div className="divide-y divide-border border-b border-border bg-surface-sunken/60">

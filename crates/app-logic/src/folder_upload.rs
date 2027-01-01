@@ -57,6 +57,10 @@ pub struct FailedEntry {
     /// Stable code of `error`, if it has one (issue #2270).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
+    /// A temporary file the failed replacement left on the server (issue
+    /// #2275).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leftover_path: Option<String>,
 }
 
 /// One file the folder upload will transfer.
