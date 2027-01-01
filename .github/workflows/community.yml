@@ -57,7 +57,9 @@ jobs:
     needs: real-app-changes
     if: needs.real-app-changes.outputs.docs_only != 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Sized for a Windows run without a Rust cache (roughly 70 minutes): a
+    # cancelled run saves no cache, so a limit below that would stay red.
+    timeout-minutes: 90
     # CI builds keep only line tables (file:line in panics/backtraces) instead
     # of full debug info, to keep `target/` small (#1043). Local builds keep
     # the `[profile.dev]` from Cargo.toml.

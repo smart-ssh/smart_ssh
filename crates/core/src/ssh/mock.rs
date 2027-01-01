@@ -109,6 +109,7 @@ struct Inner {
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
     dirs: HashSet<String>,
+    listed_dirs: Vec<String>,
     /// Issue #1291: symbolic link path -> target string for `read_link`.
     links: std::collections::HashMap<String, String>,
     /// Spec 0054, part 3: answers of `real_path`.
@@ -121,6 +122,9 @@ struct Inner {
     /// size check and the read of a file).
     on_stat: Option<Arc<dyn Fn() + Send + Sync>>,
 }
+
+mod entries;
+pub use entries::lstat_entry;
 
 /// Answer of an `lstat` rule for a path, or `None` if the rule does not apply.
 pub type LstatRule = Arc<dyn Fn(&str) -> Option<Result<RemoteEntry, SshError>> + Send + Sync>;
@@ -521,6 +525,16 @@ impl MockSftpSession {
         self
     }
 
+    /// Like [`Self::with_dir`], and `list_dir` of the parent reports the
+    /// folder too (other folders are not listed).
+    pub fn with_listed_dir(self, path: impl Into<String>) -> Self {
+        let path = path.into();
+        lock_tolerating_poison(&self.inner)
+            .listed_dirs
+            .push(path.clone());
+        self.with_dir(path)
+    }
+
     /// Issue #1291: `read_link` returns `target` for the link at `path`.
     pub fn with_link(self, path: impl Into<String>, target: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
@@ -610,6 +624,7 @@ impl SftpSession for MockSftpSession {
         } else {
             format!("{path}/")
         };
+        let dirs = entries::listed_below(&inner.listed_dirs, &prefix);
         Ok(inner
             .files
             .iter()
@@ -634,6 +649,7 @@ impl SftpSession for MockSftpSession {
                     size_reported: true,
                 })
             })
+            .chain(dirs)
             .collect())
     }
 

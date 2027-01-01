@@ -86,6 +86,10 @@ mod size_limit_tests;
 #[cfg(test)]
 mod local_path_tests;
 
+/// Issue #2256: refused local names, per caller.
+#[cfg(test)]
+mod tests_windows_names;
+
 mod list;
 pub(crate) use list::*;
 

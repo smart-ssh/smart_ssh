@@ -93,6 +93,8 @@ pub async fn start_new_chat(
     emitter: &dyn EventEmitter,
     provider_id: Option<Uuid>,
 ) -> Result<Option<Uuid>, CommandError> {
+    // A session without AI has no chat to start.
+    session.require_chat_provider()?;
     if ssh_manager_core::sync::lock_tolerating_poison(&session.conn.chat_turn).running
         || is_confirmation_open(session)
     {

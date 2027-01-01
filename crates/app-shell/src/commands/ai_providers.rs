@@ -873,30 +873,33 @@ pub async fn fetch_attestation_info(
     Ok(info)
 }
 
-/// Kein eigener `get_active`-Query in `SqliteAiProviderStore` (s. dortige
-/// API) — bei der zu erwartenden geringen Providerzahl reicht ein Filter
-/// über `list()`, ein zusätzlicher SQL-Pfad nur für diesen einen Aufrufer
-/// wäre unnötige API-Fläche.
 pub(super) async fn active_ai_provider_config(state: &AppState) -> CommandResult<AiProviderConfig> {
-    pick_active_provider(state.ai_provider_store.list().await.store_err()?)
+    require_active_provider(find_active_ai_provider_config(state).await?)
 }
 
-/// Reine Auswahl-Logik aus `active_ai_provider_config` herausgezogen (wie
-/// `missing_required_base_url`/`map_connect_result` an anderer Stelle in
-/// dieser Datei), damit sich der "kein aktiver Provider"-Fehlerfall ohne
-/// eine vollständige `AppState` (u. a. `ProfileStore`, `CredentialStore`,
-/// `HostKeyStore`, ...) testen lässt.
+/// The active provider, `None` when none is active (a connect then has no
+/// AI). A store that cannot be read is an error, not "no provider".
 ///
+/// `SqliteAiProviderStore` has no `get_active` query: with the few providers
+/// expected, a filter over `list()` is enough, an extra SQL path would be
+/// unnecessary API surface.
+pub(super) async fn find_active_ai_provider_config(
+    state: &AppState,
+) -> CommandResult<Option<AiProviderConfig>> {
+    Ok(pick_active_provider(
+        state.ai_provider_store.list().await.store_err()?,
+    ))
+}
+
+/// The selection itself, testable without a complete `AppState`.
+fn pick_active_provider(configs: Vec<AiProviderConfig>) -> Option<AiProviderConfig> {
+    configs.into_iter().find(|c| c.is_active)
+}
+
 /// Spec 0069, Teil A4: ein Code statt eines rohen deutschen Strings, damit
-/// die UI den Text übersetzen kann (§1 der Spec, Zeile "Kein aktiver
-/// KI-Provider beim Verbinden").
-fn pick_active_provider(configs: Vec<AiProviderConfig>) -> CommandResult<AiProviderConfig> {
-    configs.into_iter().find(|c| c.is_active).ok_or_else(|| {
-        CommandError::with_code(
-            "kein aktiver AI-Provider konfiguriert — bitte zuerst in den Einstellungen einrichten",
-            "AI_NO_ACTIVE_PROVIDER",
-        )
-    })
+/// die UI den Text übersetzen kann.
+fn require_active_provider(config: Option<AiProviderConfig>) -> CommandResult<AiProviderConfig> {
+    config.ok_or_else(app_logic::error::no_active_provider_error)
 }
 
 #[cfg(test)]
@@ -910,14 +913,15 @@ mod pick_active_provider_tests {
     /// `From<E: Display>`).
     #[test]
     fn test_no_active_provider_yields_ai_no_active_provider_code() {
-        let err = pick_active_provider(Vec::new()).expect_err("keine Configs → Fehler erwartet");
+        let err = require_active_provider(pick_active_provider(Vec::new()))
+            .expect_err("keine Configs → Fehler erwartet");
         assert_eq!(err.code, Some("AI_NO_ACTIVE_PROVIDER"));
     }
 
     #[test]
     fn test_no_provider_is_active_yields_ai_no_active_provider_code() {
         let inactive = test_ai_provider_config(false);
-        let err = pick_active_provider(vec![inactive])
+        let err = require_active_provider(pick_active_provider(vec![inactive]))
             .expect_err("keine aktive Config → Fehler erwartet");
         assert_eq!(err.code, Some("AI_NO_ACTIVE_PROVIDER"));
     }

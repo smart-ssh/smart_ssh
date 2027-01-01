@@ -1,5 +1,6 @@
 import { commandErrorCode, commandErrorMessage } from "./api";
 import { dynamicKey, type TranslateFn } from "../i18nTypes";
+import { isWindowsLike } from "../lib/platform";
 
 /** Spec 0069, Teil A1: die Codes des Fünf-Minuten-Pfads (Provider
  * einrichten → Server anlegen → Verbindung testen → verbinden → Frage
@@ -73,6 +74,7 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "EDIT_COPY_NO_PROGRAM",
   // Refused local file name (Spec 0054, part 4)
   "SFTP_FILE_NAME_CONTROL_CHAR",
+  "SFTP_UNSAFE_FILE_NAME",
   // SshError (crates/core/src/ssh/error.rs)
   "SSH_CONNECTION_FAILED",
   "SSH_AUTH_FAILED",
@@ -360,11 +362,13 @@ export function translateErrorCode(
   if (code === "SSH_NO_COMMON_ALGORITHM" && fallback) {
     return `${t(dynamicKey(`errors.${code}`), params)} (${fallback})`;
   }
-  // The backend message ends with the file name, control characters spelled
-  // out; a folder download needs it to say which file is meant.
-  if (code === "SFTP_FILE_NAME_CONTROL_CHAR") {
+  // Refused file names: the backend message ends with the file name (control
+  // characters spelled out); a folder download needs it to say which file is meant.
+  if (code === "SFTP_FILE_NAME_CONTROL_CHAR" || code === "SFTP_UNSAFE_FILE_NAME") {
     const name = fallback.slice(fallback.indexOf(": '") + 3, -1);
-    const text = t(dynamicKey(`errors.${code}`), params);
+    // Issue #2256: on Windows the reason is that Windows cannot store the name.
+    const windows = code === "SFTP_UNSAFE_FILE_NAME" && isWindowsLike();
+    const text = t(dynamicKey(`errors.${code}${windows ? "_WINDOWS" : ""}`), params);
     return name && fallback.includes(": '") ? `${text} (${name})` : text;
   }
   // Issue #2275: the backend message ends in `: '<path>'`, the temporary file

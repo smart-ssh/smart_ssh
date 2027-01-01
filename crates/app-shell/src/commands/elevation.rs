@@ -283,7 +283,7 @@ where
 }
 
 /// [`run_browser_command`] on a bare [`SessionManager`], for callers that have
-/// no `AppState` at hand (the extension API, tests).
+/// no `AppState` at hand (the extension API, `copy_file_impl`, tests).
 pub(super) async fn run_browser_command_in<T, F, Fut>(
     sessions: &SessionManager,
     registry: &ElevatedSftpRegistry,
@@ -834,10 +834,8 @@ pub(super) fn file_name_of(path: &str) -> String {
 /// root/prefix component); `Path::components()` applies the separator and
 /// prefix rules of the host OS.
 ///
-/// Spec 0054, Teil 4: unter Windows zusätzlich kein `:` — dort wäre
-/// `a.txt:b.lnk:$DATA` kein Dateiname, sondern ein Datenstrom einer
-/// anderen Datei, und der Download-Vermerk (`:Zone.Identifier`) hinge an
-/// der falschen Stelle.
+/// Spec 0054, part 4: on Windows also no name that Windows would not keep as
+/// it is, see [`windows_cannot_store`].
 ///
 /// A name with a control character (line break, escape, NUL, DEL, C1) is
 /// refused on every system with its own message: it can hide the real name
@@ -863,23 +861,78 @@ pub(super) fn safe_local_segment(name: &str) -> CommandResult<()> {
             "SFTP_FILE_NAME_CONTROL_CHAR",
         ));
     }
-    if is_safe_local_segment(name, cfg!(windows)) {
+    let windows = windows_name_rules();
+    if is_safe_local_segment(name, windows) {
         Ok(())
     } else {
+        // The name stays at the end: the frontend takes it from there.
+        let reason = if windows {
+            "Windows cannot store a file under this name"
+        } else {
+            "Unsafe file name from the server refused"
+        };
         Err(CommandError::with_code(
-            format!("Unsicherer Dateiname vom Server abgelehnt: '{name}'"),
+            format!("{reason}: '{name}'"),
             "SFTP_UNSAFE_FILE_NAME",
         ))
+    }
+}
+
+/// Whether local file names follow the Windows rules: the host is Windows. A
+/// test can switch the rules on with [`ForceWindowsNameRules`], so that the
+/// tests of the callers run on every system.
+fn windows_name_rules() -> bool {
+    #[cfg(test)]
+    if FORCE_WINDOWS_NAME_RULES.get() {
+        return true;
+    }
+    cfg!(windows)
+}
+
+#[cfg(test)]
+thread_local! {
+    static FORCE_WINDOWS_NAME_RULES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Applies the Windows name rules on this thread until dropped.
+#[cfg(test)]
+pub(super) struct ForceWindowsNameRules;
+
+#[cfg(test)]
+impl ForceWindowsNameRules {
+    pub(super) fn new() -> Self {
+        FORCE_WINDOWS_NAME_RULES.set(true);
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for ForceWindowsNameRules {
+    fn drop(&mut self) {
+        FORCE_WINDOWS_NAME_RULES.set(false);
     }
 }
 
 fn is_safe_local_segment(name: &str, windows: bool) -> bool {
     use std::path::{Component, Path};
     let mut components = Path::new(name).components();
-    matches!(
-        (components.next(), components.next()),
-        (Some(Component::Normal(_)), None)
-    ) && !(windows && name.contains(':'))
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(segment)), None) => {
+            // Callers join the whole name, so on Windows it must be the
+            // segment the rules look at (`report./` is not `report.`).
+            !windows || (segment == name && !windows_cannot_store(name))
+        }
+        _ => false,
+    }
+}
+
+/// Windows removes dots and spaces at the end of a name, a separator of either
+/// kind makes it more than one name, and some names stand for a device or a
+/// data stream.
+fn windows_cannot_store(name: &str) -> bool {
+    name.ends_with(['.', ' '])
+        || name.contains(['/', '\\'])
+        || ssh_manager_core::windows_names::reserved_component(name)
 }
 
 #[cfg(test)]

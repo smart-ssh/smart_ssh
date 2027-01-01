@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   FIVE_MINUTE_PATH_ERROR_CODES,
   KNOWN_ERROR_CODES,
@@ -99,6 +99,20 @@ describe("translateErrorCode", () => {
     expect(
       translateErrorCode(fakeT, "SFTP_FILE_NAME_CONTROL_CHAR", ""),
     ).toBe("translated:errors.SFTP_FILE_NAME_CONTROL_CHAR");
+  });
+
+  it.each([
+    ["Linux x86_64", "", "Unsafe file name from the server refused: 'a/b'", "a/b"],
+    ["Win32", "_WINDOWS", "Windows cannot store a file under this name: 'nul.txt'", "nul.txt"],
+  ])("names the reason and the file for SFTP_UNSAFE_FILE_NAME on %s", (platform, suffix, message, name) => {
+    vi.stubGlobal("navigator", { userAgent: platform, platform });
+    try {
+      expect(translateErrorCode(fakeT, "SFTP_UNSAFE_FILE_NAME", message)).toBe(
+        `translated:errors.SFTP_UNSAFE_FILE_NAME${suffix} (${name})`,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("übersetzt einen bekannten Code über den errors-Namespace", () => {

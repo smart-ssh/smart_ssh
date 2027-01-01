@@ -94,6 +94,7 @@ async fn test_note_update_result_redacts_and_fences_a_closing_tag_payload() {
         &TestEmitter::default(),
         &profile_store,
         false,
+        false,
     )
     .await;
     assert!(ok);
@@ -157,6 +158,7 @@ async fn test_approved_update_does_not_swallow_an_unseen_change_of_another_secti
             &TestEmitter::default(),
             &profile_store,
             false,
+            false,
         )
         .await
     );
@@ -217,6 +219,7 @@ async fn test_approved_note_update_pushes_tagged_result_and_keeps_system_prompt_
         "NEU-TEXT".to_string(),
         &emitter,
         &profile_store,
+        false,
         false,
     )
     .await;
@@ -395,6 +398,7 @@ async fn test_request_after_a_confirmed_update_keeps_system_text_and_history_pre
             "NEU-TEXT".to_string(),
             &TestEmitter::default(),
             &profile_store,
+            false,
             false,
         )
         .await
@@ -644,6 +648,7 @@ fn update_server_note<'a>(
             text,
             &TestEmitter::default(),
             store,
+            false,
             false,
         )
         .await

@@ -80,7 +80,8 @@ pub struct AiUsageSource {
 pub struct AiUsageReporting {
     pub observers: Arc<Vec<Arc<dyn AiUsageObserver>>>,
     pub runtime_session_id: String,
-    pub main: AiUsageSource,
+    /// The chat provider; `None` for a session without AI.
+    pub main: Option<AiUsageSource>,
     /// Provider of the second-opinion and injection-check side calls.
     pub side_call: Option<AiUsageSource>,
 }
@@ -94,7 +95,7 @@ impl AiUsageReporting {
             AiUsagePurpose::RiskSecondOpinion | AiUsagePurpose::InjectionCheck => {
                 self.side_call.as_ref()
             }
-            _ => Some(&self.main),
+            _ => self.main.as_ref(),
         }
     }
 }

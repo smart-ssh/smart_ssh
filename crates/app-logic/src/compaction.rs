@@ -527,6 +527,8 @@ async fn generate_rolling_summary(
     new_rounds: &[ChatMessage],
     language: PromptLanguage,
 ) -> Option<String> {
+    // No provider, no summary (a session without AI sends no request).
+    let chat = session.chat_provider()?;
     let mut history = Vec::new();
     if let Some(previous) = previous_summary {
         // Additiv re-redigiert
@@ -563,7 +565,7 @@ async fn generate_rolling_summary(
 
     wait_for_ai_request_slot(session).await;
     wait_for_rate_limit_budget(
-        &session.ai.provider_budget,
+        &chat.budget,
         estimate_request_tokens(summary_context.as_session_context()),
         emitter,
         session_id,
@@ -571,10 +573,11 @@ async fn generate_rolling_summary(
     .await;
     let call = async {
         let usage_purpose = summary_context.purpose();
-        let (text, end) = collect_session_side_call_text(session, summary_context, |u| {
-            session.report_ai_usage(usage_purpose.into(), u)
-        })
-        .await;
+        let (text, end) =
+            collect_session_side_call_text(session, &*chat.provider, summary_context, |u| {
+                session.report_ai_usage(usage_purpose.into(), u)
+            })
+            .await;
         match end {
             // Spec 0065, Teil 2: an incomplete summary beats none.
             SideCallEnd::Done | SideCallEnd::Truncated => Some(text),

@@ -482,17 +482,19 @@ pub(crate) fn session_with_ai_provider(
         tags: Vec::new(),
         redactor: crate::session::SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
         ai: AiConfig {
-            provider: Box::new(ai_provider),
+            chat: Some(crate::session::SessionProvider {
+                provider: Box::new(ai_provider),
+                budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
+                label: "test-provider".to_string(),
+                model: "test-model".to_string(),
+            }),
             provider_confirmations: Default::default(),
-            provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(SessionContext {
                 system_context: "Testkontext".to_string(),
                 history: Vec::new(),
                 available_actions: default_action_schemas(),
                 max_tokens_hint: None,
             }),
-            label: "test-provider".to_string(),
-            model: "test-model".to_string(),
             system_context_parts: AsyncMutex::new(crate::compaction::SystemContextParts::default()),
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),

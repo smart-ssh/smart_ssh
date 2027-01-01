@@ -68,7 +68,7 @@ mod safety_state;
 mod swappable;
 mod transport_state;
 
-pub use ai_config::AiConfig;
+pub use ai_config::{AiConfig, SessionProvider};
 mod terminal_output;
 pub use chat_persistence::{ChatPersistence, TitleAttempts};
 pub use locks::SessionLocks;

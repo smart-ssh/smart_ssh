@@ -555,7 +555,13 @@ In short:
   settings open and no Ollama provider exists.
 - **The MCP server** is off by default; when enabled, it listens on
   `127.0.0.1` only and requires a bearer token
-  ([Spec 0028](docs/specs/0028-mcp-server-integration.md)). The token is held
+  ([Spec 0028](docs/specs/0028-mcp-server-integration.md)). It needs no active
+  AI provider: a session without AI runs actions through the same filter
+  engine, risk classification, confirmation, second opinion, injection
+  check, redaction and fencing. "Without AI" means without a chat provider:
+  the second opinion and the injection check, when switched on, still use
+  the provider configured for the second opinion and send it what they check.
+  The token is held
   as a secret type and compared in constant time; input types that carry
   secrets have a redacting `Debug`, so they cannot leak through a `?value`
   log field. An edition may register MCP extensions (extra tools, a handle for
@@ -1030,8 +1036,17 @@ Risks we know about and accept, with the reason.
   WSL. An extension with characters outside ASCII
   counts as such a type on every system; under WSL the Windows list applies
   too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.
+  On Windows a server-supplied name is stored locally only if Windows keeps it
+  as it is: a name with `:`, `/` or `\`, a name ending in a dot or a space, and
+  a device name (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`–`COM9`,
+  `LPT1`–`LPT9`, also with `¹²³`, with or without an extension) is refused for
+  download, folder download, "open locally" and "copy file", so the file the app
+  checks and marks is the file on disk. Other names a Windows version may treat
+  specially (such as `COM0`, `LPT0`) are not covered.
   A server-supplied file name with a control character is refused on every
-  system. On Linux and WSL a name that is no program type is also judged by
+  system for the same actions. Exception to both rules: "Download to…" for a
+  single file does not run these checks; the server name is only the suggestion
+  in the save dialog, where the user picks the target and name. On Linux and WSL a name that is no program type is also judged by
   the first bytes of the copy, whatever its extension (the desktop reads the
   content too, also for everyday names), with the signatures of the shared
   MIME database for executables and the Linux program types (ELF, AppImage,

@@ -254,6 +254,15 @@ pub fn ssh_command_error(err: &SshError) -> CommandError {
     CommandError::with_code(err.to_string(), err.code())
 }
 
+/// There is no active AI provider: something needs the AI and the app, or
+/// this session, has none (Spec 0069, A4).
+pub fn no_active_provider_error() -> CommandError {
+    CommandError::with_code(
+        "kein aktiver AI-Provider konfiguriert — bitte zuerst in den Einstellungen einrichten",
+        "AI_NO_ACTIVE_PROVIDER",
+    )
+}
+
 /// The command error type lives in `ssh_manager_core::ipc_error` so that
 /// extension crates without an `app-logic` dependency can return it too.
 pub use ssh_manager_core::ipc_error::{CommandError, CommandResult, ErrorCode};

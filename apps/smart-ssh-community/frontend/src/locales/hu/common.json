@@ -749,6 +749,8 @@
     "EDIT_COPY_PROGRAM_REFUSED": "Ez a program nem használható fájltípushoz: parancsértelmező, értelmező, terminál, ütemező vagy indító, értelmező által futtatott szkript vagy nem programfájl, az alkalmazás saját mappáiban vagy a letöltési mappában van, vagy nem található. Válasszon másik alkalmazást itt: Beállítások → Fájlok.",
     "EDIT_COPY_PROGRAM_TYPE": "Ez a fájltípus programként futhat, ezért nem nyílik meg az alapértelmezett alkalmazással. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok.",
     "SFTP_FILE_NAME_CONTROL_CHAR": "A fájlnév vezérlőkaraktert (például sortörést) tartalmaz, ezért a fájl nem nyitható meg, nem másolható és nem tölthető le. Nevezze át a fájlt a kiszolgálón, majd próbálja újra.",
+    "SFTP_UNSAFE_FILE_NAME": "A kiszolgálótól kapott fájlnév nem használható helyi fájlnévként, ezért a fájl nem nyitható meg, nem másolható és nem tölthető le. Nevezze át a fájlt a kiszolgálón, majd próbálja újra.",
+    "SFTP_UNSAFE_FILE_NAME_WINDOWS": "A Windows nem tud ilyen néven fájlt menteni, ezért a fájl nem nyitható meg, nem másolható és nem tölthető le. Nevezze át a fájlt a kiszolgálón, majd próbálja újra.",
     "EDIT_COPY_NO_PROGRAM": "Ezen a számítógépen nincs program, amely megnyitná ezt a fájltípust. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok.",
     "SFTP_REPLACE_LINK_UNRESOLVED": "A link célja nem határozható meg (nem mutat fájlra, vagy a kiszolgáló nem tudja feloldani a linkeket). Semmi nem lett feltöltve.",
     "SFTP_REPLACE_LINK_CHANGED": "A link már nem a megerősített fájlra mutat. Semmi nem lett feltöltve; indítsa újra a feltöltést.",

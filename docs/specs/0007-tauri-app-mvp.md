@@ -198,8 +198,9 @@ Konfiguration beschreiben die Specs 0025, 0050, 0065 und 0072.
 - **Der aktive Anbieter lässt sich nicht löschen.** Der Löschversuch scheitert
   mit klarer Fehlermeldung, ohne dass Konfiguration oder Key verändert werden
   – auch dann, wenn der Anbieter erst während des Löschens aktiv wird; zuerst muss ein
-  anderer Anbieter aktiv gesetzt werden. So entsteht kein impliziter Zustand
-  „kein Anbieter aktiv", der gesondert behandelt werden müsste.
+  anderer Anbieter aktiv gesetzt werden. So fällt nie durch ein Löschen
+  unbemerkt der aktive Anbieter weg. Dass keiner aktiv ist, kommt trotzdem
+  vor (Abschnitt 8.4).
 
 ### 8.3 Oberfläche
 
@@ -246,6 +247,34 @@ Ist kein Anbieter aktiv, steht im Chat statt der Eingabezeile ein Hinweis, den
 Anbieter zuerst in den Einstellungen einzurichten, statt eine Eingabe
 anzubieten, die ohnehin fehlschlüge. Die Hauptansicht zeigt einen entsprechenden
 Hinweis.
+
+### 8.4 Sitzung ohne KI
+
+Ist beim Verbinden kein Anbieter aktiv, kommt die Verbindung trotzdem
+zustande, und die Sitzung hat keine KI. Das gilt für Sitzungen des Nutzers,
+für MCP-Sitzungen (Spec 0028) und für den lokalen Pseudo-Server.
+
+- Terminal, Dateibrowser und MCP-Tools arbeiten wie sonst. Filter-Engine,
+  Risiko-Einstufung, Bestätigung, Zweitmeinung, Injection-Check, Redaction
+  und Fencing entscheiden genauso wie mit KI.
+- „Ohne KI" heißt ohne Chat-Anbieter: Zweitmeinung und Injection-Check
+  (Spec 0039, §5) nutzen, wenn eingeschaltet, weiter den für die
+  Zweitmeinung eingestellten Anbieter und schicken ihm die zu prüfenden
+  Inhalte.
+- Eine Chat-Nachricht, „Weiter", „Erneut versuchen" und „Neuer Chat" scheitern
+  mit `AI_NO_ACTIVE_PROVIDER` und ändern nichts.
+- Ein gespeicherter Chat lässt sich ohne aktiven Anbieter nicht fortsetzen:
+  Der Versuch scheitert mit `AI_NO_ACTIVE_PROVIDER`, bevor eine Verbindung,
+  eine Host-Key-Abfrage oder ein Zugriff auf Zugangsdaten entsteht; der
+  gespeicherte Chat bleibt unverändert.
+- Es entsteht kein gespeicherter Chat.
+- Beim Trennen fragt die App keine KI: kein Titel, kein Notiz-Vorschlag. Der
+  lokale Hinweis auf eine sehr groß gewordene Notiz bleibt.
+- Die Sitzung bleibt ohne KI, auch nach einem erneuten Verbinden und auch
+  wenn inzwischen ein Anbieter aktiv ist; erst eine neue Verbindung hat KI.
+
+Ist ein Anbieter aktiv, lässt sich aber nicht einrichten (z. B. fehlt sein
+Key), scheitert der Verbindungsaufbau mit dem Fehler dazu.
 
 ## 9. Sicherheitszusagen
 

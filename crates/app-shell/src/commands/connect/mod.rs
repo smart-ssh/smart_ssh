@@ -26,7 +26,7 @@ use ssh_manager_core::ssh::{resolve_connection_target, ConnectLog, SshError};
 
 use app_logic::ai_provider_factory::build_ai_provider_from_config_async;
 use app_logic::connect::session_builder::{
-    build_session, redaction_for_reconnect, BuiltSession, SessionBuildInput,
+    build_session, redaction_for_reconnect, BuiltProvider, BuiltSession, SessionBuildInput,
 };
 use app_logic::dto::HostKeyUserDecision;
 use app_logic::error::{ssh_command_error, CommandError, CommandResult, StoreResultExt};
@@ -38,7 +38,7 @@ use app_logic::state::{AppState, SessionId};
 // dieselben Grenzen (Issue #97).
 use app_logic::test_connection::SSH_CONNECT_LIMITS;
 
-use super::ai_providers::active_ai_provider_config;
+use super::ai_providers::find_active_ai_provider_config;
 
 /// Spec 0007, Abschnitt 4/6. `session_id` wird **vor** dem eigentlichen
 /// Verbindungsaufbau vergeben (nicht erst bei Erfolg): Abschnitt 4 sieht
@@ -254,19 +254,36 @@ async fn connect_session_steps<R: tauri::Runtime>(
             .await
             .store_err()?
     };
-    let active_config = active_ai_provider_config(state).await?;
-    // The provider's web-research setting (issue #162, default on).
-    let (ai_provider, ai_provider_budget) = build_ai_provider_from_config_async(
-        &state.rate_limit_registry,
-        &state.ai_provider_kinds,
-        state.credential_store.clone(),
-        &active_config,
-        active_config.web_research_enabled,
-        app_logic::ai_provider_kind::AiProviderBuildPurpose::Chat,
-        &state.ai_provider_decorators,
-    )
-    .await
-    .map_err(app_logic::ai_provider_factory::build_error_to_command)?;
+    // Without an active provider the session has no AI. A saved
+    // conversation is continued by the AI only, so resuming one stops here,
+    // before any transport, host key prompt or credential read.
+    let active_config = find_active_ai_provider_config(state).await?;
+    if resume.is_some() && active_config.is_none() {
+        return Err(app_logic::error::no_active_provider_error());
+    }
+    // An active provider that cannot be built fails the connect.
+    let chat_provider = match active_config {
+        Some(config) => {
+            // The provider's web-research setting (issue #162, default on).
+            let (provider, budget) = build_ai_provider_from_config_async(
+                &state.rate_limit_registry,
+                &state.ai_provider_kinds,
+                state.credential_store.clone(),
+                &config,
+                config.web_research_enabled,
+                app_logic::ai_provider_kind::AiProviderBuildPurpose::Chat,
+                &state.ai_provider_decorators,
+            )
+            .await
+            .map_err(app_logic::ai_provider_factory::build_error_to_command)?;
+            Some(BuiltProvider {
+                config,
+                provider,
+                budget,
+            })
+        }
+        None => None,
+    };
 
     // Spec 0038, section 2a: a registered session extension may refuse the
     // connect before anything is opened (no transport, host-key prompt or
@@ -316,9 +333,7 @@ async fn connect_session_steps<R: tauri::Runtime>(
             server,
             resume,
             persist_chat_session,
-            active_config,
-            ai_provider,
-            ai_provider_budget,
+            chat_provider,
             scope_lookup,
             prompt_language,
             second_opinion,
