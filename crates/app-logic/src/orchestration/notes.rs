@@ -254,19 +254,21 @@ pub(crate) async fn execute_note_update(
     }
 }
 
-/// Who the note history names for an applied proposal: the session's chat
-/// provider. Without one (ADR 0195), the proposal of an MCP client
-/// (`from_mcp`) is named as such; any other is the user's own "take over into
-/// note".
+/// Who the note history names for an applied proposal. The proposal of an MCP
+/// client (`from_mcp`) is named as such: the chat provider did not write that
+/// text. Any other names the session's chat provider; without one (ADR 0195)
+/// it can only be the user's own "take over into note".
 fn note_editor(session: &Session, from_mcp: bool) -> NoteEditor {
+    if from_mcp {
+        return NoteEditor::Ai {
+            provider: "MCP client".to_string(),
+            model: "unknown".to_string(),
+        };
+    }
     match session.chat_provider() {
         Some(chat) => NoteEditor::Ai {
             provider: chat.label.clone(),
             model: chat.model.clone(),
-        },
-        None if from_mcp => NoteEditor::Ai {
-            provider: "MCP client".to_string(),
-            model: "unknown".to_string(),
         },
         None => NoteEditor::User,
     }

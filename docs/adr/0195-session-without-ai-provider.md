@@ -19,10 +19,12 @@ provider, rate-limit budget, name and model were mandatory fields.
   `AI_NO_ACTIVE_PROVIDER` before they change anything.
 - The checks on an action do not read the chat provider. The second opinion and
   the injection check keep providers of their own.
-- Note history without a chat provider: a proposal from an MCP client is stored
-  as `Ai { provider: "MCP client", model: "unknown" }`; text the user takes over
-  from the chat into a note is stored as `User`. The stored format and the
-  schema stay as they are.
+- Note history: a proposal from an MCP client is stored as
+  `Ai { provider: "MCP client", model: "unknown" }`, with and without a chat
+  provider, because the chat model did not write that text. Without a chat
+  provider, text the user takes over from the chat into a note is stored as
+  `User`. The stored format and the schema stay as they are, and existing
+  entries are not rewritten.
 
 ## Consequences
 
