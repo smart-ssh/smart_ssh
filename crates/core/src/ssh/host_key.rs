@@ -20,6 +20,31 @@ pub trait HostKeyStore: Send + Sync {
     /// confirmed it.
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError>;
 
+    /// Stores `key` only if the stored keys still give the finding `shown`,
+    /// the one the user confirmed (they can change while the question is
+    /// open, e.g. by a backup import). A key that is trusted by now counts as
+    /// stored. Otherwise nothing is written and the current finding is
+    /// returned, so the caller can ask again.
+    ///
+    /// The default compares and stores in two steps; a store that other
+    /// writers change concurrently overrides it to do both atomically.
+    fn trust_if_unchanged(
+        &self,
+        host: &str,
+        port: u16,
+        key: &[u8],
+        shown: &HostKeyDecision,
+    ) -> Result<TrustOutcome, SshError> {
+        match self.check(host, port, key) {
+            HostKeyDecision::Trusted => Ok(TrustOutcome::Stored),
+            current if current == *shown => {
+                self.trust(host, port, key)?;
+                Ok(TrustOutcome::Stored)
+            }
+            current => Ok(TrustOutcome::Changed(current)),
+        }
+    }
+
     /// Read-only listing of the stored keys for `(host, port)` (algorithm +
     /// fingerprint, never the raw key), for display and for the order in
     /// which host key algorithms are offered (Spec 0005, 6.1). Never changes
@@ -37,6 +62,16 @@ pub trait HostKeyStore: Send + Sync {
     }
 }
 
+/// Result of [`HostKeyStore::trust_if_unchanged`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrustOutcome {
+    /// The key is trusted now.
+    Stored,
+    /// Nothing was written: the stored keys no longer give the finding the
+    /// user saw. Carries the current one.
+    Changed(HostKeyDecision),
+}
+
 /// Display-only description of one stored host key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredHostKeyInfo {
@@ -45,4 +80,59 @@ pub struct StoredHostKeyInfo {
     pub algorithm: String,
     /// OpenSSH format `SHA256:<base64>`.
     pub fingerprint: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    /// Always finds `finding` and counts the writes.
+    struct Store {
+        finding: HostKeyDecision,
+        writes: AtomicUsize,
+    }
+
+    impl HostKeyStore for Store {
+        fn check(&self, _host: &str, _port: u16, _key: &[u8]) -> HostKeyDecision {
+            self.finding.clone()
+        }
+
+        fn trust(&self, _host: &str, _port: u16, _key: &[u8]) -> Result<(), SshError> {
+            self.writes.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    fn unknown() -> HostKeyDecision {
+        HostKeyDecision::Unknown {
+            fingerprint: "SHA256:new".to_string(),
+        }
+    }
+
+    fn mismatch() -> HostKeyDecision {
+        HostKeyDecision::Mismatch {
+            expected_fingerprint: "SHA256:old".to_string(),
+            actual_fingerprint: "SHA256:new".to_string(),
+        }
+    }
+
+    #[test]
+    fn test_default_trust_if_unchanged_writes_only_for_the_shown_finding() {
+        let cases = [
+            (unknown(), TrustOutcome::Stored, 1),
+            (mismatch(), TrustOutcome::Changed(mismatch()), 0),
+            (HostKeyDecision::Trusted, TrustOutcome::Stored, 0),
+        ];
+        for (finding, expected, writes) in cases {
+            let store = Store {
+                finding,
+                writes: AtomicUsize::new(0),
+            };
+            let outcome = store.trust_if_unchanged("h", 22, b"key", &unknown());
+            assert_eq!(outcome.unwrap(), expected);
+            assert_eq!(store.writes.load(Ordering::SeqCst), writes);
+        }
+    }
 }

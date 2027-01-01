@@ -33,7 +33,9 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use persistence_sqlite::{HostKeyRecord, SecurityMigrationState, SqliteSecurityStore};
-use ssh_manager_core::ssh::{HostKeyDecision, HostKeyStore, SshError, StoredHostKeyInfo};
+use ssh_manager_core::ssh::{
+    HostKeyDecision, HostKeyStore, SshError, StoredHostKeyInfo, TrustOutcome,
+};
 
 /// Eine Zeile von `host_keys.json` — nur noch für den einmaligen Umzug.
 #[derive(Debug, Clone, Deserialize)]
@@ -143,6 +145,60 @@ pub fn trusted_keys_of_other_types(
     stored
 }
 
+/// The finding for `key` offered by `(host, port)` against the stored keys:
+/// the rule behind [`HostKeyStore::check`].
+fn decide(known: &KnownHostKeys, host: &str, port: u16, key: &[u8]) -> HostKeyDecision {
+    match known.get(&(host.to_string(), port, algorithm_key(key))) {
+        None => {
+            let mut others: Vec<(&String, &Vec<u8>)> = known
+                .iter()
+                .filter(|((h, p, _), _)| h == host && *p == port)
+                .map(|((_, _, a), raw)| (a, raw))
+                .collect();
+            if others.is_empty() {
+                return HostKeyDecision::Unknown {
+                    fingerprint: fingerprint(key),
+                };
+            }
+            others.sort();
+            HostKeyDecision::Mismatch {
+                expected_fingerprint: others
+                    .iter()
+                    .map(|(_, raw)| fingerprint(raw))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                actual_fingerprint: fingerprint(key),
+            }
+        }
+        Some(stored_key) if stored_key.as_slice() == key => HostKeyDecision::Trusted,
+        Some(stored_key) => HostKeyDecision::Mismatch {
+            expected_fingerprint: fingerprint(stored_key),
+            actual_fingerprint: fingerprint(key),
+        },
+    }
+}
+
+/// The finding a host key dialog showed, rebuilt from what it displayed: the
+/// offered key and, for a changed key only, the expected fingerprint.
+pub fn shown_decision(raw_key: &[u8], expected_fingerprint: Option<String>) -> HostKeyDecision {
+    match expected_fingerprint {
+        None => HostKeyDecision::Unknown {
+            fingerprint: fingerprint(raw_key),
+        },
+        Some(expected_fingerprint) => HostKeyDecision::Mismatch {
+            expected_fingerprint,
+            actual_fingerprint: fingerprint(raw_key),
+        },
+    }
+}
+
+/// The error of a write while the stored keys could not be reloaded.
+fn not_reloaded_error() -> SshError {
+    SshError::ChannelError(
+        "Host-Keys nicht speicherbar: der gespeicherte Stand konnte nach einem Import nicht neu geladen werden; bitte Smart SSH neu starten".to_string(),
+    )
+}
+
 /// Identity of a trusted key for "one key per host, port and algorithm": the
 /// SSH algorithm name at the start of the key blob, or a fixed sentinel for a
 /// blob that cannot be parsed. It is an identifier, never a display string
@@ -156,11 +212,13 @@ pub fn algorithm_key(raw_key: &[u8]) -> String {
 /// algorithm.
 pub struct DatabaseHostKeyStore {
     db: SqliteSecurityStore,
-    /// Lock poisoning is tolerated (`lock_tolerating_poison`): every writer
-    /// changes the map in one step (a single insert, or a wholesale swap by
-    /// `reload`: the freshly read map, or an empty one when the read failed),
-    /// so a recovered map is never half-updated. `trust` writes the database
-    /// first, so a failed write leaves the map unchanged.
+    /// Lock poisoning is tolerated (`lock_tolerating_poison`): the writers are
+    /// `trust` (a single insert), `trust_if_unchanged` (replaces the entries
+    /// of one host and port with the ones it read from the database; a panic
+    /// in between only leaves that host looking unknown, and storing still
+    /// compares with the database) and `reload` (a wholesale swap: the freshly
+    /// read map, or an empty one when the read failed). Both trust paths write
+    /// the database first, so a failed write leaves the map unchanged.
     known: Mutex<KnownHostKeys>,
     /// Set when a [`reload`](Self::reload) could not read the database: the map
     /// is then empty although keys are stored. While set, `check` refuses every
@@ -425,7 +483,6 @@ impl HostKeyStore for DatabaseHostKeyStore {
     fn check(&self, host: &str, port: u16, key: &[u8]) -> HostKeyDecision {
         // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
-        let algo = algorithm_key(key);
         if self.reload_failed.load(Ordering::SeqCst) {
             // The stored keys are unknown to the map; never answer "unknown
             // host". A mismatch without an expected key is refused and cannot
@@ -435,34 +492,7 @@ impl HostKeyStore for DatabaseHostKeyStore {
                 actual_fingerprint: fingerprint(key),
             };
         }
-        match known.get(&(host.to_string(), port, algo)) {
-            None => {
-                let mut others: Vec<(&String, &Vec<u8>)> = known
-                    .iter()
-                    .filter(|((h, p, _), _)| h == host && *p == port)
-                    .map(|((_, _, a), raw)| (a, raw))
-                    .collect();
-                if others.is_empty() {
-                    return HostKeyDecision::Unknown {
-                        fingerprint: fingerprint(key),
-                    };
-                }
-                others.sort();
-                HostKeyDecision::Mismatch {
-                    expected_fingerprint: others
-                        .iter()
-                        .map(|(_, raw)| fingerprint(raw))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    actual_fingerprint: fingerprint(key),
-                }
-            }
-            Some(stored_key) if stored_key.as_slice() == key => HostKeyDecision::Trusted,
-            Some(stored_key) => HostKeyDecision::Mismatch {
-                expected_fingerprint: fingerprint(stored_key),
-                actual_fingerprint: fingerprint(key),
-            },
-        }
+        decide(&known, host, port, key)
     }
 
     /// `true` after a failed `reload`, see `reload_failed`.
@@ -484,9 +514,7 @@ impl HostKeyStore for DatabaseHostKeyStore {
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
         let mut known = lock_tolerating_poison(&self.known);
         if self.reload_failed.load(Ordering::SeqCst) {
-            return Err(SshError::ChannelError(
-                "Host-Keys nicht speicherbar: der gespeicherte Stand konnte nach einem Import nicht neu geladen werden; bitte Smart SSH neu starten".to_string(),
-            ));
+            return Err(not_reloaded_error());
         }
         let algo = algorithm_key(key);
         // Database first: memory (what `check` reads) changes only after the
@@ -500,6 +528,44 @@ impl HostKeyStore for DatabaseHostKeyStore {
             notifier.notify(DataKind::HostKeys);
         }
         Ok(())
+    }
+
+    /// Compares and stores in one database transaction, and against the keys
+    /// in the database, not the map: a backup import commits before the map
+    /// is reloaded. The map takes over what was read for `(host, port)`.
+    fn trust_if_unchanged(
+        &self,
+        host: &str,
+        port: u16,
+        key: &[u8],
+        shown: &HostKeyDecision,
+    ) -> Result<TrustOutcome, SshError> {
+        let mut known = lock_tolerating_poison(&self.known);
+        if self.reload_failed.load(Ordering::SeqCst) {
+            return Err(not_reloaded_error());
+        }
+        let algo = algorithm_key(key);
+        let (written, stored) = self
+            .db
+            .upsert_host_key_if_blocking(host, port, &algo, key, |rows| {
+                let current = decide(&known_of_records(rows.to_vec()), host, port, key);
+                current == HostKeyDecision::Trusted || current == *shown
+            })
+            .map_err(|e| SshError::ChannelError(format!("Host-Keys nicht speicherbar: {e}")))?;
+        let mut of_host = known_of_records(stored);
+        let current = decide(&of_host, host, port, key);
+        if written {
+            of_host.insert((host.to_string(), port, algo), key.to_vec());
+        }
+        known.retain(|(h, p, _), _| h != host || *p != port);
+        known.extend(of_host);
+        if !written {
+            return Ok(TrustOutcome::Changed(current));
+        }
+        if let Some(notifier) = &self.data_changes {
+            notifier.notify(DataKind::HostKeys);
+        }
+        Ok(TrustOutcome::Stored)
     }
 
     /// Read-only: lists `(algorithm, fingerprint)` for `(host, port)`,

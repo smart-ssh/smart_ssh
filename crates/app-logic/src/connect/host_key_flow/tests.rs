@@ -246,7 +246,8 @@ fn raw_key() -> Vec<u8> {
     [&[0, 0, 0, 11][..], b"ssh-ed25519", b"data"].concat()
 }
 
-/// Records every `trust` call; `check` is never consulted by the flow.
+/// Records every `trust` call; the stored keys never change under it, so its
+/// `trust_if_unchanged` always stores.
 /// `stored` is what `stored_keys` lists for every host.
 #[derive(Default)]
 struct RecordingStore {
@@ -262,6 +263,16 @@ impl HostKeyStore for RecordingStore {
     }
     fn restart_required(&self) -> bool {
         self.restart_required
+    }
+    fn trust_if_unchanged(
+        &self,
+        host: &str,
+        port: u16,
+        key: &[u8],
+        _shown: &HostKeyDecision,
+    ) -> Result<TrustOutcome, SshError> {
+        self.trust(host, port, key)?;
+        Ok(TrustOutcome::Stored)
     }
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
         self.trusted
@@ -323,12 +334,25 @@ impl Fixture {
         decision: HostKeyDecision,
         cancel: impl Future<Output = ()>,
     ) -> CommandResult<()> {
+        self.run_against(&self.store, interactive, timeout, decision, cancel)
+            .await
+    }
+
+    /// `run` against another store than the recording one.
+    async fn run_against(
+        &self,
+        store: &dyn HostKeyStore,
+        interactive: bool,
+        timeout: std::time::Duration,
+        decision: HostKeyDecision,
+        cancel: impl Future<Output = ()>,
+    ) -> CommandResult<()> {
         let progress = |_steps: Vec<ConnectStepSnapshot>| {};
         let ctx = HostKeyFlowContext {
             session_id: self.session_id,
             server_id: ServerId(Uuid::new_v4()),
             server_name: self.server_name.clone(),
-            host_key_store: &self.store,
+            host_key_store: store,
             confirmations: &self.confirmations,
             sessions: &self.sessions,
             emitter: &self.emitter,
@@ -746,4 +770,161 @@ fn test_issue_2364_answer_without_a_pending_prompt_keeps_its_code() {
     let err = answer_host_key_prompt(&registry, Uuid::new_v4(), 0, HostKeyUserDecision::Trust)
         .unwrap_err();
     assert_eq!(err.code, Some("CONFIRMATION_NOT_PENDING"));
+}
+
+// ---- the stored keys change while the question is open (issue #2557) ----
+
+use persistence_sqlite::SqliteSecurityStore;
+
+use crate::host_key_store::DatabaseHostKeyStore;
+
+/// Another Ed25519 key than `raw_key()`.
+fn other_key() -> Vec<u8> {
+    [&[0, 0, 0, 11][..], b"ssh-ed25519", b"imported"].concat()
+}
+
+/// What a backup import does to the trusted keys: it replaces them in the
+/// database and then lets the running store reload.
+async fn import_key(db: &SqliteSecurityStore, key: Vec<u8>) {
+    db.replace_host_keys(&[(HOST.to_string(), PORT, "ssh-ed25519".to_string(), key)])
+        .await
+        .unwrap();
+}
+
+/// Runs a test body on a worker thread, as the connect command does. The
+/// store's blocking database write must not run on the test's own thread,
+/// where wake-ups of the other half of a `join!` can get lost.
+async fn on_worker(body: impl Future<Output = ()> + Send + 'static) {
+    tokio::time::timeout(std::time::Duration::from_secs(20), tokio::spawn(body))
+        .await
+        .expect("the expected prompt never appeared")
+        .unwrap();
+}
+
+/// Waits for the `n`-th prompt and returns its event payload.
+async fn prompt_number(fx: &Fixture, n: usize) -> serde_json::Value {
+    loop {
+        let prompt = recorded_events(&fx.emitter)
+            .into_iter()
+            .filter(|(name, _)| name == "host-key-verification-needed")
+            .nth(n - 1);
+        if let Some((_, payload)) = prompt {
+            if fx.confirmations.contains(&fx.session_id) {
+                return payload;
+            }
+        }
+        tokio::task::yield_now().await;
+    }
+}
+
+fn answer(fx: &Fixture, prompt: &serde_json::Value, decision: HostKeyUserDecision) {
+    let prompt_id = prompt["promptId"].as_u64().unwrap();
+    answer_host_key_prompt(&fx.confirmations, fx.session_id, prompt_id, decision).unwrap();
+}
+
+/// The key stored for the host is replaced while the dialog is open, before or
+/// after the running store reloaded: the shown key is not stored and the user
+/// is asked again with the current finding.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_flow_replaced_key_is_not_overwritten_and_asks_again() {
+    on_worker(async move {
+        for reloaded in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let db = crate::test_support::security_store(dir.path()).await;
+            let store = DatabaseHostKeyStore::load(db.clone()).await.unwrap();
+            let fx = Fixture::new();
+            let shown = store.check(HOST, PORT, &raw_key());
+            let user = async {
+                let first = prompt_number(&fx, 1).await;
+                assert_eq!(first["kind"], "unknown");
+                import_key(&db, other_key()).await;
+                if reloaded {
+                    store.reload().await.unwrap();
+                }
+                answer(&fx, &first, HostKeyUserDecision::Trust);
+
+                let second = prompt_number(&fx, 2).await;
+                assert_ne!(second["promptId"], first["promptId"], "reloaded={reloaded}");
+                assert_eq!(second["kind"], "mismatch", "reloaded={reloaded}");
+                assert_eq!(second["fingerprint"], first["fingerprint"]);
+                assert!(second["expectedFingerprint"].is_string());
+                assert_eq!(
+                    db.host_keys().await.unwrap()[0].3,
+                    other_key(),
+                    "the shown key was not stored, reloaded={reloaded}"
+                );
+                answer(&fx, &second, HostKeyUserDecision::Reject);
+            };
+            let (result, ()) = tokio::join!(
+                fx.run_against(&store, true, LONG, shown, std::future::pending()),
+                user
+            );
+
+            let err = result.expect_err("the second question was rejected");
+            assert_eq!(err.code, Some("SSH_HOST_KEY_NOT_TRUSTED"));
+            assert_eq!(db.host_keys().await.unwrap()[0].3, other_key());
+            assert_eq!(store.entries(), vec![(HOST.to_string(), PORT, other_key())]);
+        }
+    })
+    .await;
+}
+
+/// Trusting the second question, which shows the current state, stores the key.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_flow_trust_of_the_second_question_stores_the_key() {
+    on_worker(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::test_support::security_store(dir.path()).await;
+        let store = DatabaseHostKeyStore::load(db.clone()).await.unwrap();
+        let fx = Fixture::new();
+        let shown = store.check(HOST, PORT, &raw_key());
+        let user = async {
+            let first = prompt_number(&fx, 1).await;
+            import_key(&db, other_key()).await;
+            answer(&fx, &first, HostKeyUserDecision::Trust);
+            let second = prompt_number(&fx, 2).await;
+            answer(&fx, &second, HostKeyUserDecision::Trust);
+        };
+        let (result, ()) = tokio::join!(
+            fx.run_against(&store, true, LONG, shown, std::future::pending()),
+            user
+        );
+
+        result.expect("the current finding was confirmed");
+        assert_eq!(
+            store.check(HOST, PORT, &raw_key()),
+            HostKeyDecision::Trusted
+        );
+        assert_eq!(db.host_keys().await.unwrap()[0].3, raw_key());
+    })
+    .await;
+}
+
+/// A reload that fails while the question is open: nothing is stored and no
+/// further question appears.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_flow_failed_reload_while_the_question_is_open_needs_a_restart() {
+    on_worker(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::test_support::security_store(dir.path()).await;
+        let store = DatabaseHostKeyStore::load(db.clone()).await.unwrap();
+        let fx = Fixture::new();
+        let shown = store.check(HOST, PORT, &raw_key());
+        let user = async {
+            let first = prompt_number(&fx, 1).await;
+            db.break_host_key_reads_for_tests().await;
+            store.reload().await.unwrap_err();
+            answer(&fx, &first, HostKeyUserDecision::Trust);
+        };
+        let (result, ()) = tokio::join!(
+            fx.run_against(&store, true, LONG, shown, std::future::pending()),
+            user
+        );
+
+        let err = result.expect_err("nothing can be stored");
+        assert_eq!(err.code, Some(HOST_KEYS_RESTART_REQUIRED));
+        db.restore_host_key_reads_for_tests().await;
+        assert!(db.host_keys().await.unwrap().is_empty());
+    })
+    .await;
 }

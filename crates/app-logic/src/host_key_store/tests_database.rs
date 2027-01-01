@@ -1,5 +1,6 @@
 use super::*;
 use persistence_sqlite::SqliteProfileStore;
+use ssh_manager_core::ssh::TrustOutcome;
 
 fn fake_key(algorithm: &str, suffix: &str) -> Vec<u8> {
     let mut key = (algorithm.len() as u32).to_be_bytes().to_vec();
@@ -266,4 +267,112 @@ async fn test_1719_failed_trust_write_is_an_error_and_trusts_nothing() {
         store.check("example.invalid", 22, b"k"),
         HostKeyDecision::Unknown { .. }
     ));
+}
+
+/// Issue #2557: the shown finding still holds, so the key is stored; a key
+/// that is trusted by now counts as stored too.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_trust_if_unchanged_stores_while_the_shown_finding_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = security_store(dir.path()).await;
+    let store = DatabaseHostKeyStore::load(db.clone()).await.unwrap();
+    let (old, new) = (
+        fake_key("ssh-ed25519", "old"),
+        fake_key("ssh-ed25519", "new"),
+    );
+    store.trust("h.invalid", 22, &old).unwrap();
+    let shown = store.check("h.invalid", 22, &new);
+
+    let outcome = store.trust_if_unchanged("h.invalid", 22, &new, &shown);
+    assert_eq!(outcome.unwrap(), TrustOutcome::Stored);
+    assert_eq!(db.host_keys().await.unwrap()[0].3, new);
+    assert_eq!(store.check("h.invalid", 22, &new), HostKeyDecision::Trusted);
+
+    let again = store.trust_if_unchanged("h.invalid", 22, &new, &shown);
+    assert_eq!(again.unwrap(), TrustOutcome::Stored);
+}
+
+/// Issue #2557: every change of the keys the finding rests on refuses the
+/// write and leaves the database as it is, also while the map is stale.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_trust_if_unchanged_refuses_a_changed_finding() {
+    let ed = |suffix| fake_key("ssh-ed25519", suffix);
+    let rsa = fake_key("ssh-rsa", "rsa");
+    let row = |algorithm: &str, key: &[u8]| {
+        (
+            "h.invalid".to_string(),
+            22,
+            algorithm.to_string(),
+            key.to_vec(),
+        )
+    };
+    // (keys when shown, keys when answered)
+    let cases = [
+        // first contact, then the host got a key
+        (vec![], vec![row("ssh-ed25519", &ed("imported"))]),
+        // changed key, replaced by a third one
+        (
+            vec![row("ssh-ed25519", &ed("old"))],
+            vec![row("ssh-ed25519", &ed("imported"))],
+        ),
+        // changed key, removed: now a first contact
+        (vec![row("ssh-ed25519", &ed("old"))], vec![]),
+        // only another type stored, then one more of that kind of finding
+        (
+            vec![row("ssh-rsa", &rsa)],
+            vec![row("ssh-ed25519", &ed("imported")), row("ssh-rsa", &rsa)],
+        ),
+    ];
+    for (i, (before, after)) in cases.into_iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = security_store(dir.path()).await;
+        db.replace_host_keys(&before).await.unwrap();
+        let store = DatabaseHostKeyStore::load(db.clone()).await.unwrap();
+        let offered = ed("offered");
+        let shown = store.check("h.invalid", 22, &offered);
+        db.replace_host_keys(&after).await.unwrap();
+
+        let outcome = store
+            .trust_if_unchanged("h.invalid", 22, &offered, &shown)
+            .unwrap();
+
+        let TrustOutcome::Changed(current) = outcome else {
+            panic!("case {i}: stored although the keys changed");
+        };
+        assert_ne!(current, shown, "case {i}");
+        assert_eq!(db.host_keys().await.unwrap(), after, "case {i}");
+        // The map took over what the database holds.
+        assert_eq!(store.check("h.invalid", 22, &offered), current, "case {i}");
+    }
+}
+
+/// Issue #2557: what the dialog displayed rebuilds exactly the finding the
+/// check had made.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_shown_decision_matches_the_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = DatabaseHostKeyStore::load(security_store(dir.path()).await)
+        .await
+        .unwrap();
+    let offered = fake_key("ssh-ed25519", "offered");
+    let assert_rebuilt = || {
+        let decision = store.check("h.invalid", 22, &offered);
+        let expected = match &decision {
+            HostKeyDecision::Mismatch {
+                expected_fingerprint,
+                ..
+            } => Some(expected_fingerprint.clone()),
+            _ => None,
+        };
+        assert_eq!(shown_decision(&offered, expected), decision);
+    };
+    assert_rebuilt();
+    store
+        .trust("h.invalid", 22, &fake_key("ssh-rsa", "rsa"))
+        .unwrap();
+    assert_rebuilt();
+    store
+        .trust("h.invalid", 22, &fake_key("ssh-ed25519", "old"))
+        .unwrap();
+    assert_rebuilt();
 }
