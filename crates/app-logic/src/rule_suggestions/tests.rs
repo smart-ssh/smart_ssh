@@ -644,3 +644,347 @@ fn segment_suggestions_do_not_repeat_the_same_pattern_set() {
     assert_eq!(s.len(), 1);
     assert_eq!(s[0].kind, SuggestionKind::Exact);
 }
+
+/// Every wrapper program, as the engine lists them, plus `su`.
+const WRAPPERS: &[&str] = &[
+    "sudo",
+    "doas",
+    "su",
+    "env",
+    "nice",
+    "nohup",
+    "time",
+    "command",
+    "timeout",
+    "xargs",
+    "setsid",
+    "stdbuf",
+    "ionice",
+    "chroot",
+    "flock",
+    "busybox",
+    "script",
+    "exec",
+    "builtin",
+    "runuser",
+    "systemd-run",
+    "taskset",
+    "nsenter",
+    "chrt",
+    "unshare",
+    "setpriv",
+    "pkexec",
+    "run0",
+];
+
+/// Both suggestion entry points offer nothing but the exact command. The
+/// arguments would yield path-scoped, last-argument, subcommand and tool
+/// suggestions for an ordinary program written without a path (with a path:
+/// subcommand and tool).
+fn assert_only_exact(program: &str) {
+    for command in [
+        format!("{program} apt install nginx"),
+        format!("{program} ls /var/log"),
+    ] {
+        for all in [
+            suggest_rule_patterns(&command),
+            suggest_segment_patterns(&command),
+        ] {
+            assert_eq!(all.len(), 1, "{command:?}: {all:?}");
+            assert_eq!(all[0].kind, SuggestionKind::Exact, "{command:?}");
+            assert_eq!(values(&all[0]), [command.as_str()]);
+        }
+    }
+}
+
+#[test]
+fn test_wrapper_with_absolute_path_yields_only_exact() {
+    for wrapper in WRAPPERS {
+        assert_only_exact(&format!("/usr/bin/{wrapper}"));
+    }
+}
+
+#[test]
+fn test_wrapper_in_other_letter_case_yields_only_exact() {
+    for wrapper in WRAPPERS {
+        let upper = wrapper.to_ascii_uppercase();
+        let capitalized = format!("{}{}", &upper[..1], &wrapper[1..]);
+        for program in [
+            upper.clone(),
+            capitalized,
+            format!("/usr/bin/{upper}"),
+            format!("{upper}.EXE"),
+        ] {
+            assert_only_exact(&program);
+        }
+    }
+}
+
+/// Plain `sudo`/`doas` are looked through; every other wrapper is exact only,
+/// also without path and behind `sudo`.
+#[test]
+fn test_wrapper_behind_sudo_or_plain_yields_only_exact() {
+    for wrapper in WRAPPERS {
+        if !["sudo", "doas"].contains(wrapper) {
+            assert_only_exact(wrapper);
+        }
+        assert_only_exact(&format!("sudo /usr/bin/{wrapper}"));
+    }
+}
+
+#[test]
+fn test_ordinary_program_with_path_keeps_its_suggestions() {
+    let all = suggest_rule_patterns("/usr/bin/git pull origin");
+    let patterns: Vec<_> = all.iter().map(|s| (s.kind, values(s))).collect();
+    assert_eq!(
+        patterns,
+        [
+            (SuggestionKind::Exact, vec!["/usr/bin/git pull origin"]),
+            (
+                SuggestionKind::Subcommand,
+                vec!["/usr/bin/git pull", "/usr/bin/git pull *"]
+            ),
+            (SuggestionKind::Tool, vec!["/usr/bin/git *"]),
+        ]
+    );
+}
+
+#[test]
+fn test_plain_sudo_suggestions_are_unchanged() {
+    for elevation in ["sudo", "doas"] {
+        let all = suggest_rule_patterns(&format!("{elevation} systemctl restart nginx"));
+        let patterns: Vec<_> = all.iter().map(|s| (s.kind, values(s))).collect();
+        let exact = format!("{elevation} systemctl restart nginx");
+        assert_eq!(
+            patterns,
+            [
+                (SuggestionKind::Exact, vec![exact.as_str()]),
+                (SuggestionKind::LastArgOpen, vec!["systemctl restart *"]),
+                (
+                    SuggestionKind::Subcommand,
+                    vec!["systemctl restart", "systemctl restart *"]
+                ),
+                (SuggestionKind::Tool, vec!["systemctl *"]),
+            ]
+        );
+    }
+}
+
+/// Other names of the listed wrappers, further wrapper programs, programs that
+/// only run a given command and shell words that run the command after them.
+const MORE_WRAPPERS: &[&str] = &[
+    "sudo-rs",
+    "sudo.ws",
+    "su-rs",
+    "gsudo",
+    "opendoas",
+    "toybox",
+    "scriptlive",
+    "genv",
+    "gtimeout",
+    "gnunice",
+    "gnustdbuf",
+    "uchroot",
+    "uu-nohup",
+    "gxargs",
+    "gtime",
+    "gruncon",
+    "strace",
+    "ltrace",
+    "fakeroot",
+    "sshpass",
+    "unbuffer",
+    "rlwrap",
+    "gosu",
+    "su-exec",
+    "numactl",
+    "prlimit",
+    "cpulimit",
+    "proxychains",
+    "proxychains4",
+    "torsocks",
+    "eatmydata",
+    "bwrap",
+    "firejail",
+    "watch",
+    "parallel",
+    "sg",
+    "at",
+    "batch",
+    "pdsh",
+    "ansible",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "setarch",
+    "linux32",
+    "linux64",
+    "uname26",
+    "i386",
+    "x86_64",
+    "choom",
+    "uclampset",
+    "runcon",
+    "capsh",
+    "cgexec",
+    "chronic",
+    "faketime",
+    "dbus-run-session",
+    "xvfb-run",
+    "systemd-inhibit",
+    "start-stop-daemon",
+    "daemonize",
+    "valgrind",
+    "perf",
+    "latrace",
+    "catchsegv",
+    "noglob",
+    "nocorrect",
+    "coproc",
+    "repeat",
+    "hup",
+    "eval",
+    "and",
+    "or",
+    "not",
+    "begin",
+    "if",
+    "then",
+    "elif",
+    "else",
+    "while",
+    "until",
+    "do",
+];
+
+#[test]
+fn test_further_wrappers_yield_only_exact() {
+    for wrapper in MORE_WRAPPERS {
+        assert_only_exact(wrapper);
+        assert_only_exact(&format!("/usr/bin/{}", wrapper.to_ascii_uppercase()));
+        assert_only_exact(&format!("sudo {wrapper}"));
+    }
+}
+
+/// No glob of any suggestion names a wrapper in front of an open `*`, through
+/// both entry points. The program suggestion of the first word stays.
+#[test]
+fn test_no_pattern_opens_a_wrapper_behind_another_word() {
+    let wrappers = WRAPPERS.iter().chain(MORE_WRAPPERS);
+    for wrapper in wrappers {
+        for command in [
+            format!("mytool {wrapper} ls nginx"),
+            format!("mytool /usr/bin/{wrapper} ls nginx"),
+            format!("mytool {wrapper} ls /var/log"),
+            format!("git -C {wrapper} pull origin"),
+        ] {
+            for all in [
+                suggest_rule_patterns(&command),
+                suggest_segment_patterns(&command),
+            ] {
+                for s in &all {
+                    for p in &s.patterns {
+                        if p.pattern_type != PatternType::Glob {
+                            continue;
+                        }
+                        let (before, _) = p.pattern_value.rsplit_once('*').unwrap();
+                        assert!(
+                            !before
+                                .split_whitespace()
+                                .any(|w| w.rsplit('/').next() == Some(*wrapper)),
+                            "{command:?}: {}",
+                            p.pattern_value
+                        );
+                    }
+                }
+                let tool = command.split(' ').next().unwrap();
+                if command.starts_with("mytool") {
+                    assert!(
+                        all.iter()
+                            .any(|s| values(s) == [format!("{tool} *").as_str()]),
+                        "{command:?}: {all:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A wrapper name that only ends a command does not cost the suggestions in
+/// which it is not literal.
+#[test]
+fn test_wrapper_name_as_argument_keeps_open_suggestions() {
+    for all in [
+        suggest_rule_patterns("apt install sudo"),
+        suggest_segment_patterns("apt install sudo"),
+    ] {
+        for expected in [["apt install *"].as_slice(), &["apt *"]] {
+            assert!(all.iter().any(|s| values(s).ends_with(expected)), "{all:?}");
+        }
+    }
+}
+
+/// `exec` is a wrapper name, so no `docker exec *` is offered; the program
+/// suggestion and other subcommands stay.
+#[test]
+fn test_container_exec_subcommand_is_not_offered() {
+    for all in [
+        suggest_rule_patterns("docker exec web ls"),
+        suggest_segment_patterns("docker exec web ls"),
+    ] {
+        assert!(
+            !all.iter().any(|s| s.kind == SuggestionKind::Subcommand),
+            "{all:?}"
+        );
+        assert!(all.iter().any(|s| values(s) == ["docker *"]), "{all:?}");
+    }
+}
+
+/// A wrapper in one part of a chain keeps its exact pattern there and does not
+/// cost the other part its subcommand and program suggestions.
+#[test]
+fn test_wrapper_in_a_chain_keeps_the_other_parts_suggestions() {
+    let all = suggest_rule_patterns("/usr/bin/ENV ls && git pull origin");
+    let patterns: Vec<_> = all.iter().map(|s| (s.kind, values(s))).collect();
+    for expected in [
+        (
+            SuggestionKind::Subcommand,
+            vec!["/usr/bin/ENV ls", "git pull", "git pull *"],
+        ),
+        (SuggestionKind::Tool, vec!["/usr/bin/ENV ls", "git *"]),
+    ] {
+        assert!(patterns.contains(&expected), "{patterns:?}");
+    }
+}
+
+/// A wrapper between two `*` of one pattern is still in front of an open `*`.
+#[test]
+fn test_wrapper_behind_an_earlier_star_is_not_offered() {
+    let command = "mytool -n 5 env /var/log/syslog";
+    for all in [
+        suggest_rule_patterns(command),
+        suggest_segment_patterns(command),
+    ] {
+        assert!(
+            !all.iter()
+                .any(|s| values(s).contains(&"mytool -n * env /var/log/*")),
+            "{all:?}"
+        );
+    }
+}
+
+/// An exact pattern opens nothing, also with a `*` behind a wrapper name.
+#[test]
+fn test_exact_suggestion_with_literal_star_stays() {
+    let command = "mytool env ls *.log";
+    for all in [
+        suggest_rule_patterns(command),
+        suggest_segment_patterns(command),
+    ] {
+        assert!(
+            all.iter()
+                .any(|s| s.kind == SuggestionKind::Exact && values(s) == [command]),
+            "{all:?}"
+        );
+    }
+}
