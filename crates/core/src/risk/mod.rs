@@ -21,12 +21,14 @@
 
 mod classifier;
 mod glob_pattern;
+mod lexical_path;
 mod patterns;
 mod secret_directory;
 mod sftp_word_check;
 mod sql_statement;
 mod types;
 mod unquoted_forms;
+mod work_budget;
 mod working_directory;
 mod wrapper_state;
 

@@ -1,16 +1,18 @@
 //! Where a command runs and where it writes to (Spec 0068, part 2): `cd`
 //! targets, directories the text does not determine (`cd -`, `~-`,
-//! `/proc/self/cwd`) and targets that print what is written to them.
+//! `/proc/self/cwd`), the secret paths that arguments name from those
+//! directories, and targets that print what is written to them.
 
 use std::collections::HashMap;
 
-use super::classifier::{
-    normalize_path, normalize_word_path, secret_path_match, secret_pattern_match, shell_words,
-    word_value, ShellWord,
-};
+use super::classifier::{secret_path_match, secret_pattern_match, shell_words, ShellWord};
 use super::glob_pattern::glob_may_hit_secret;
+use super::lexical_path::{
+    descriptor_form, is_bare_option, normalize_path, normalize_word_path, word_paths,
+};
 use super::patterns::SECRET_RELATIVE_PREFIXES;
-use super::secret_directory::{glob_segment_matches, WorkBudget};
+use super::secret_directory::glob_segment_matches;
+use super::work_budget::{WorkBudget, MATCH_COST};
 use crate::filter::{resolve_effective_command, resolved_forms, segment_command};
 
 /// Ausgabe-Ziele, über die auch ein reines Kopieren den Inhalt ausgibt.
@@ -22,20 +24,6 @@ const STDOUT_TARGETS: &[&str] = &[
     "/dev/tty",
     "/proc/",
 ];
-
-/// Paths an output glob is matched against.
-const OUTPUT_EXAMPLES: &[&str] = &[
-    "/dev/stdout",
-    "/dev/stderr",
-    "/dev/tty",
-    "/dev/fd/1",
-    "/dev/pts/0",
-    "/proc/self/fd/1",
-];
-
-/// Fixed cost charged to the work budget per path matched, on top of its
-/// length.
-pub(super) const MATCH_COST: usize = 32;
 
 /// Most alternatives of a brace expression followed before it counts as a
 /// possible output target.
@@ -59,24 +47,53 @@ pub(super) fn writes_to_output(
         || words
             .iter()
             .filter(|word| !word.stage_start || word.redirection)
+            .filter(|word| !is_bare_option(&word.text))
             .any(|word| {
-                let value = word_value(&word.text);
-                let glob = word.unquoted_glob;
-                if value.starts_with('-') {
-                    return false;
-                }
-                if path_names_output(value, glob, budget) {
-                    return true;
-                }
-                !value.starts_with(['/', '~'])
-                    && cd_prefixes
-                        .iter()
-                        .any(|prefix| path_names_output(&format!("{prefix}{value}"), glob, budget))
+                word_paths(&word.text)
+                    .iter()
+                    .any(|value| names_output_from(value, word.unquoted_glob, cd_prefixes, budget))
             })
 }
 
 fn names_output(text: &str) -> bool {
     STDOUT_TARGETS.iter().any(|target| text.contains(target))
+}
+
+/// Can `value` be an output target, as written or from a `cd` target (a
+/// relative path, or the rest of a path below a short form)?
+fn names_output_from(value: &str, glob: bool, prefixes: &[String], budget: &WorkBudget) -> bool {
+    if path_names_output(value, glob, budget) {
+        return true;
+    }
+    let relative = (!value.starts_with(['/', '~'])).then_some(value);
+    let rest = below_unknown_directory(value);
+    let found = [relative, rest.as_deref()]
+        .into_iter()
+        .flatten()
+        .any(|path| {
+            prefixes
+                .iter()
+                .any(|prefix| path_names_output(&format!("{prefix}{path}"), glob, budget))
+        });
+    found
+}
+
+/// A file name that can be a descriptor number (`1`, `1?`, `*`).
+fn can_be_a_number(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_digit() || "*?[]!^-".contains(c))
+}
+
+/// A number below a directory given by a variable, substitution or glob, which
+/// may be the descriptor directory.
+fn numbered_below_unreadable_directory(path: &str) -> bool {
+    path.rsplit_once('/').is_some_and(|(directory, name)| {
+        !name.is_empty()
+            && name.bytes().all(|b| b.is_ascii_digit())
+            && directory.contains(['$', '`', '*', '?', '[', '{'])
+    })
 }
 
 /// Can one path of a word be an output target?
@@ -88,15 +105,17 @@ fn path_names_output(path: &str, glob: bool, budget: &WorkBudget) -> bool {
         let normalized = normalize_word_path(path);
         names_output(&normalized) || (glob && glob_matches_output(&normalized, budget))
     };
-    if names(path) {
+    if names(path) || numbered_below_unreadable_directory(path) {
         return true;
     }
-    // The unknown directory may be `/` or `/dev`; `/proc` only with a
-    // descriptor in the rest, as every file there counts as output.
+    // The unknown directory may be `/`, `/dev` or the descriptor directory;
+    // `/proc` only with a descriptor in the rest, as every file there counts
+    // as output.
     below_unknown_directory(path).is_some_and(|rest| {
-        ["/", "/dev/"]
-            .iter()
-            .any(|directory| names(&format!("{directory}{rest}")))
+        (!rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+            || ["/", "/dev/"]
+                .iter()
+                .any(|directory| names(&format!("{directory}{rest}")))
             || (rest.contains("fd/") && names(&format!("/proc/{rest}")))
     })
 }
@@ -140,53 +159,74 @@ fn glob_matches_output(path: &str, budget: &WorkBudget) -> bool {
         return true;
     };
     forms.iter().any(|form| {
-        if !budget.spend(form.len().saturating_mul(OUTPUT_EXAMPLES.len())) {
+        // Normalising and matching the form once per kind of target.
+        if !budget.spend(form.len().saturating_mul(STDOUT_TARGETS.len())) {
             return true;
         }
-        let form = normalize_word_path(form);
-        names_output(&form)
-            || OUTPUT_EXAMPLES.iter().any(|example| {
-                form.split('/').count() == example.split('/').count()
-                    && form
-                        .split('/')
-                        .zip(example.split('/'))
-                        .all(|(pattern, name)| glob_segment_matches(pattern, name))
-            })
+        glob_names_output(&normalize_word_path(form))
     })
+}
+
+/// Matches an output glob by the structure of the path: `/dev/stdout`,
+/// `/dev/stderr`, a terminal, anything in the descriptor or terminal
+/// directory, and a descriptor below any form of `/proc/<process>`. Leading
+/// parent steps may lead to the root.
+fn glob_names_output(path: &str) -> bool {
+    let mut rest = path;
+    while let Some(shorter) = rest.strip_prefix("../") {
+        rest = shorter;
+    }
+    let absolute = rest.len() != path.len();
+    let Some(rest) = rest.strip_prefix('/').or(absolute.then_some(rest)) else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    let is = |index: usize, name: &str| {
+        parts
+            .get(index)
+            .is_some_and(|part| glob_segment_matches(part, name))
+    };
+    let device = is(0, "dev")
+        && match parts.len() {
+            2 => ["stdout", "stderr", "tty", "tty0", "ttys0"]
+                .iter()
+                .any(|name| is(1, name)),
+            3 => (is(1, "fd") || is(1, "pts")) && can_be_a_number(parts[2]),
+            _ => false,
+        };
+    let process = parts.len() >= 4
+        && is(0, "proc")
+        && is(parts.len() - 2, "fd")
+        && can_be_a_number(parts[parts.len() - 1]);
+    device || process
 }
 
 /// The part of `path` below a directory the text does not determine: the
 /// current or previous directory (`~+`, `~-`, `~2`, `~pwd`, `$PWD`,
-/// `$OLDPWD`) or a process's working directory (`/proc/…/cwd`,
-/// `/dev/fd/../cwd`). The rest is normalised and has no leading `/`, `./` or
-/// `../`. `None` for other paths.
+/// `$OLDPWD`) or a process's working directory (`/proc/…/cwd`, also through
+/// [`descriptor_form`]). The rest is normalised and has no leading `/`, `./`
+/// or `../`. `None` for other paths.
 pub(super) fn below_unknown_directory(path: &str) -> Option<String> {
     static BASE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let base = BASE.get_or_init(|| {
         regex::Regex::new(concat!(
             r"(?:^(?:~(?:[+-][0-9]*|[0-9]+|(?:old)?pwd)|\$(?:old)?pwd|\$\{(?:old)?pwd\})",
-            r"|(?:^|/)proc/+(?:[^/]+/+)+?cwd",
-            r"|(?:^|/)dev/+fd/+\.\./+cwd)(?:/+|$)",
+            r"|(?:^|/)proc/+(?:[^/]+/+)+?cwd)(?:/+|$)",
         ))
         .expect("builtin unknown-directory pattern is valid")
     });
-    let mut rest = path[base.find(path)?.end()..].to_string();
-    // Normalising can bring a new leading step to the front and the other way
-    // round, so both are repeated until nothing changes.
-    loop {
-        let normalized = normalize_word_path(&rest);
-        let mut next = normalized.as_str();
+    let after_base = |path: &str| {
+        let rest = normalize_word_path(&path[base.find(path)?.end()..]);
+        let mut next = rest.as_str();
         while let Some(shorter) = ["../", "./", "/"]
             .iter()
             .find_map(|lead| next.strip_prefix(lead))
         {
             next = shorter;
         }
-        if next == rest {
-            return Some(rest);
-        }
-        rest = next.to_string();
-    }
+        Some(next.to_string())
+    };
+    after_base(path).or_else(|| after_base(&descriptor_form(path)?))
 }
 
 /// Directories besides [`SECRET_RELATIVE_PREFIXES`] that an unknown directory
@@ -242,27 +282,31 @@ impl<'a> DirectorySecrets<'a> {
     }
 
     pub(super) fn find(&mut self, arg: &str) -> Option<&'static str> {
-        if arg.is_empty() || arg.starts_with('-') {
+        if arg.is_empty() {
             return None;
         }
         if let Some(found) = self.checked.get(arg) {
             return *found;
         }
-        let rest = match below_unknown_directory(arg) {
-            Some(rest) => Some(rest),
-            None => (!arg.starts_with(['/', '~'])).then(|| arg.to_string()),
-        };
+        // A relative argument as a whole, and the rest below a short form.
+        let relative = (!arg.starts_with(['/', '~'])).then_some(arg);
+        let rest = below_unknown_directory(arg);
         let budget = self.budget;
-        let found = rest.filter(|rest| !rest.is_empty()).and_then(|rest| {
-            self.prefixes.iter().find_map(|prefix| {
-                let joined = format!("{prefix}{rest}");
-                if !budget.spend(joined.len() + MATCH_COST) {
-                    return None;
-                }
-                secret_path_match(&normalize_word_path(&joined))
-                    .or_else(|| unknown_directory_secret(&joined, budget))
-            })
-        });
+        let found = [relative, rest.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|path| !path.is_empty())
+            .find_map(|path| {
+                self.prefixes.iter().find_map(|prefix| {
+                    let joined = format!("{prefix}{path}");
+                    if !budget.spend(joined.len() + MATCH_COST) {
+                        return None;
+                    }
+                    secret_path_match(&normalize_word_path(&joined))
+                        .or_else(|| secret_path_match(&descriptor_form(&joined)?))
+                        .or_else(|| unknown_directory_secret(&joined, budget))
+                })
+            });
         self.checked.insert(arg.to_string(), found);
         found
     }
@@ -277,7 +321,9 @@ impl<'a> DirectorySecrets<'a> {
         words
             .iter()
             .filter(|word| !word.stage_start || word.redirection)
-            .find_map(|word| self.find(word_value(&word.text)))
+            .filter(|word| !is_bare_option(&word.text))
+            .flat_map(|word| word_paths(&word.text))
+            .find_map(|path| self.find(&path))
     }
 }
 
@@ -289,7 +335,8 @@ pub(super) fn secret_below_unknown_directory(
     let segment = segment.replace("$(pwd)", "$pwd").replace("`pwd`", "$pwd");
     shell_words(&segment)
         .iter()
-        .find_map(|word| unknown_directory_secret(word_value(&word.text), budget))
+        .flat_map(|word| word_paths(&word.text))
+        .find_map(|path| unknown_directory_secret(&path, budget))
 }
 
 /// `-`, `-2` or `+1` as the argument of `cd`/`pushd`.
@@ -310,7 +357,7 @@ const MAX_PREFIXES: usize = 64;
 /// The directories a command changes into.
 #[derive(Debug, Default)]
 pub(super) struct CdTargets {
-    /// `cd`/`pushd` targets as prefixes (`"/etc/"`); without a target or for
+    /// `cd`/`chdir`/`pushd` targets as prefixes (`"/etc/"`); without a target or for
     /// `~` the home directory. A target the text does not determine adds
     /// [`UNKNOWN_DIRECTORY`].
     pub(super) prefixes: Vec<String>,
@@ -340,7 +387,7 @@ impl CdTargets {
         self.prefixes.push(format!("{target}/"));
     }
 
-    /// One `cd`/`pushd` command (`words[0]`).
+    /// One `cd`/`chdir`/`pushd` command (`words[0]`).
     fn change(&mut self, words: &[ShellWord]) {
         let is_target = |word: &&ShellWord| !word.text.starts_with('-') || word.text == "-";
         let arguments = || words[1..].iter().filter(|word| !word.redirection);
@@ -384,6 +431,9 @@ impl CdTargets {
             if as_word != normalized {
                 self.push_target(&as_word);
             }
+            if let Some(process) = descriptor_form(written) {
+                self.push_target(&process);
+            }
             // `~-/..` must not only be shortened away.
             if written != normalized
                 && (below_unknown_directory(written).is_some() || written.contains("dev/fd/.."))
@@ -412,6 +462,11 @@ pub(super) fn cd_targets(command: &str) -> CdTargets {
         }
         if is_directory_change(&first.text) {
             targets.change(&words);
+        }
+        // Only a directory change adds prefixes; sorting them after every
+        // other segment would repeat that work for nothing.
+        if !is_directory_change(&first.text) && first.text != "popd" {
+            continue;
         }
         targets.prefixes.sort();
         targets.prefixes.dedup();

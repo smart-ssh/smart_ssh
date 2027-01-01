@@ -103,28 +103,36 @@ dass es **immer** eine Bestätigung verlangt.
   desselben Ziels: lexikalisch gleichwertig (`//dev/stdout`, `/dev/./stdout`),
   relativ zu einem `cd`-Ziel (`cd /dev` und dann `stdout`), unterhalb eines
   nicht bestimmbaren Verzeichnisses (`~-/stdout`) und als Platzhalter oder
-  Klammer-Ausdruck (`/dev/std*`, `/dev/{stdout,x}`). Ein Pfad in
-  Anführungszeichen mit Leerzeichen gilt als ein Pfad.
+  Klammer-Ausdruck (`/dev/std*`, `/dev/{stdout,x}`, jede Deskriptor- oder
+  Terminal-Nummer, auch hinter führenden `../`). Eine Zahl in einem
+  Verzeichnis, das Variable oder Platzhalter benennen (`$X/1`), kann ein
+  Deskriptor sein. Ein Pfad in Anführungszeichen mit Leerzeichen oder
+  Shell-Zeichen gilt als ein Pfad; ein Wort mit `=` wird ganz und ab dem `=`
+  geprüft.
 - **Nicht bestimmbares Verzeichnis.** Beginnt ein Pfad im aktuellen oder
   vorherigen Verzeichnis (`~+`, `~-`, `~1`, `~PWD`, `~OLDPWD`, `$PWD`,
   `$OLDPWD`) oder im Arbeitsverzeichnis eines Prozesses (`/proc/self/cwd`,
-  `/dev/fd/../cwd`), oder ging ihm `cd -`, `popd`, ein Sprung im
+  `/dev/fd/../cwd` — `/dev/fd/..` gilt auch in anderen Schreibweisen als das
+  `/proc`-Verzeichnis des Prozesses), oder ging ihm `cd -`, `popd`, ein Sprung im
   Verzeichnisstapel oder ein `cd` mit Variable, Platzhalter oder
   Kommando-Substitution voraus, wird eskaliert, wenn der übrige Pfad eine
   Secret-Datei benennen kann (`cat ~-/config`) — auch zusammen mit einem
   `cd`-Ziel desselben Kommandos. Gewöhnliche Namen bleiben dabei unberührt
   (`cat ~-/notes.txt`). Unabhängig vom Namen eskaliert wie bisher ein
   Lesebefehl mit einer Variablen im Pfad (`cat $PWD/notes.txt`) oder nach
-  einem nicht prüfbaren `cd`-Ziel. Nicht erkannt wird unterhalb eines solchen
+  einem nicht prüfbaren `cd`-Ziel (Variable, Platzhalter,
+  Kommando-Substitution). Nicht erkannt wird unterhalb eines solchen
   Verzeichnisses eine Datei, die nur wegen ihres Ordners geheim ist (beliebig
-  benannt in `~/.ssh`, `~/.azure/` oder `/etc/ssl/private/`).
+  benannt in `~/.ssh`, `~/.gnupg/`, `~/.azure/`, `/etc/ssl/private/` oder
+  `legacy_credentials/`).
 - **Programme, die Befehle ausführen.** Jede Shell, die die Filter-Engine
   kennt (auch mit Versionsnummer im Namen), und was die Filter-Engine als
   weitergereichten Befehl liest (etwa `sg`, `docker-compose`, `git`-Aliase,
   `awk` mit `system()`), prüft auch die Secret-Pfad-Prüfung.
 - **Nicht prüfbare Kommandos.** Ist ein Kommando zu lang für die Prüfung,
   wäre die Pfadprüfung zu aufwendig (sehr viele Argumente nach sehr vielen
-  Verzeichniswechseln) oder
+  Verzeichniswechseln), wechselt
+  es öfter das Verzeichnis, als die Prüfung verfolgen kann, oder
   enthält es tiefer verschachtelte Shell-Code-Strings, als die Prüfung zerlegt
   (dasselbe gilt für die Prüfung auf `sftp-server`-Aufrufe), wird es ebenso
   eskaliert (nur automatische Ausführung → Bestätigung, `Deny` bleibt `Deny`).

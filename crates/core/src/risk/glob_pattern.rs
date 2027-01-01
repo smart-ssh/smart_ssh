@@ -2,10 +2,11 @@
 //! turning shell globs into regexes and finding the secret files a glob can
 //! reach.
 
-use super::classifier::{normalize_path, secret_path_match};
+use super::classifier::secret_path_match;
+use super::lexical_path::normalize_path;
 use super::patterns::{SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_RELATIVE_PREFIXES};
-use super::secret_directory::WorkBudget;
-use super::working_directory::{below_unknown_directory, unknown_directory_secret, MATCH_COST};
+use super::work_budget::{WorkBudget, MATCH_COST};
+use super::working_directory::{below_unknown_directory, unknown_directory_secret};
 
 /// Issue #1593: splits a word at every unquoted redirect operator (`<`, `>`)
 /// and returns the non-empty parts, so `backup_id_*>/tmp/x` and
@@ -173,8 +174,9 @@ fn glob_path_may_hit_secret(
             let further = index >= SECRET_FILE_CANDIDATES.len();
             prefixes.iter().find_map(|prefix| {
                 let joined = format!("{prefix}{candidate}");
-                let unknown = below_unknown_directory(&joined).is_some();
-                if (further && !unknown) || !budget.spend(joined.len() + MATCH_COST) {
+                if !budget.spend(joined.len() + MATCH_COST)
+                    || (further && below_unknown_directory(&joined).is_none())
+                {
                     return None;
                 }
                 secret_path_match(&normalize_path(&joined))

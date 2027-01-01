@@ -29,8 +29,9 @@ fn unquoted_forms(segments: &[String]) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// Does a `cd`/`pushd` of `command` lead into a path with a component named
-/// `dev` (`..` is not resolved)? A bare `cd` goes to `$HOME`, which the
+/// Does a `cd`/`chdir`/`pushd` of `command` lead into a path with a component
+/// named `dev` (`..` is resolved lexically; targets below an unknown directory
+/// or through `dev/fd/..` are also kept as written)? A bare `cd` goes to `$HOME`, which the
 /// command may have set (`HOME=/dev cd`), so it counts when the command
 /// assigns `HOME`. It also counts when there are too many targets to follow.
 /// Used for relative `dd` targets (issue #1725).

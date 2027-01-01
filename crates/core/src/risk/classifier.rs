@@ -6,15 +6,17 @@ use crate::filter::{
 };
 
 use super::glob_pattern::{glob_to_regex, split_at_redirects};
+use super::lexical_path::{is_bare_option, normalize_path, normalize_word_path, word_paths};
 use super::patterns::{
     best_match, data_risk_patterns, secret_path_patterns, server_risk_patterns, DD_DEVICE_REASON,
     SECRET_PATH_HINTS, SECRET_READ_COMMANDS, SFTP_SERVER_INVOCATION, SSH_KEY_GLOB_CANDIDATES,
 };
-use super::secret_directory::{archives_secret_directory, WorkBudget};
+use super::secret_directory::archives_secret_directory;
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::{RiskAssessment, RiskLevel};
 use super::unquoted_forms::{cd_into_dev, dd_writes_relative_device, unquoted_server_risk};
+use super::work_budget::WorkBudget;
 use super::working_directory::{
     cd_targets, secret_below_unknown_directory, writes_to_output, DirectorySecrets,
 };
@@ -495,7 +497,8 @@ fn first_version_secret_read_reason(command: &str) -> Option<CommandCheckFinding
 /// - ein relativer Pfad zusammen mit einem `cd`-Ziel einen Secret-Pfad
 ///   ergibt (`cd /etc && cat shadow`);
 /// - das Kommando zu lang oder die Prüfung zu aufwendig ist
-///   ([`WorkBudget`]).
+///   ([`WorkBudget`]) oder es öfter das Verzeichnis wechselt, als
+///   `cd_targets` verfolgt.
 ///
 /// **Grenzen (ehrlich, bewusst)**: rein lexikalisch und pro Aktion — ein
 /// Arbeitsverzeichnis aus einer früheren Aktion ist unbekannt. Nicht
@@ -628,14 +631,13 @@ fn extended_secret_read_reason_in(
         let concrete = secret_path_match(&normalize_path(&stripped))
             .or_else(|| secret_path_match(&stripped))
             .or_else(|| secret_below_unknown_directory(&lower, work))
-            // A quoted path with a blank in it is one path for the shell.
+            // Each word on its own: a quoted blank or operator character is
+            // part of one path for the shell.
             .or_else(|| {
                 words
                     .iter()
-                    .filter(|word| word.text.contains(char::is_whitespace))
-                    .find_map(|word| {
-                        secret_path_match(&normalize_word_path(word_value(&word.text)))
-                    })
+                    .flat_map(|word| word_paths(&word.text))
+                    .find_map(|path| secret_path_match(&normalize_word_path(&path)))
             });
         // In einer weiteren Shell expandieren auch gequotete Platzhalter —
         // aber nur für die Wörter NACH dem weitergebenden Programm in
@@ -723,9 +725,19 @@ fn extended_secret_read_reason_in(
         .codes
         .iter()
         .find_map(|code| nested_secret_read_reason(code, cd_prefixes, depth, budget))
+        // A cut list of `cd` targets says nothing about the paths, output
+        // targets and code after it.
+        .or_else(|| {
+            targets
+                .incomplete
+                .then_some(CommandCheckFinding::NotAssessable(
+                    "Zu viele Verzeichniswechsel für eine Prüfung auf Secret-Pfade",
+                ))
+        })
 }
 
-/// A secret path among the words of a segment that writes to an output.
+/// A secret path among the words of a segment that writes to an output, or a
+/// glob among them after an undeterminable `cd`.
 fn output_finding(
     words: &[ShellWord],
     concrete: Option<&'static str>,
@@ -736,7 +748,11 @@ fn output_finding(
         .or_else(|| {
             words.iter().find_map(|word| {
                 word.unquoted_glob
-                    .then(|| in_directories.glob(word_value(&word.text)))
+                    .then(|| {
+                        word_paths(&word.text)
+                            .iter()
+                            .find_map(|path| in_directories.glob(path))
+                    })
                     .flatten()
             })
         })
@@ -766,16 +782,17 @@ fn reader_argument_finding(
                 "Lesebefehl mit Variable im Pfad – Ziel nicht prüfbar",
             ));
         }
-        if word.text.starts_with('-') && !word.text.contains('=') {
+        if is_bare_option(&word.text) {
             continue;
         }
-        let arg = word_value(&word.text);
-        let globbed = word
-            .unquoted_glob
-            .then(|| in_directories.glob(arg))
-            .flatten();
-        if let Some(reason) = globbed.or_else(|| in_directories.find(arg)) {
-            return Some(CommandCheckFinding::Match(reason));
+        for path in word_paths(&word.text) {
+            let globbed = word
+                .unquoted_glob
+                .then(|| in_directories.glob(&path))
+                .flatten();
+            if let Some(reason) = globbed.or_else(|| in_directories.find(&path)) {
+                return Some(CommandCheckFinding::Match(reason));
+            }
         }
     }
     None
@@ -949,67 +966,6 @@ fn strip_quotes(text: &str) -> String {
         .collect()
 }
 
-/// Normalises path-like parts inside whole command text (regex based, stops
-/// at shell separators). Deliberately separate from the path normaliser of the
-/// filter/execution path, `filter::normalize_lexical_path`, which takes one
-/// path string.
-///
-/// `//` → `/`, `/./` → `/`, `x/../` → `` (wiederholt, rein lexikalisch).
-/// Pfadteile enthalten keine Shell-Trenner (`credentials</../dev/null`
-/// darf `credentials` nicht wegkürzen).
-pub(super) fn normalize_path(text: &str) -> String {
-    static PARENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let parent = PARENT.get_or_init(|| {
-        regex::Regex::new(r"(?P<keep>^|/)(?P<name>[^/\s<>|&;()]+)/\.\.(?:/|$)")
-            .expect("eingebautes Pfad-Muster ist gültig")
-    });
-    let mut current = text.to_string();
-    loop {
-        let mut next = current.replace("//", "/").replace("/./", "/");
-        if let Some(caps) = parent
-            .captures_iter(&next)
-            .find(|caps| &caps["name"] != "..")
-        {
-            let whole = caps.get(0).expect("Gesamttreffer existiert");
-            let keep = caps["keep"].to_string();
-            next = format!("{}{keep}{}", &next[..whole.start()], &next[whole.end()..]);
-        }
-        if next == current {
-            return current;
-        }
-        current = next;
-    }
-}
-
-/// [`normalize_path`] for one word after quote removal: blanks and shell
-/// operators are ordinary characters of its path components there.
-pub(super) fn normalize_word_path(word: &str) -> String {
-    // Private-use characters stand in while normalising.
-    const MASK: u32 = 0xF_0000;
-    let special = |c: char| c.is_whitespace() || "<>|&;()".contains(c);
-    if !word.contains(special) {
-        return normalize_path(word);
-    }
-    let shift = |c: char, by: fn(u32) -> u32| char::from_u32(by(u32::from(c))).unwrap_or(c);
-    let masked: String = word
-        .chars()
-        .map(|c| {
-            if special(c) {
-                shift(c, |n| n + MASK)
-            } else {
-                c
-            }
-        })
-        .collect();
-    normalize_path(&masked)
-        .chars()
-        .map(|c| match u32::from(c) {
-            MASK..=0xF_FFFF => shift(c, |n| n - MASK),
-            _ => c,
-        })
-        .collect()
-}
-
 /// The first secret path of the pattern list that `text` names.
 pub(super) fn secret_pattern_match(text: &str) -> Option<&'static str> {
     secret_path_patterns()
@@ -1025,19 +981,28 @@ pub(super) fn secret_path_match(text: &str) -> Option<&'static str> {
     }
     // Private Schlüssel in `~/.ssh` heißen nicht immer `id_*` (`deploy_key`,
     // `github_ed25519`) — jede Datei dort außer den bekannt öffentlichen.
+    // The names behind several `.ssh/` of one word all end with the word, so
+    // its end and its last wildcard are looked up once (linear run time).
+    let mut end = 0;
+    let mut last_glob = None;
     text.match_indices(".ssh/").find_map(|(index, _)| {
-        let rest = &text[index + ".ssh/".len()..];
-        let name: String = rest
-            .chars()
-            .take_while(|c| {
-                !c.is_whitespace() && !matches!(c, ';' | '|' | '&' | ')' | '<' | '>' | '\'' | '"')
-            })
-            .collect();
+        let start = index + ".ssh/".len();
+        if start > end {
+            end = text[start..]
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, ';' | '|' | '&' | ')' | '<' | '>' | '\'' | '"')
+                })
+                .map_or(text.len(), |length| start + length);
+            last_glob = text[start..end]
+                .rfind(['*', '?', '[', '{'])
+                .map(|at| start + at);
+        }
+        let name = &text[start..end];
         let harmless = name.is_empty()
-            || name.contains(['*', '?', '[', '{'])
+            || last_glob.is_some_and(|at| at >= start)
             || name.ends_with(".pub")
             || matches!(
-                name.as_str(),
+                name,
                 "known_hosts"
                     | "known_hosts.old"
                     | "authorized_keys"

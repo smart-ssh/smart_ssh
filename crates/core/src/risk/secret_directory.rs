@@ -2,8 +2,10 @@
 //! (issue #1725): the directory names and how arguments are resolved
 //! against `cd` targets and `tar -C`.
 
-use super::classifier::{normalize_path, ShellWord};
+use super::classifier::ShellWord;
+use super::lexical_path::normalize_word_path;
 use super::patterns::SECRET_DIRECTORY_NAMES;
+use super::work_budget::WorkBudget;
 use super::working_directory::below_unknown_directory;
 
 /// Ein ganzes Verzeichnis mit Zugangsdaten (`~/.ssh`, `.gnupg`, `.aws`,
@@ -80,56 +82,6 @@ fn glob_names_secret_directory(path: &str) -> bool {
 
 /// Most candidate base directories followed before the check gives up and asks.
 const MAX_BASES: usize = 512;
-
-/// Work (bytes of paths built, normalised and matched) all path checks of
-/// one command may spend before they give up and ask, so a long crafted
-/// command cannot stall the classifier.
-const WORK_BUDGET: usize = 4_000_000;
-
-/// Counts the work of one command (shared by all its segments and nested code
-/// strings); `spend` is false once the budget is gone.
-pub(super) struct WorkBudget {
-    rest: std::cell::Cell<usize>,
-    exhausted: std::cell::Cell<bool>,
-}
-
-impl Default for WorkBudget {
-    fn default() -> Self {
-        Self {
-            rest: std::cell::Cell::new(WORK_BUDGET),
-            exhausted: std::cell::Cell::new(false),
-        }
-    }
-}
-
-impl WorkBudget {
-    pub(super) fn spend(&self, amount: usize) -> bool {
-        match self.rest.get().checked_sub(amount.max(1)) {
-            Some(rest) => {
-                self.rest.set(rest);
-                true
-            }
-            None => {
-                self.rest.set(0);
-                self.exhausted.set(true);
-                false
-            }
-        }
-    }
-
-    /// Was any work refused? Then the command is not fully checked.
-    pub(super) fn exhausted(&self) -> bool {
-        self.exhausted.get()
-    }
-
-    /// Normalises `path`, charging its real cost: every `..` or `//`
-    /// can cost one more pass over the whole path. `None` once the budget is gone.
-    fn normalized(&self, path: &str) -> Option<String> {
-        let passes = 1 + path.matches("..").count() + path.matches("//").count();
-        self.spend(path.len().saturating_mul(passes))
-            .then(|| normalize_path(path))
-    }
-}
 
 /// Is this word a plain literal for sure? Only then can the window be counted
 /// word by word. Anything else may change how many words reach `tar` (a
@@ -255,7 +207,8 @@ pub(super) fn archives_secret_directory(
         let Some(normalized) = budget.normalized(&word.text) else {
             return true;
         };
-        if names_secret(&normalized) {
+        // Quoted operator characters are part of a path component.
+        if names_secret(&normalized) || names_secret(&normalize_word_path(&word.text)) {
             return true;
         }
         // Below a short form of the working directory, the rest may start

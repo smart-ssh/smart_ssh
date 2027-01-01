@@ -200,6 +200,8 @@ fn test_target_below_an_unknown_directory_keeps_the_normalised_prefix() {
         "cd ~-/.. && cp shadow /dev/stdout",
         "cd ~-/../etc && cat shadow",
         "cd /tmp && cd ~+/../../etc && cp shadow /dev/stdout",
+        // Found only through the `cd` target chained to the earlier one.
+        "cd /etc/ssl && cd ~-/../private && cp x /dev/stdout",
     ]);
 }
 
@@ -363,4 +365,116 @@ fn test_output_glob_after_an_undeterminable_cd_escalates() {
             "Umleitung mit Platzhalter nach nicht prüfbarem Verzeichniswechsel"
         ))
     );
+}
+
+/// A list of `cd` targets that was cut says nothing about what follows.
+#[test]
+fn test_too_many_directory_changes_are_not_assessable() {
+    let many: String = (0..40).map(|i| format!("cd d{i}; ")).collect();
+    for rest in [
+        "cd ~/.kube; sh -c 'cp config /dev/stdout'",
+        "cd ~/.ssh; cp deploy /dev/stdout",
+        "cd /dev; cp .env stdout",
+    ] {
+        let finding = secret_path_read_reason(&format!("{many}{rest}"));
+        assert!(
+            matches!(finding, Some(CommandCheckFinding::NotAssessable(_))),
+            "{rest}: {finding:?}"
+        );
+    }
+}
+
+/// Long arguments made of parent steps, below many known directories and below
+/// an undeterminable one, are normalised in one pass.
+#[test]
+fn test_long_parent_steps_do_not_stall() {
+    let limit = crate::filter::DEFAULT_MAX_COMMAND_LENGTH;
+    let changes: String = (0..60).map(|i| format!("cd /p{i}; ")).collect();
+    let steps = "a/".repeat((limit - 1200) / 5) + &"../".repeat((limit - 1200) / 5);
+    for command in [
+        format!("{changes}cat {steps}x"),
+        format!("{changes}cat ~-/{steps}x"),
+        format!("cd - && cp ~-/{steps}x /dev/stdout"),
+        // Many `.ssh/` in one word, each below every directory.
+        format!("{changes}cat {}.pub", ".ssh/".repeat((limit - 1200) / 5)),
+    ] {
+        assert!(command.len() <= limit);
+        let started = std::time::Instant::now();
+        let _ = secret_path_read_reason(&command);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+}
+
+/// A value that starts with `-` is a path all the same.
+#[test]
+fn test_value_starting_like_an_option_is_joined() {
+    assert_all_found(&["cd ~/.kube && cat if=-/../config"]);
+}
+
+/// A relative path with a process directory in it stays a relative path.
+#[test]
+fn test_relative_path_with_process_directory_is_joined_as_a_whole() {
+    assert_all_found(&["cd /etc/ssl && cat private/proc/1/cwd/../../../x"]);
+}
+
+#[test]
+fn test_output_globs_and_numbers_by_path_structure() {
+    assert_all_found(&[
+        "cp .env /dev/fd/?",
+        "cp .env /dev/pts/[0-9]",
+        "cp .env /d?v/fd/7",
+        "cp .env /proc/thread-self/fd/?",
+        "cp .env /proc/1234/task/5/f?/2",
+        "cp .env ../../dev/std*",
+        "cp .env ../../../d?v/stdout",
+        "cd /proc/self && cp .env ~+/1",
+        "cd /proc/self && cp .env ~+/fd/1",
+        "cp .env $X/1",
+        "cp .env /d*/x/2",
+        "cd $X && cp .env 1",
+        "cd - && cp .env 2",
+    ]);
+    for command in ["cp .env /tmp/?", "cp .env $X/backup", "cp .env ../*"] {
+        assert_eq!(secret_path_read_reason(command), None, "{command}");
+    }
+}
+
+#[test]
+fn test_spellings_of_the_process_directory_behind_the_descriptors() {
+    assert_all_found(&[
+        "cat /dev//fd/../cwd/config",
+        "cat /dev/./fd/./../cwd/config",
+        "cat /dev/x/../fd/../cwd/config",
+        "cat /dev/fd/../environ",
+        "cp /dev/fd/../environ /dev/stdout",
+        "cat /dev/fd/../task/1/cwd/config",
+        "cd /dev/fd && cat ../environ",
+        "cd /dev && cat fd/../environ",
+        "cd /dev//fd/.. && cat environ",
+    ]);
+}
+
+#[test]
+fn test_quoted_operator_characters_are_part_of_the_path() {
+    assert_all_found(&[
+        "cat '/etc/mysql/a;b/../debian.cnf'",
+        "cat /etc/mysql/a\\;b/../debian.cnf",
+        "cat '/home/u/.kube/a|b/../config'",
+        "cat '/home/u/.kube/a&b/../config'",
+        "cat '/home/u/.kube/(a)/../config'",
+        "cat '/home/u/.kube/a>b/../config'",
+        "tar c '/home/u/.ssh/a;b/..'",
+    ]);
+}
+
+/// `=` can be part of a path: the word counts as well as the value.
+#[test]
+fn test_word_with_an_equals_sign_is_checked_as_a_whole() {
+    assert_all_found(&[
+        "cd /etc && cat mysql/a=b/../debian.cnf",
+        "cd ~/.config && cat gh/a=b/../hosts.yml",
+        "cd ~/.config && cat gh/a=b/../host*",
+        "cd /etc && cp mysql/a=b/../debian.cnf /dev/stdout",
+        "cd /dev && cp .env pts/a=b/../0",
+    ]);
 }
