@@ -37,13 +37,13 @@ test("marks, relative flag and stacked combining marks", async ({ app }) => {
   const base = redCommandProposal(sessionId, "x");
   const propose = (actionId: string, path: string) =>
     app.emit("chat-action-proposed", { ...base, actionId, action: { ReadRemoteFile: { path } } });
-  await propose("a1", "/srv/a\\rb and a\rb\tc\nd ");
   await propose("a2", `logs/z${"\u0351".repeat(60)}.txt`);
+  await propose("a1", "/srv/a\\rb and a\rb\tc\nd ");
   const paths = app.page.getByTestId("action-path");
   await expect(paths).toHaveCount(2);
-  await expect(paths.nth(0).locator("[data-control-char]")).toHaveText(["\\r", "\\t", "\\n", "␣"]);
+  await expect(paths.nth(1).locator("[data-control-char]")).toHaveText(["\\r", "\\t", "\\n", "␣"]);
   await expect(app.page.getByTestId("action-path-relative")).toHaveCount(1);
-  await expect(paths.nth(1)).toHaveCSS("overflow", "hidden");
+  await expect(paths.nth(0)).toHaveCSS("overflow", "hidden");
   await captureScreen(app.page, "file-action-path-marks");
   await expectNoSeriousA11yViolations(app.page, "chat file action path marks");
 });
