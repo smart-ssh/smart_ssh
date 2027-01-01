@@ -386,6 +386,7 @@
     "aiBudgetWaiting": "Waiting for AI budget — next attempt in {{seconds}}s…",
     "suggestCommand": "Suggest command",
     "generateDocument": "Generate document: {{title}}",
+    "relativePath": "relative path",
     "readFile": "Read file:",
     "writeFile": "Write file:",
     "updateNoteServer": "Update note: server \"{{name}}\"",

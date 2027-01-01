@@ -386,6 +386,7 @@
     "aiBudgetWaiting": "Yapay zeka bütçesi bekleniyor — sonraki deneme {{seconds}} sn içinde…",
     "suggestCommand": "Komut öner",
     "generateDocument": "Belge oluştur: {{title}}",
+    "relativePath": "göreli yol",
     "readFile": "Dosyayı oku:",
     "writeFile": "Dosyayı yaz:",
     "updateNoteServer": "Notu güncelle: \"{{name}}\" sunucusu",

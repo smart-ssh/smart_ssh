@@ -388,6 +388,7 @@
     "aiBudgetWaiting": "Čekání na rozpočet AI — další pokus za {{seconds}} s…",
     "suggestCommand": "Navrhnout příkaz",
     "generateDocument": "Vytvořit dokument: {{title}}",
+    "relativePath": "relativní cesta",
     "readFile": "Číst soubor:",
     "writeFile": "Zapsat soubor:",
     "updateNoteServer": "Aktualizovat poznámku: server „{{name}}“",

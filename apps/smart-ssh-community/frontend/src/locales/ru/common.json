@@ -388,6 +388,7 @@
     "aiBudgetWaiting": "Ожидание бюджета ИИ — следующая попытка через {{seconds}} с…",
     "suggestCommand": "Предложить команду",
     "generateDocument": "Создать документ: {{title}}",
+    "relativePath": "относительный путь",
     "readFile": "Прочитать файл:",
     "writeFile": "Записать файл:",
     "updateNoteServer": "Обновить заметку: сервер «{{name}}»",

@@ -387,6 +387,7 @@
     "aiBudgetWaiting": "En attente du budget IA — prochaine tentative dans {{seconds}} s…",
     "suggestCommand": "Suggérer une commande",
     "generateDocument": "Générer un document : {{title}}",
+    "relativePath": "chemin relatif",
     "readFile": "Lire le fichier :",
     "writeFile": "Écrire le fichier :",
     "updateNoteServer": "Mettre à jour la note : serveur « {{name}} »",

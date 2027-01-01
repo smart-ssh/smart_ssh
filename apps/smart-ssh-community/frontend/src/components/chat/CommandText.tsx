@@ -1,4 +1,5 @@
 import { HIDDEN_CHARS, hiddenCharEscape } from "../../lib/hiddenChars";
+import { HiddenCharMark } from "./HiddenCharMark";
 
 /**
  * A command as text, with every hidden character (`lib/hiddenChars`) shown
@@ -12,11 +13,7 @@ export function CommandText({ text }: { text: string }) {
   for (const match of text.matchAll(HIDDEN_CHARS)) {
     const at = match.index;
     if (at > last) parts.push(text.slice(last, at));
-    parts.push(
-      <span key={at} data-control-char className="rounded-sm bg-warning-subtle px-0.5 text-warning-fg">
-        {hiddenCharEscape(match[0])}
-      </span>,
-    );
+    parts.push(<HiddenCharMark key={at} text={hiddenCharEscape(match[0])} />);
     last = at + match[0].length;
   }
   if (last < text.length) parts.push(text.slice(last));

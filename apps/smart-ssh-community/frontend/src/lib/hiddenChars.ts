@@ -27,3 +27,61 @@ export function hiddenCharEscape(c: string): string {
 export function escapeHiddenChars(text: string): string {
   return text.replace(HIDDEN_CHARS, hiddenCharEscape);
 }
+
+/** A piece of a shown file path: literal text, or a mark standing for a character. */
+export interface PathPiece {
+  text: string;
+  marker: boolean;
+}
+
+/** Mark for a space at the start or end of a path. */
+export const SPACE_MARKER = "␣";
+
+const LAYOUT_ESCAPES: Record<string, string> = { "\t": "\\t", "\n": "\\n" };
+
+/**
+ * A file path split at `/` (each separator is its own segment), each segment as
+ * pieces. Marks stand for hidden characters, every tab and newline, and the
+ * spaces of leading or trailing whitespace. Literal text, a backslash included,
+ * is never a mark.
+ */
+export function filePathSegments(path: string): PathPiece[][] {
+  const leadingEnd = path.length - path.trimStart().length;
+  const trailingStart = path.trimEnd().length;
+  const segments: PathPiece[][] = [];
+  let pieces: PathPiece[] = [];
+  let literal = "";
+  let at = 0;
+  const flushLiteral = () => {
+    if (literal) pieces.push({ text: literal, marker: false });
+    literal = "";
+  };
+  const endSegment = () => {
+    flushLiteral();
+    if (pieces.length) segments.push(pieces);
+    pieces = [];
+  };
+  for (const c of path) {
+    const mark =
+      LAYOUT_ESCAPES[c] ??
+      (c === " "
+        ? at < leadingEnd || at >= trailingStart
+          ? SPACE_MARKER
+          : null
+        : c.search(HIDDEN_CHARS) === 0
+          ? hiddenCharEscape(c)
+          : null);
+    at += c.length;
+    if (c === "/") {
+      endSegment();
+      segments.push([{ text: c, marker: false }]);
+    } else if (mark === null) {
+      literal += c;
+    } else {
+      flushLiteral();
+      pieces.push({ text: mark, marker: true });
+    }
+  }
+  endSegment();
+  return segments;
+}

@@ -17,6 +17,7 @@ import { InjectionCheckStatus } from "../InjectionCheckStatus";
 import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 import { StatusSquare } from "../ui/StatusSquare";
 import { CommandText } from "./CommandText";
+import { FilePath } from "./FilePath";
 import { escapeHiddenChars, HIDDEN_CHARS, hiddenCharEscape } from "../../lib/hiddenChars";
 
 /** Card for an AI-proposed or MCP-submitted action: command, risk and decision badges, confirmation form, live and final result. */
@@ -78,18 +79,7 @@ export function ActionCard({
         ) : (
           <>
             <span className="text-label text-fg">{label}</span>
-            {path !== undefined && (
-              // The path in its own element: letter case and spaces stay as
-              // they are, hidden characters show as escapes, and a
-              // right-to-left path cannot reorder the text around it.
-              <bdi
-                dir="ltr"
-                data-testid="action-path"
-                className="min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-fg"
-              >
-                {path}
-              </bdi>
-            )}
+            {path !== undefined && <FilePath path={path} serverId={serverId} />}
           </>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
