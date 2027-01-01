@@ -172,3 +172,104 @@ async fn dropping_a_shell_delivers_nothing_to_it() {
 
     assert!(!delivered.exists(), "the unfinished line was delivered");
 }
+
+/// A terminal whose slave side was closed and opened again: tokio keeps
+/// reporting it as closed, while reading and writing would block. Linux only,
+/// where this state was reproduced.
+#[cfg(target_os = "linux")]
+async fn reopened_terminal() -> (
+    PtyIo,
+    std::fs::File,
+    Box<dyn portable_pty::MasterPty + Send>,
+) {
+    let pair = native_pty_system()
+        .openpty(portable_size(PtySize { cols: 80, rows: 24 }))
+        .unwrap();
+    let path = pair.master.tty_name().unwrap();
+    let io = PtyIo::new(pair.master.as_ref()).unwrap();
+    drop(pair.slave);
+    // The end of the terminal: from here on it counts as closed.
+    assert!(io.read().await.unwrap().is_empty());
+    let slave = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOCTTY)
+            .open(path)
+            .unwrap()
+    };
+    let raw = std::process::Command::new("stty")
+        .args(["raw", "-echo"])
+        .stdin(slave.try_clone().unwrap())
+        .status()
+        .unwrap();
+    assert!(raw.success());
+    (io, slave, pair.master)
+}
+
+/// Runs `test` on a single-threaded runtime of its own thread, so that a loop
+/// that never yields fails the test instead of hanging it.
+#[cfg(target_os = "linux")]
+fn must_keep_yielding<F: std::future::Future<Output = ()>>(
+    test: impl FnOnce() -> F + Send + 'static,
+) {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(test());
+        done.send(()).unwrap();
+    });
+    finished
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the terminal loop spins or the test failed");
+}
+
+/// Issue #2241: the read waits without spinning, can be given up for a close,
+/// and still delivers what arrives later.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_read_on_a_closed_and_reopened_terminal_can_be_given_up() {
+    use std::io::Write;
+
+    must_keep_yielding(|| async {
+        let (io, mut slave, _master) = reopened_terminal().await;
+
+        // What a close does: another branch wins and the read is dropped.
+        let given_up = tokio::time::timeout(Duration::from_millis(200), io.read()).await;
+        assert!(given_up.is_err());
+
+        slave.write_all(b"late").unwrap();
+        assert_eq!(io.read().await.unwrap(), b"late");
+    });
+}
+
+/// Issue #2241: the same for a write that finds no room.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_write_to_a_closed_and_reopened_terminal_can_be_given_up() {
+    use std::io::Read;
+
+    must_keep_yielding(|| async {
+        let (io, mut slave, _master) = reopened_terminal().await;
+        let data = vec![b'x'; 1 << 20];
+
+        // Nobody reads, so the terminal fills up.
+        let given_up = tokio::time::timeout(Duration::from_millis(200), io.write(&data)).await;
+        assert!(given_up.is_err());
+
+        let reader = std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            let mut last = 0;
+            while last != b'!' {
+                let n = slave.read(&mut buf).unwrap();
+                last = buf[n - 1];
+            }
+        });
+        io.write(b"!").await.unwrap();
+        reader.join().unwrap();
+    });
+}

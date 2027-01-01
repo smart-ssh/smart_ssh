@@ -100,8 +100,8 @@ ist für eine unbekannte oder schon geschlossene Kennung folgenlos.
   Terminal, und „Neues Terminal“ wird wieder angeboten. Am beendeten Terminal
   wechseln Tab und Umschalt+Tab den Fokus.
 - Gilt die Shell der Sitzung als nicht verfügbar, etwa weil die einzige Shell
-  einer Verbindung sofort endet, zeigt die Oberfläche das an (Spec 0057
-  Abschnitt 10).
+  einer Verbindung sofort endet, zeigt die Oberfläche das an (Spec 0053;
+  Spec 0057 Abschnitt 10).
 - Geht die Verbindung verloren, wird das genau einmal gemeldet, egal wie viele
   Terminals offen sind (Spec 0107).
 - Wird die Sitzung geschlossen, die Verbindung für ein Neuverbinden ersetzt

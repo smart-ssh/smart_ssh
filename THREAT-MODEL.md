@@ -725,9 +725,9 @@ A session can hold several terminals. Input, resize and close name the session
 and the terminal id, and an id only reaches a terminal of that session. The
 interface can close one shell or all shells of a session, which ends those
 shells (on the server by closing the channel, locally by hanging up the
-terminal); processes detached from a shell may keep running. It closes all of
-them when the terminal area is loaded, so that a reload leaves no shell running
-unseen
+terminal); processes that are detached from a shell or ignore the hangup may
+keep running. It closes all shells of a session when the terminal area is
+loaded, so that a reload does not keep the old shells open unseen
 ([`terminals.rs`](crates/app-logic/src/session/terminals.rs)). MCP sessions
 get no terminal.
 

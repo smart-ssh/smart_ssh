@@ -6,10 +6,18 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, BorrowedFd};
+use std::time::Duration;
 
 use portable_pty::MasterPty;
 use ssh_manager_core::ssh::SshError;
 use tokio::io::unix::AsyncFd;
+
+/// The pause before a retry on a terminal that reports "closed" and still
+/// would block. Tokio never clears "closed", so the next wait for readiness
+/// returns at once; without the pause the loop would spin and never yield.
+/// This can happen when the slave side was closed and then opened again, or
+/// is closed while its input buffer is full.
+const CLOSED_RETRY: Duration = Duration::from_millis(50);
 
 pub(super) struct PtyIo {
     fd: AsyncFd<File>,
@@ -47,11 +55,13 @@ impl PtyIo {
         let mut buf = [0u8; 8192];
         loop {
             let mut ready = self.fd.readable().await?;
+            let closed = ready.ready().is_read_closed();
             match ready.try_io(|fd| fd.get_ref().read(&mut buf)) {
                 Ok(Ok(n)) => return Ok(buf[..n].to_vec()),
                 // Linux: the slave side is closed.
                 Ok(Err(e)) if e.raw_os_error() == Some(libc::EIO) => return Ok(Vec::new()),
                 Ok(Err(e)) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+                Err(_would_block) if closed => tokio::time::sleep(CLOSED_RETRY).await,
                 Ok(Err(_)) | Err(_) => {}
             }
         }
@@ -60,10 +70,12 @@ impl PtyIo {
     pub(super) async fn write(&self, mut data: &[u8]) -> io::Result<()> {
         while !data.is_empty() {
             let mut ready = self.fd.writable().await?;
+            let closed = ready.ready().is_write_closed();
             match ready.try_io(|fd| fd.get_ref().write(data)) {
                 Ok(Ok(0)) => return Err(io::ErrorKind::WriteZero.into()),
                 Ok(Ok(n)) => data = &data[n..],
                 Ok(Err(e)) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+                Err(_would_block) if closed => tokio::time::sleep(CLOSED_RETRY).await,
                 Ok(Err(_)) | Err(_) => {}
             }
         }

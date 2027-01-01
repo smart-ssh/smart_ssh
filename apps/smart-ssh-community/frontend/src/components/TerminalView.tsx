@@ -79,7 +79,8 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
   const linkRef = useRef(link);
   const onReconnectRef = useRef(onReconnect);
   const lostShownRef = useRef(false);
-  // Issue #2241: the terminal this view shows, and whether its shell ended.
+  // Issue #2241: the terminal this view shows, and whether it has no shell
+  // (ended, or could not be opened), so that "New terminal" is offered.
   const terminalIdRef = useRef("");
   const [ended, setEnded] = useState(false);
   const endedRef = useRef(ended);

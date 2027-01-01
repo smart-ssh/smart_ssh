@@ -222,7 +222,8 @@ pub(crate) async fn require_accepted_or(
 
 /// A channel whose first messages are the ones that arrived before the
 /// request reply. Only the methods its callers need are forwarded, so no
-/// caller can reach the inner `wait()` and skip the buffered messages.
+/// caller skips the buffered messages by accident; a caller of `split()` gets
+/// them with the halves and must hand them out first.
 pub(crate) struct ReplayChannel {
     channel: Channel<Msg>,
     early: VecDeque<ChannelMsg>,
