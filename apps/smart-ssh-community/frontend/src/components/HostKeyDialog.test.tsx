@@ -3,12 +3,13 @@
 // Fokus-Fang, Escape lehnt ab, keine Entscheidung ohne Absicht — und von
 // Screenreadern als modal angesagt werden.
 import { StrictMode } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 import { testI18n } from "../testI18n";
 import type { HostKeyInfo, HostKeyUserDecision } from "../api/types";
-import { HostKeyDialog } from "./HostKeyDialog";
+import { clickDisabled } from "../test/clickDisabled";
+import { HostKeyDialog, TRUST_ENABLE_DELAY_MS } from "./HostKeyDialog";
 import { DialogFrame } from "./ui";
 
 const unknownEvent: HostKeyInfo = {
@@ -26,6 +27,18 @@ const mismatchEvent: HostKeyInfo = {
   fingerprint: "SHA256:newnewnewnewnewnewnewnewnewnewnewnewnewn",
   expectedFingerprint: "SHA256:oldoldoldoldoldoldoldoldoldoldoldoldold",
 };
+
+/** Renders and lets the delay before the trust button is enabled pass. */
+function renderEnabledDialog(
+  event: HostKeyInfo,
+  onDecision?: (decision: HostKeyUserDecision) => void,
+) {
+  vi.useFakeTimers();
+  const result = renderDialog(event, onDecision);
+  act(() => vi.advanceTimersByTime(TRUST_ENABLE_DELAY_MS));
+  vi.useRealTimers();
+  return result;
+}
 
 function renderDialog(event: HostKeyInfo, onDecision: (decision: HostKeyUserDecision) => void = vi.fn()) {
   return render(
@@ -111,7 +124,7 @@ describe.each(branches)("HostKeyDialog ($name)", ({ event, role, rejectLabel, tr
   });
 
   it("T4: Tab von der letzten und Shift+Tab von der ersten Schaltfläche bleiben im Dialog (A3)", () => {
-    renderDialog(event);
+    renderEnabledDialog(event);
     const reject = screen.getByRole("button", { name: rejectLabel });
     const trust = screen.getByRole("button", { name: trustLabel });
 
@@ -188,10 +201,40 @@ describe.each(branches)("HostKeyDialog ($name)", ({ event, role, rejectLabel, tr
     unmount();
 
     const onDecisionTrust = vi.fn();
-    renderDialog(event, onDecisionTrust);
+    renderEnabledDialog(event, onDecisionTrust);
     fireEvent.click(screen.getByRole("button", { name: trustLabel }));
     expect(onDecisionTrust).toHaveBeenCalledTimes(1);
     expect(onDecisionTrust).toHaveBeenCalledWith({ decision: "trust" });
+  });
+
+  it("T13: „vertrauen“ ist erst nach der Wartezeit bedienbar, auch mit der Tastatur (A8.1)", () => {
+    vi.useFakeTimers();
+    try {
+      const onDecision = vi.fn();
+      renderDialog(event, onDecision);
+      const reject = screen.getByRole("button", { name: rejectLabel });
+      const trust = screen.getByRole("button", { name: trustLabel });
+
+      expect(reject).toBeEnabled();
+      expect(trust).toBeDisabled();
+      fireEvent.keyDown(reject, { key: "Tab" });
+      expect(document.activeElement).toBe(reject);
+      clickDisabled(trust);
+      act(() => vi.advanceTimersByTime(TRUST_ENABLE_DELAY_MS - 1));
+      expect(trust).toBeDisabled();
+      expect(onDecision).not.toHaveBeenCalled();
+
+      act(() => vi.advanceTimersByTime(1));
+      expect(trust).toBeEnabled();
+      // Enabling it does not move the focus off the rejecting button.
+      expect(document.activeElement).toBe(reject);
+      fireEvent.keyDown(reject, { key: "Tab" });
+      expect(document.activeElement).toBe(trust);
+      fireEvent.click(trust);
+      expect(onDecision).toHaveBeenCalledWith({ decision: "trust" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

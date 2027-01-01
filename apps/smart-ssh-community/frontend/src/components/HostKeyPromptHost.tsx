@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { commandErrorCode, confirmHostKey } from "../api/api";
 import { commandErrorText } from "../api/errorCodes";
 import { onHostKeyVerificationEnded, onHostKeyVerificationNeeded } from "../api/events";
-import { subscribeHostKeyPromptClear } from "../buses/hostKeyPromptBus";
 import { showToast } from "../buses/toastBus";
 import type { HostKeyUserDecision, HostKeyVerificationNeededEvent } from "../api/types";
 import { HostKeyDialog } from "./HostKeyDialog";
@@ -24,7 +23,8 @@ import { HostKeyDialog } from "./HostKeyDialog";
  * einer bereits ersetzten Abfrage; die neuere bleibt sichtbar).
  *
  * Issue #37 / ADR 0108: `host-key-verification-ended` schließt die Abfrage,
- * sobald das Backend nicht mehr auf sie wartet — aber nur, wenn
+ * sobald das Backend nicht mehr auf sie wartet (auch wenn der
+ * Verbindungsaufbau dadurch endet) — aber nur, wenn
  * `sessionId` UND `promptId` zur angezeigten Abfrage passen. Ein älteres
  * Ende-Ereignis (andere Session oder ältere Abfrage derselben Session)
  * schließt nie eine neuere Abfrage. Bei Timeout erscheint ein Hinweis
@@ -75,8 +75,6 @@ export function HostKeyPromptHost() {
     };
   }, [setPending, t]);
 
-  useEffect(() => subscribeHostKeyPromptClear(() => setPending(null)), [setPending]);
-
   const handleDecision = async (decision: HostKeyUserDecision) => {
     if (!pending) return;
     const { sessionId, promptId } = pending;
@@ -100,5 +98,13 @@ export function HostKeyPromptHost() {
   };
 
   if (!pending) return null;
-  return <HostKeyDialog event={pending} onDecision={handleDecision} />;
+  // Each question gets its own dialog instance, so neither the "already
+  // answered" lock nor the enabled trust button carries over to the next one.
+  return (
+    <HostKeyDialog
+      key={`${pending.sessionId}:${pending.promptId}`}
+      event={pending}
+      onDecision={handleDecision}
+    />
+  );
 }

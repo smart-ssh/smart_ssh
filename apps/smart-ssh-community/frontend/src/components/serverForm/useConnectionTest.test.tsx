@@ -71,9 +71,27 @@ describe("useConnectionTest", () => {
 
     vi.mocked(testConnection).mockResolvedValueOnce({ kind: "success" } as unknown as TestConnectionReport);
     await act(() => result.current.handleTrustAndRetest());
-    expect(trustHostKey).toHaveBeenCalledWith("h", 22, "RAW");
+    expect(trustHostKey).toHaveBeenCalledWith("h", 22, "RAW", null);
     await waitFor(() => expect(result.current.testResult).toMatchObject({ kind: "success" }));
     expect(result.current.pendingHostKey).toBeNull();
     expect(testConnection).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the fingerprint the changed-key dialog showed as known", async () => {
+    vi.mocked(testConnection).mockResolvedValueOnce({
+      kind: "hostKeyMismatch",
+      host: "h",
+      port: 22,
+      rawKey: "RAW",
+      expectedFingerprint: "SHA256:old",
+      actualFingerprint: "SHA256:new",
+    } as unknown as TestConnectionReport);
+    vi.mocked(trustHostKey).mockResolvedValue(undefined as never);
+    const { result } = setup();
+    await act(() => result.current.runTest());
+
+    vi.mocked(testConnection).mockResolvedValueOnce({ kind: "success" } as unknown as TestConnectionReport);
+    await act(() => result.current.handleTrustAndRetest());
+    expect(trustHostKey).toHaveBeenCalledWith("h", 22, "RAW", "SHA256:old");
   });
 });

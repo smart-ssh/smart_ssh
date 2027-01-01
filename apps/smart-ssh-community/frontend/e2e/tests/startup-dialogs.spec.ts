@@ -118,6 +118,8 @@ test("host key dialog: Escape rejects, Tab cycles Trust and Reject inside the di
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: "Reject", exact: true })).toBeFocused();
+  // Trust joins the Tab order once its delay has passed.
+  await expect(dialog.getByRole("button", { name: "Trust", exact: true })).toBeEnabled();
   const stops = await walkTabOrder(page, 2);
   expect(stops.map((s) => s.name)).toEqual(["Trust", "Reject"]);
   expect(stops.filter((s) => !s.indicator).map((s) => s.name)).toEqual([]);
@@ -192,6 +194,22 @@ test("screenshots of the host key dialog", async ({ app }) => {
     hostKeys: { "s-new": { kind: "unknown", fingerprint: "SHA256:abc", keyType: "ssh-ed25519" } },
   });
   await app.page.getByRole("button", { name: /^fresh-host\b/ }).click();
-  await expect(app.page.getByRole("dialog")).toBeVisible();
+  await expect(app.page.getByRole("button", { name: "Trust", exact: true })).toBeEnabled();
   await captureScreen(app.page, "host-key-unknown");
+});
+
+test("screenshots of the host key dialog before Trust is enabled", async ({ app }) => {
+  test.skip(!process.env.SCREENSHOT_LABEL, "only when SCREENSHOT_LABEL is set");
+  if (process.env.SCREENSHOT_SCHEME === "dark") await app.page.emulateMedia({ colorScheme: "dark" });
+  await app.page.clock.install();
+  await app.launch({
+    settings: { ...ACKNOWLEDGED },
+    servers: [server({ id: "s-new", name: "fresh-host", host: "fresh.example.test" })],
+    hostKeys: { "s-new": { kind: "unknown", fingerprint: "SHA256:abc", keyType: "ssh-ed25519" } },
+  });
+  // Freeze the timers, so the dialog stays in the state it opens in.
+  await app.page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await app.page.getByRole("button", { name: /^fresh-host\b/ }).click();
+  await expect(app.page.getByRole("dialog")).toBeVisible();
+  await captureScreen(app.page, "host-key-unknown-just-opened");
 });
