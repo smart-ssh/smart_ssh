@@ -1,6 +1,7 @@
 use globset::{Glob, GlobBuilder};
 use regex::{Regex, RegexBuilder};
 
+use super::rule_matcher::RuleMatcher;
 use super::types::{Pattern, RuleAction};
 
 /// Ein Muster, das sich nicht übersetzen lässt (Spec 0077, 3.1.1). Trägt den
@@ -851,12 +852,13 @@ impl CompiledPattern {
 /// A user rule's pattern compiled once, with exactly the semantics of
 /// [`Pattern::matches_for_user_rule`]: the plain matcher, and for a
 /// path-shaped glob also the strict one (Spec 0060); for an allow rule also
-/// the narrowing of `allow_only`.
+/// the narrowing of `allow_only`. Deny and confirm rules read `?` and classes
+/// as characters too ([`RuleMatcher::matches_restrictive`]).
 struct CompiledUserPattern {
-    plain: CompiledPattern,
-    /// Only for a path-shaped glob: the strict matcher, `None` if it does
-    /// not compile (then it never matches).
-    strict: Option<Option<globset::GlobMatcher>>,
+    plain: RuleMatcher,
+    /// Only for a path-shaped glob: the strict matcher (never matches if it
+    /// does not compile).
+    strict: Option<RuleMatcher>,
     /// Extra condition for allow rules only: the anchored
     /// regex, or the glob narrowed so a non-final `*`/`?` stays within one
     /// plain argument. Deny and confirm rules never consult it. `None` for an
@@ -864,19 +866,21 @@ struct CompiledUserPattern {
     /// rule never matches).
     allow_only: Option<Option<regex::bytes::Regex>>,
     /// Extra matcher for [`Self::matches_unsplit`] only, see [`unsplit_extra`].
-    unsplit_extra: Option<CompiledPattern>,
+    unsplit_extra: Option<RuleMatcher>,
 }
 
 impl CompiledUserPattern {
     fn new(pattern: &Pattern) -> Self {
+        let plain = match pattern {
+            Pattern::Glob(glob) => RuleMatcher::glob(Glob::new(glob)),
+            _ => RuleMatcher::plain(CompiledPattern::new(pattern)),
+        };
         let strict = match pattern {
-            Pattern::Glob(glob) if is_path_shaped_pattern(glob) => Some(
+            Pattern::Glob(glob) if is_path_shaped_pattern(glob) => Some(RuleMatcher::glob(
                 GlobBuilder::new(&normalize_path_shaped_tokens(glob))
                     .literal_separator(true)
-                    .build()
-                    .ok()
-                    .map(|glob| glob.compile_matcher()),
-            ),
+                    .build(),
+            )),
             _ => None,
         };
         let allow_only = match pattern {
@@ -885,7 +889,7 @@ impl CompiledUserPattern {
             Pattern::Glob(p) => Some(allow_glob_regex(p)),
         };
         Self {
-            plain: CompiledPattern::new(pattern),
+            plain,
             strict,
             allow_only,
             unsplit_extra: unsplit_extra(pattern),
@@ -893,14 +897,16 @@ impl CompiledUserPattern {
     }
 
     /// The plain matcher, the strict one on the text as it is (its pattern is
-    /// normalised word by word) or the extra one.
+    /// normalised word by word) or the extra one. Deny and confirm only.
     fn matches_unsplit(&self, text: &str) -> bool {
-        self.plain.matches(text)
-            || matches!(&self.strict, Some(Some(glob)) if glob.is_match(text))
-            || self
-                .unsplit_extra
-                .as_ref()
-                .is_some_and(|extra| extra.matches(text))
+        [
+            Some(&self.plain),
+            self.strict.as_ref(),
+            self.unsplit_extra.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|matcher| matcher.matches_restrictive(text))
     }
 
     fn matches(&self, cmd: &str, action: &RuleAction) -> bool {
@@ -910,15 +916,14 @@ impl CompiledUserPattern {
             .strict
             .as_ref()
             .map(|_| normalize_path_shaped_tokens(cmd));
-        let strict_match = || match (&self.strict, &normalized) {
-            (Some(strict), Some(normalized)) => {
-                !path_shaped_tokens_contain_shell_metacharacters(cmd)
-                    && strict
-                        .as_ref()
-                        .is_some_and(|glob| glob.is_match(normalized))
-            }
-            _ => false,
-        };
+        let strict_match =
+            |matches: fn(&RuleMatcher, &str) -> bool| match (&self.strict, &normalized) {
+                (Some(strict), Some(normalized)) => {
+                    !path_shaped_tokens_contain_shell_metacharacters(cmd)
+                        && matches(strict, normalized)
+                }
+                _ => false,
+            };
         match action {
             RuleAction::Allow => {
                 // A segment that `..` removes is not seen by the regex, and a removed
@@ -932,13 +937,14 @@ impl CompiledUserPattern {
                     });
                 narrowed
                     && if self.strict.is_some() {
-                        strict_match()
+                        strict_match(RuleMatcher::matches_bytes)
                     } else {
-                        self.plain.matches(cmd)
+                        self.plain.matches_bytes(cmd)
                     }
             }
             RuleAction::Deny | RuleAction::Confirm => {
-                (self.strict.is_some() && strict_match()) || self.plain.matches(cmd)
+                strict_match(RuleMatcher::matches_restrictive)
+                    || self.plain.matches_restrictive(cmd)
             }
         }
     }
@@ -948,24 +954,24 @@ impl CompiledUserPattern {
 /// regex, `.` also covers line breaks; for a glob written as `<word> /<path>`,
 /// the path is normalised as one string, so that `//`, `.` and `..` in it also
 /// resolve across whitespace. Regex and exact rules are not normalised.
-fn unsplit_extra(pattern: &Pattern) -> Option<CompiledPattern> {
+fn unsplit_extra(pattern: &Pattern) -> Option<RuleMatcher> {
     match pattern {
         Pattern::Exact(_) => None,
         Pattern::Regex(p) => RegexBuilder::new(p)
             .dot_matches_new_line(true)
             .build()
             .ok()
-            .map(CompiledPattern::Regex),
+            .map(|regex| RuleMatcher::plain(CompiledPattern::Regex(regex))),
         Pattern::Glob(p) => {
             let (word, path) = p.split_once(' ')?;
             if !path.starts_with('/') {
                 return None;
             }
-            GlobBuilder::new(&format!("{word} {}", normalize_lexical_path(path)))
-                .literal_separator(true)
-                .build()
-                .ok()
-                .map(|glob| CompiledPattern::Glob(glob.compile_matcher()))
+            Some(RuleMatcher::glob(
+                GlobBuilder::new(&format!("{word} {}", normalize_lexical_path(path)))
+                    .literal_separator(true)
+                    .build(),
+            ))
         }
     }
 }

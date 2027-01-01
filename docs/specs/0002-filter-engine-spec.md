@@ -25,6 +25,18 @@ und einer Priorität.
 
 - **Muster:** *Glob* (z. B. `ls *`, `cat /var/log/*`), *Regex* oder *Exakt*
   (das ganze Kommando, unverändert).
+- **`?` und Zeichenklassen in Globs** (`[abc]`, Bereiche `[a-z]`, verneint
+  `[!a]`/`[^a]`) stehen in *Deny-* und *Confirm-Regeln* für genau **ein**
+  Zeichen, auch außerhalb von ASCII: `rm caf?` und `rm caf[é]` treffen
+  `rm café`. Das gilt für Kommandos und Datei-Aktionen. Zeichen heißt
+  Unicode-Codepunkt: Ein zerlegt geschriebener Akzent (`e` und Akzentzeichen
+  U+0301) sind **zwei** Zeichen; `caf?` und `caf[é]` treffen ihn nicht,
+  `caf??` und `cafe?` treffen ihn. Die Schreibweisen werden nicht
+  ineinander umgerechnet.
+  Was bisher traf, trifft weiter: Daneben gilt der byteweise Vergleich, sodass
+  z. B. auch `??` ein einzelnes `é` (zwei Bytes in UTF-8) trifft.
+  In *Allow-Regeln* zählen `?` und Klassen weiterhin Bytes: `caf?` erlaubt
+  `café` nicht.
 - **Allow-Regeln gleichen genauer ab als Deny- und Confirm-Regeln:**
   - Ein *Allow-Regex* muss den **ganzen** Kommando-Teil treffen (als stünde
     `^(?:…)$` darum). `ls` trifft nur `ls`, nicht `ls -la` und nicht
@@ -44,7 +56,8 @@ und einer Priorität.
     restlichen Argumente (`git log *` trifft `git log --oneline -5`). Für
     pfadförmige Globs gilt das zusätzlich zur `/`-Regel (Spec 0060).
   - *Deny-* und *Confirm-Regeln* treffen unverändert alles, was sie bisher
-    trafen (unverankerter Regex, `*` überquert Leerraum). Hard-Blacklist und
+    trafen (unverankerter Regex, `*` überquert Leerraum), dazu mit `?` und
+    Klassen auch Zeichen außerhalb von ASCII (s. oben). Hard-Blacklist und
     Risikoeinstufung sind unverändert.
   - Gespeicherte Regeln werden nicht umgeschrieben: Ein Kommando, das eine
     Allow-Regel nicht mehr trifft, wird zur Bestätigung vorgelegt (nie

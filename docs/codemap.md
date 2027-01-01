@@ -157,6 +157,7 @@ Production code:
 - `crates/core/src/filter/command_runners.rs` — the command lines programs such as watch, su -c, find -exec, ssh, tmux, screen, parallel, cmd and PowerShell run, evaluated like a command of their own: `runner_commands`, `COMMAND_RUNNERS`.
 - `crates/core/src/filter/prefix_strip.rs` — strips sudo, wrapper and assignment prefixes off a command, in every reading of an option word with an expansion, also with the substitutions of a raw segment kept: `strip_prefixes`, `strip_prefix_readings`, `resolve_segment_command`.
 - `crates/core/src/filter/prefix_words.rs` — the words of a sudo, wrapper or assignment prefix as the shell reads them: `prefix_words`.
+- `crates/core/src/filter/rule_matcher.rs` — the compiled glob matcher of a user rule, byte-wise and, for Deny and Confirm, character-wise: `RuleMatcher`.
 - `crates/core/src/filter/shell_lexer.rs` — shell lexing in front of the segment scanner (backslash escapes, comments, line continuations, nesting of quotes and substitutions with their bounds): `lex`, `lexed_segments`, `scan_top_level_segments`.
 - `crates/app-logic/src/servers.rs` — server CRUD: `create_server`, `update_server`, `delete_server`, `move_server_to_group`.
 

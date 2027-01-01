@@ -93,7 +93,9 @@ In einer Deny- oder Confirm-Regel erfasst bei diesem Vergleich auch der
 Platzhalter `.` eines regulären Ausdrucks Zeilenumbrüche. Bei einer
 Glob-Regel der Form `<wort> /<pfad>` wird der Pfad der Regel zusätzlich als
 eine Zeichenkette normalisiert (`//`, `.`, `..`), auch über Leerzeichen
-hinweg; reguläre Ausdrücke und exakte Regeln gelten wie geschrieben.
+hinweg; reguläre Ausdrücke und exakte Regeln gelten wie geschrieben. `?` und
+Zeichenklassen einer Deny- oder Confirm-Glob-Regel stehen auch im Pfad für ein
+Zeichen außerhalb von ASCII (Spec 0002, Abschnitt 2).
 
 **Ein Pfad mit NUL-Zeichen wird abgelehnt** (Lesen wie Schreiben, unabhängig
 von den Regeln): Ein Server könnte ihn nur bis zu diesem Zeichen lesen und

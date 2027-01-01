@@ -156,10 +156,12 @@ fn compiled_user_rule_patterns_match_like_the_uncompiled_reference() {
                 let actual = pattern.matches_for_user_rule(cmd, &action);
                 // Allow rules match more precisely since issue #1726: they
                 // may match less than the reference, never more. Deny and
-                // confirm rules are unchanged.
+                // confirm rules are unchanged for ASCII; their `?` and classes
+                // also cover other characters (see `tests_wildcard_chars`).
                 let differs = match action {
                     RuleAction::Allow => actual && !expected,
-                    RuleAction::Deny | RuleAction::Confirm => actual != expected,
+                    RuleAction::Deny | RuleAction::Confirm if cmd.is_ascii() => actual != expected,
+                    RuleAction::Deny | RuleAction::Confirm => expected && !actual,
                 };
                 if differs {
                     mismatches.push(format!(
