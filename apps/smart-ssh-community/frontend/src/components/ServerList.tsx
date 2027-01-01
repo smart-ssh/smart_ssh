@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import {
   keepGroupAsRegularEntry,
   keepServerAsRegularEntry,
+  listAiProviders,
   listChatSessions,
   listGroups,
   listServers,
@@ -424,6 +425,8 @@ export function ServerList({
    * keine `servers`-Zeile, s. `commands::connect_session`s
    * `is_local`-Zweig), `listChatSessions` liefert für ihn also ohnehin
    * immer eine leere Liste; kein gesonderter Fall hier nötig.
+   * Without an active provider there is no picker either (see
+   * `openSessionPickerOrConnect`).
    */
   const handleConnect = async (server: ServerDto) => {
     // Issue #548: also covers a running connect attempt (its tab is
@@ -452,8 +455,23 @@ export function ServerList({
     await performConnect(server);
   };
 
+  /** Spec 0034, §6: without an active provider a saved chat cannot be
+   * resumed, so the picker is skipped. If the providers cannot be read, the
+   * picker is offered as usual and the backend decides on resume. */
+  const hasNoActiveProvider = () =>
+    listAiProviders()
+      .then((providers) => !providers.some((p) => p.isActive))
+      .catch((err) => {
+        console.warn("list_ai_providers failed:", err);
+        return false;
+      });
+
   const openSessionPickerOrConnect = async (server: ServerDto) => {
     setError(null);
+    if (await hasNoActiveProvider()) {
+      await performConnect(server);
+      return;
+    }
     try {
       const sessions = await listChatSessions(server.id);
       if (sessions.length === 0) {

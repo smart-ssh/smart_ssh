@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { answerProviderConfirmation, commandErrorMessage, exportDocument, getSessionAiProvider, listAiProviders } from "../api/api";
+import { answerProviderConfirmation, commandErrorMessage, exportDocument } from "../api/api";
+import type { SessionAiProvider } from "../hooks/useSessionAiProvider";
 import { useStickToBottom } from "../hooks/useStickToBottom";
 import { Composer } from "./chat/Composer";
 import { useChatComposer } from "./chat/useChatComposer";
@@ -37,20 +38,20 @@ interface ChatPanelProps {
    * erscheint dieser Hinweis. Die Aktionskarten (Bestätigen/Ablehnen) und
    * ihre Ergebnisse bleiben unverändert. */
   readOnlyHint?: string;
+  /** Provider this session was pinned to at connect, shown in the header;
+   * `null` if unknown. */
+  provider?: SessionAiProvider | null;
 }
 
 /** The chat column of a session tab: transcript, header with provider and
  * context usage, jump-to-latest button and the composer (or `readOnlyHint`). */
-export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }: ChatPanelProps) {
+export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint, provider = null }: ChatPanelProps) {
   const { t } = useTranslation();
   const chatAreaRef = useRef<HTMLDivElement>(null);
   // Spec 0055, Teil 1: `<textarea>` (Shift+Enter / auto-grow).
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composer = useChatComposer(sessionId, serverId, inputRef, chatAreaRef);
   const { hasDropHandler, dropOver } = composer;
-  const [hasActiveProvider, setHasActiveProvider] = useState<boolean | null>(null);
-  // The header shows the provider this session was pinned to at connect.
-  const [activeProvider, setActiveProvider] = useState<{ displayName: string; model: string } | null>(null);
   /** Spec 0026, Abschnitt 4: nur bei aktivierter Zweitmeinung überhaupt
    * einen Lade-Indikator zeigen — sonst käme (bis ein `risk-assessment-
    * updated`-Event ausbliebe) fälschlich ein Spinner, der nie verschwindet.
@@ -88,28 +89,6 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
   }, [atBottom]);
   // Spec 0108: voice input; recognised text goes into the draft.
   const voice = useVoiceComposer(composer.draft, composer.setDraft, inputRef);
-
-  useEffect(() => {
-    listAiProviders()
-      .then((providers) => {
-        setHasActiveProvider(providers.some((p) => p.isActive));
-      })
-      .catch(() => setHasActiveProvider(null));
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    getSessionAiProvider(sessionId)
-      .then((p) => {
-        if (!cancelled) setActiveProvider(p);
-      })
-      .catch(() => {
-        if (!cancelled) setActiveProvider(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId]);
 
   useEffect(() => {
     loadRiskClassifierSettings()
@@ -216,9 +195,9 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
           <span
             data-testid="chat-header-title"
             className="text-label min-w-0 truncate"
-            title={activeProvider ? t("chat.headerProviderTooltip", { provider: activeProvider.displayName }) : undefined}
+            title={provider ? t("chat.headerProviderTooltip", { provider: provider.displayName }) : undefined}
           >
-            {activeProvider && activeProvider.model ? `AI · ${activeProvider.model}` : "AI"}
+            {provider && provider.model ? `AI · ${provider.model}` : "AI"}
           </span>
           {contextUsage && (
             <ContextUsageIndicator
@@ -365,11 +344,6 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
         <div className="flex items-center gap-2 border-t border-border bg-surface-raised p-3 text-xs text-fg-subtle">
           <Icon name="lock" className="shrink-0" />
           <span>{readOnlyHint}</span>
-        </div>
-      ) : hasActiveProvider === false ? (
-        <div className="flex items-center gap-2 border-t border-border p-4 text-sm text-warning-fg-soft">
-          <Icon name="warn" className="shrink-0" />
-          <span>{t("chat.noActiveProvider")}</span>
         </div>
       ) : (
         <Composer

@@ -1375,7 +1375,6 @@
     "errorDetails": "Részletek",
     "aiRetrying": "Az AI-szolgáltató túlterhelt – újrapróbálkozás {{seconds}} mp múlva ({{attempt}}. kísérlet / {{max}})",
     "aiWaiting": "Várakozás a(z) {{provider}} válaszára … {{seconds}} mp",
-    "noActiveProvider": "Nincs beállított aktív AI-szolgáltató. Először állítson be egyet a beállításokban.",
     "inputPlaceholder": "Tegyen fel kérdést, vagy írjon le egy parancsot …",
     "send": "Küldés",
     "attachmentsLabel": "Függő mellékletek",

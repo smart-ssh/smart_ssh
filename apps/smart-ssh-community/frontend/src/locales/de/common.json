@@ -1375,7 +1375,6 @@
     "errorDetails": "Details",
     "aiRetrying": "Der KI-Anbieter ist überlastet – neuer Versuch in {{seconds}} s (Versuch {{attempt}} von {{max}})",
     "aiWaiting": "Warte auf Antwort von {{provider}} … {{seconds}} s",
-    "noActiveProvider": "Kein aktiver AI-Provider konfiguriert. Bitte zuerst in den Einstellungen einrichten.",
     "inputPlaceholder": "Frage stellen oder Kommando beschreiben …",
     "send": "Senden",
     "attachmentsLabel": "Ausstehende Anhänge",

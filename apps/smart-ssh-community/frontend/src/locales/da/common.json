@@ -1375,7 +1375,6 @@
     "errorDetails": "Detaljer",
     "aiRetrying": "AI-udbyderen er overbelastet – nyt forsøg om {{seconds}} s (forsøg {{attempt}} af {{max}})",
     "aiWaiting": "Venter på svar fra {{provider}} … {{seconds}} s",
-    "noActiveProvider": "Ingen aktiv AI-udbyder konfigureret. Opsæt en i indstillingerne først.",
     "inputPlaceholder": "Stil et spørgsmål, eller beskriv en kommando …",
     "send": "Send",
     "attachmentsLabel": "Ventende vedhæftninger",

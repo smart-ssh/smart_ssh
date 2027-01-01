@@ -26,11 +26,12 @@ Bezüge: Spec 0052 (Titelleiste), docs/ui-guidelines.md.
 
 ## 4. Sitzungsansicht
 
-- Eine Sitzung zeigt die Reiter KI, Terminal und Dateien; jeweils einer ist sichtbar.
-- Nach dem Verbinden ist der Reiter KI aktiv. Die Wahl bleibt, solange die Sitzung offen ist; einzige Ausnahme: Wird bekannt, dass der Server keine Shell bietet, wechselt der Reiter „Terminal“ zu „Dateien“ (Spec 0053, Abschnitt „Server ohne Shell oder ohne SFTP“).
+- Eine Sitzung mit KI zeigt die Reiter KI, Terminal und Dateien; jeweils einer ist sichtbar.
+- Nach dem Verbinden ist bei einer Sitzung mit KI der Reiter KI aktiv. Die Wahl bleibt, solange die Sitzung offen ist; einzige Ausnahme: Wird bekannt, dass der Server keine Shell bietet, wechselt der Reiter „Terminal“ zu „Dateien“ (Spec 0053, Abschnitt „Server ohne Shell oder ohne SFTP“).
 - Die Reiter sind per Pfeiltasten bedienbar. Der Reiter Dateien zeigt weiterhin die Markierung des erhöhten Modus.
-- Es gibt keinen Trenner. Alle drei Bereiche bleiben geöffnet, auch die nicht sichtbaren; ihr Zustand geht beim Umschalten nicht verloren. Das Terminal passt sich beim Anzeigen der vollen Breite an.
+- Es gibt keinen Trenner. Alle Bereiche der Sitzung bleiben geöffnet, auch die nicht sichtbaren; ihr Zustand geht beim Umschalten nicht verloren. Das Terminal passt sich beim Anzeigen der vollen Breite an.
 - Beim Wechsel zum breiten Layout gilt wieder die Aufteilung mit der zuletzt gewählten Ansicht des rechten Bereichs (Ausnahme: Wird bekannt, dass der Server keine Shell bietet, steht der rechte Bereich auf „Dateien“, siehe Spec 0053); beim Zurückwechseln der zuletzt gewählte Reiter. Die gespeicherte Breite der Aufteilung wird im schmalen Layout weder benutzt noch verändert.
+- Eine Sitzung ohne KI (Spec 0007, Abschnitt 8.4) hat nur die Reiter Terminal und Dateien. Nach dem Verbinden ist Terminal aktiv, bei einem Server ohne Shell Dateien. Solange noch nicht feststeht, ob die Sitzung eine KI hat, erscheint die Reiterleiste nicht.
 - Eine MCP-Sitzung zeigt nur den Chat, ohne Reiter.
 - Eine Sitzung hat im schmalen Layout keine eigene Kopfzeile: Servername und Verbindungszustand stehen in der Titelleiste, und rechts darin liegt die Schaltfläche mit den Sitzungsaktionen („Neu verbinden“, „Trennen“ und die Aktionen von Erweiterungen), mindestens 44 px groß und per Tastatur bedienbar. Das Terminal, der Chat und die Dateien gewinnen so die Höhe der früheren Kopfzeile.
 - Statushinweise der Sitzung (Verbindung verloren, Neuverbindung läuft, Fehler) erscheinen als schmaler Streifen unter der Titelleiste, nur solange sie zutreffen; bei verlorener Verbindung enthält der Streifen eine Schaltfläche „Neu verbinden“ (mindestens 44 px, gesperrt während der Neuverbindung); die Aktion bleibt zusätzlich im Menü der Titelleiste.

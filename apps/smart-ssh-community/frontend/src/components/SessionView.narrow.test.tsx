@@ -128,9 +128,9 @@ describe("SessionView narrow layout (#580)", () => {
     expect(fileBrowserVisible).toHaveBeenLastCalledWith(false);
   });
 
-  it("keeps the last narrow tab across a wide round trip and the wide choice in step", () => {
+  it("keeps the last narrow tab across a wide round trip and the wide choice in step", async () => {
     renderView();
-    fireEvent.click(screen.getByRole("tab", { name: t("session.filesTab") }));
+    fireEvent.click(await screen.findByRole("tab", { name: t("session.filesTab") }));
     act(() => setWide());
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
     expect(screen.getByRole("button", { name: t("session.filesTab") })).toHaveAttribute("aria-pressed", "true");

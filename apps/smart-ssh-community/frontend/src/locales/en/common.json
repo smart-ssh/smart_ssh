@@ -1375,7 +1375,6 @@
     "errorDetails": "Details",
     "aiRetrying": "The AI provider is overloaded – retrying in {{seconds}} s (attempt {{attempt}} of {{max}})",
     "aiWaiting": "Waiting for a response from {{provider}} … {{seconds}} s",
-    "noActiveProvider": "No active AI provider configured. Please set one up in the settings first.",
     "inputPlaceholder": "Ask a question or describe a command …",
     "send": "Send",
     "attachmentsLabel": "Pending attachments",

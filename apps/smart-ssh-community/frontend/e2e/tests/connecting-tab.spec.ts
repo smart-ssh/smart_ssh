@@ -1,7 +1,7 @@
 // Issue #548: a connecting tab with live steps opens right away.
 import { expect, test } from "../support/app";
 import { emitProgress, lastAttemptId, snapshotStep } from "../support/connecting";
-import { ACKNOWLEDGED, failingStepLog, server } from "../support/data";
+import { aiProvider, ACKNOWLEDGED, failingStepLog, server } from "../support/data";
 import { expectNoHorizontalPageScroll, expectUsable } from "../support/layout";
 import { captureScreen } from "../support/screenshots";
 import { expectNoSeriousA11yViolations } from "../support/axe";
@@ -137,6 +137,8 @@ test("resuming a saved chat session shows the connecting tab, then the session t
   await app.launch({
     settings: { ...ACKNOWLEDGED },
     servers: [server({ id: "s-1", name: "alpha" })],
+    // Saved chats are offered only with an active AI provider (#2238).
+    aiProviders: [aiProvider()],
     chatSessions: {
       "s-1": [
         { sessionId: "chat-1", title: "Old chat", startedAt: "2026-01-01T00:00:00Z", endedAt: null, messageCount: 2 },

@@ -1386,7 +1386,6 @@
     "errorDetails": "Dettagli",
     "aiRetrying": "Il provider IA è sovraccarico – nuovo tentativo tra {{seconds}} s (tentativo {{attempt}} di {{max}})",
     "aiWaiting": "In attesa di una risposta da {{provider}} … {{seconds}} s",
-    "noActiveProvider": "Nessun provider IA attivo configurato. La preghiamo di configurarne prima uno nelle impostazioni.",
     "inputPlaceholder": "Faccia una domanda o descriva un comando …",
     "send": "Invia",
     "attachmentsLabel": "Allegati in sospeso",

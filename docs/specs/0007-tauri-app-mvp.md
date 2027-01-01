@@ -127,7 +127,8 @@ auf eine Entscheidung zählt nicht zur Höchstdauer einer KI-Anfrage.
 - Eine Sitzungsansicht: der **Chat** groß links, das **Terminal** kompakt
   rechts, mit verstellbarer Aufteilung (Spec 0053). Der Chat ist der primäre
   Interaktionskanal, das Terminal dient vor allem der Beobachtung und für
-  manuelle Zwischen-Eingriffe.
+  manuelle Zwischen-Eingriffe. Eine Sitzung ohne KI (Abschnitt 8.4) hat keinen
+  Chat.
 - Ein **Bestätigungsdialog** für Aktionen, die Bestätigung verlangen: Er zeigt
   das exakte Kommando, erlaubt das Bearbeiten vor der Bestätigung und bietet
   zwei klare Schaltflächen, Ausführen und Ablehnen.
@@ -243,10 +244,9 @@ bleibt er sichtbar, aber nicht wählbar, und der gespeicherte Wert bleibt
 unverändert, bis ein anderer gewählt wird. „Zugangsdaten testen“ ist für eine
 beigesteuerte Art gesperrt, solange ihr Formular ungültige Einstellungen meldet.
 
-Ist kein Anbieter aktiv, steht im Chat statt der Eingabezeile ein Hinweis, den
-Anbieter zuerst in den Einstellungen einzurichten, statt eine Eingabe
-anzubieten, die ohnehin fehlschlüge. Die Hauptansicht zeigt einen entsprechenden
-Hinweis.
+Ist kein Anbieter aktiv, zeigt die Hauptansicht einen Hinweis, den Anbieter
+zuerst in den Einstellungen einzurichten. Eine dann verbundene Sitzung hat
+keinen Chat (Abschnitt 8.4).
 
 ### 8.4 Sitzung ohne KI
 
@@ -257,6 +257,16 @@ für MCP-Sitzungen (Spec 0028) und für den lokalen Pseudo-Server.
 - Terminal, Dateibrowser und MCP-Tools arbeiten wie sonst. Filter-Engine,
   Risiko-Einstufung, Bestätigung, Zweitmeinung, Injection-Check, Redaction
   und Fencing entscheiden genauso wie mit KI.
+- Die Sitzungsansicht zeigt nur Terminal und Dateibrowser über die ganze
+  Breite: kein Chat, kein Trenner und kein Bereich „KI" im Umschalter. Die
+  gespeicherte Breite der Aufteilung bleibt unverändert. Die Hinweise für
+  einen Server ohne Shell oder ohne SFTP (Spec 0053) gelten wie sonst.
+- Solange noch nicht feststeht, ob die Sitzung eine KI hat, zeigt die Ansicht
+  weder Chat noch Umschalter und öffnet noch kein Terminal. Lässt sich das
+  nicht ermitteln, wird die Sitzung wie eine mit KI angezeigt.
+- Eine mit KI verbundene Sitzung behält Chat und Eingabezeile, auch wenn der
+  Anbieter später deaktiviert wird.
+- Eine MCP-Sitzung zeigt ihre Aktionskarten (Spec 0028) auch ohne KI.
 - „Ohne KI" heißt ohne Chat-Anbieter: Zweitmeinung und Injection-Check
   (Spec 0039, §5) nutzen, wenn eingeschaltet, weiter den für die
   Zweitmeinung eingestellten Anbieter und schicken ihm die zu prüfenden

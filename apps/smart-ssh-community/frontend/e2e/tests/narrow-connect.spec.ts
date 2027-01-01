@@ -2,7 +2,7 @@
 // first-run notice) at phone width. Tagged `@phone`: runs in the phone projects only.
 import { expect, test } from "../support/app";
 import { expectNoSeriousA11yViolations } from "../support/axe";
-import { ACKNOWLEDGED, group, populated, server } from "../support/data";
+import { aiProvider, ACKNOWLEDGED, group, populated, server } from "../support/data";
 import { expectFullyInViewport, expectNoHorizontalPageScroll, expectUsable } from "../support/layout";
 import { captureScreen } from "../support/screenshots";
 
@@ -55,6 +55,8 @@ test.describe("narrow Connect area @phone", () => {
     await app.launch({
       settings: { ...ACKNOWLEDGED },
       servers: [server({ id: "s-1", name: "alpha" })],
+      // Saved chats are offered only with an active AI provider (#2238).
+      aiProviders: [aiProvider()],
       chatSessions: {
         "s-1": Array.from({ length: 12 }, (_, i) => ({
           sessionId: `c-${i}`,

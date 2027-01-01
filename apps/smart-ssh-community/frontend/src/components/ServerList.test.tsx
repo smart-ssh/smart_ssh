@@ -17,6 +17,7 @@ import {
   moveGroup,
   moveServerToGroup,
   resumeChatSession,
+  listAiProviders,
 } from "../api/api";
 import { onDataChanged, onHostKeyVerificationNeeded } from "../api/events";
 import { loadFirstRunNoticeAcknowledged, saveFirstRunNoticeAcknowledged } from "../lib/firstRunNotice";
@@ -76,16 +77,20 @@ function remoteServer(): ServerDto {
   };
 }
 
+import { anthropicProvider } from "../test/fixtures";
+
 vi.mock("../api/api", async () => {
   // Spec 0047, Fund D2: `commandErrorCode`/`commandErrorMessage` bleiben die
   // echten Implementierungen (nicht gemockt) statt der bisherigen
   // Ad-hoc-`String(err)`-Attrappe — der neue Test unten prüft genau ihr
   // Zusammenspiel mit `translateErrorCode` in `ServerList`s `describeError`.
+  const { anthropicProvider } = await import("../test/fixtures");
   return (await import("../test/apiMock")).createApiMock({
     listServers: vi.fn(() => Promise.resolve([localServer(), remoteServer()])),
     listUnusableServers: vi.fn(() => Promise.resolve([])),
     listGroups: vi.fn(() => Promise.resolve([] as GroupDto[])),
     listChatSessions: vi.fn(() => Promise.resolve([])),
+    listAiProviders: vi.fn(() => Promise.resolve([anthropicProvider()])),
     resumeChatSession: vi.fn(),
     moveServerToGroup: vi.fn(() => Promise.resolve()),
     moveGroup: vi.fn(() => Promise.resolve()),
@@ -806,5 +811,45 @@ describe("serverSessionMarkers (Issue #1367)", () => {
       tab("c", { status: "reconnecting", phase: "failed" }),
     ]);
     expect(m.size).toBe(0);
+  });
+});
+
+// Issue #2238, Spec 0034 §6: without an active provider a saved chat cannot be
+// resumed, so a click connects without the picker.
+describe("ServerList click without an active provider (issue #2238)", () => {
+  const saved = [
+    { sessionId: "chat-9", title: "Old chat", startedAt: "2026-01-01T00:00:00Z", endedAt: null, messageCount: 2 },
+  ];
+  afterEach(() => {
+    vi.mocked(listChatSessions).mockImplementation(() => Promise.resolve([]));
+    vi.mocked(listAiProviders).mockImplementation(() => Promise.resolve([anthropicProvider()]));
+  });
+
+  async function clickServer() {
+    vi.mocked(listChatSessions).mockImplementation(() => Promise.resolve(saved));
+    startConnectMock.mockClear();
+    renderList();
+    fireEvent.click(await screen.findByText("prod-1"));
+  }
+
+  it.each([
+    ["no provider at all", []],
+    ["only an inactive provider", [anthropicProvider({ isActive: false })]],
+  ])("connects directly without the list (%s)", async (_name, providers) => {
+    vi.mocked(listAiProviders).mockImplementation(() => Promise.resolve(providers));
+    await clickServer();
+    await waitFor(() => expect(startConnectMock).toHaveBeenCalledTimes(1));
+    expect(startConnectMock.mock.calls[0]).toEqual([{ id: "remote-1", name: "prod-1" }]);
+    expect(screen.queryByText("Old chat")).toBeNull();
+  });
+
+  it.each([
+    ["an active provider", () => Promise.resolve([anthropicProvider()])],
+    ["an unreadable provider list", () => Promise.reject(new Error("store"))],
+  ])("offers the saved chats with %s", async (_name, providers) => {
+    vi.mocked(listAiProviders).mockImplementation(providers);
+    await clickServer();
+    expect(await screen.findByText("Old chat")).toBeInTheDocument();
+    expect(startConnectMock).not.toHaveBeenCalled();
   });
 });

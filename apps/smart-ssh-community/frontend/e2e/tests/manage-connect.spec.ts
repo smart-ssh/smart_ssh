@@ -1,6 +1,6 @@
 // Issue #692: "Connect" in a saved server's settings.
 import { expect, test } from "../support/app";
-import { ACKNOWLEDGED, server } from "../support/data";
+import { aiProvider, ACKNOWLEDGED, server } from "../support/data";
 
 
 async function openForm(page: import("@playwright/test").Page) {
@@ -13,6 +13,8 @@ test("Connect is disabled with unsaved changes and starts the server list's flow
   await app.launch({
     settings: { ...ACKNOWLEDGED },
     servers: [server({ id: "s-1", name: "alpha" })],
+    // Saved chats are offered only with an active AI provider (#2238).
+    aiProviders: [aiProvider()],
     chatSessions: {
       "s-1": [
         { sessionId: "chat-1", title: "Old chat", startedAt: "2026-01-01T00:00:00Z", endedAt: null, messageCount: 2 },

@@ -101,6 +101,12 @@ Auswahl-Screen statt direkten Verbindens:
   Verbindungs-Tab (Spec 0112); nach erfolgreichem Aufbau lädt er die
   Historie und setzt die Sitzung fort (Abschnitt 8).
 - Ohne gespeicherte Sitzung: kein Auswahl-Screen, direkt verbinden.
+- Ohne aktiven KI-Anbieter: kein Auswahl-Screen, direkt verbinden. Die
+  gespeicherten Sitzungen bleiben erhalten und werden wieder angeboten, sobald
+  ein Anbieter aktiv ist. Lässt sich die Anbieter-Liste nicht lesen, erscheint
+  der Auswahl-Screen wie sonst. Wird das Fortsetzen eines Chats ohne aktiven
+  Anbieter dennoch angefordert, zeigt der Verbindungs-Tab die Meldung zu
+  `AI_NO_ACTIVE_PROVIDER`.
 
 ## 7. Automatische Kurztitel
 
