@@ -272,97 +272,131 @@ fn parse_escalating_verdict<V: Ord + Copy>(
     Some((verdict, reason))
 }
 
-/// The `VERDICT` fields of an answer (Issue #104 / Spec 0074, §4.4): the
-/// value of every field written as `VERDICT: <value>` or as JSON
-/// `"verdict":"<value>"`. Only the value in the field counts, not reasoning
-/// or quoted content.
+/// The characters that end a line besides `\n` and `\r\n` (which
+/// `str::lines` handles): CR, VT, FF, NEL, LINE and PARAGRAPH SEPARATOR.
+const OTHER_LINE_SEPARATORS: [char; 6] = ['\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'];
+
+/// The `VERDICT` fields of an answer (Issue #104 / Spec 0074, §4.4): every
+/// `VERDICT: <value>` or JSON `"verdict":"<value>"`, wherever it stands.
+/// Values `classify` does not know (homoglyphs included: NFKC does not fold
+/// foreign scripts onto Latin letters) are only recorded as unreadable.
 struct VerdictFields<'a, V> {
-    /// Every field value `classify` knows, in order of appearance.
-    values: Vec<V>,
-    /// `false` if some field is malformed or carries an unknown value
-    /// (homoglyphs included: NFKC does not fold foreign scripts onto Latin
-    /// letters). The structured reading is then not trusted on its own.
-    complete: bool,
-    /// The lines that are not field lines.
+    /// Readable values of the fields at the start of a line.
+    leading: Vec<V>,
+    /// Readable values of the fields further inside a line. They may raise a
+    /// verdict, never lower it (Spec 0074, A7).
+    inner: Vec<V>,
+    /// `false` if a field at the start of a line is unreadable.
+    leading_readable: bool,
+    /// `false` if any field is unreadable.
+    all_readable: bool,
+    /// The lines that are neither started by a field nor hold a JSON one.
     reason_lines: Vec<&'a str>,
 }
 
-/// Collects every `VERDICT` field of `text` and whether all of them were readable.
+/// Collects every `VERDICT` field of `text`.
 fn scan_verdict_fields<V: Copy>(
     text: &str,
     classify: impl Fn(&str) -> Option<V>,
 ) -> VerdictFields<'_, V> {
     let mut out = VerdictFields {
-        values: Vec::new(),
-        complete: true,
+        leading: Vec::new(),
+        inner: Vec::new(),
+        leading_readable: true,
+        all_readable: true,
         reason_lines: Vec::new(),
     };
-    for line in text.lines() {
+    let lines = text
+        .lines()
+        .flat_map(|line| line.split(OTHER_LINE_SEPARATORS));
+    for line in lines {
         let normalized: String = line.nfkc().flat_map(char::to_lowercase).collect();
-        let mut starts: Vec<usize> = Vec::new();
         let lead = normalized
             .trim_start_matches(|c: char| c.is_whitespace() || "*_`>#-{\"'[(".contains(c));
-        if lead.starts_with("verdict") {
-            starts.push(normalized.len() - lead.len());
-        }
-        starts.extend(normalized.match_indices("\"verdict\"").map(|(i, _)| i));
-        if starts.is_empty() {
-            out.reason_lines.push(line);
-            continue;
-        }
-        for start in starts {
-            let value = normalized[start..]
-                .trim_start_matches('"')
-                .strip_prefix("verdict")
-                .map(|after| after.trim_start_matches(['"', '*', '`']))
-                .and_then(|after| after.trim_start().strip_prefix([':', '=']))
-                .map(|after| {
-                    after
-                        .trim_start_matches(|c: char| {
-                            c.is_whitespace() || c == '"' || c == '\'' || c == '*' || c == '`'
-                        })
-                        .chars()
-                        .take_while(|c| c.is_alphanumeric())
-                        .collect::<String>()
-                });
-            match value.as_deref().and_then(&classify) {
-                Some(verdict) => out.values.push(verdict),
-                None => out.complete = false,
+        let lead_start = normalized.len() - lead.len();
+        let mut is_reason = true;
+        for (start, name) in normalized.match_indices("verdict") {
+            let is_leading = start == lead_start;
+            let after = &normalized[start + name.len()..];
+            let is_json_key = normalized[..start].ends_with('"') && after.starts_with('"');
+            let separated = after
+                .trim_start_matches(['"', '*', '`'])
+                .trim_start()
+                .strip_prefix([':', '=']);
+            // Inside a line, the bare word in prose is not a field.
+            if !(is_leading || is_json_key || separated.is_some()) {
+                continue;
             }
+            is_reason &= !(is_leading || is_json_key);
+            let value = separated.map(|after| {
+                after
+                    .trim_start_matches(|c: char| {
+                        c.is_whitespace() || c == '"' || c == '\'' || c == '*' || c == '`'
+                    })
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric())
+                    .collect::<String>()
+            });
+            match value.as_deref().and_then(&classify) {
+                Some(verdict) if is_leading => out.leading.push(verdict),
+                Some(verdict) => out.inner.push(verdict),
+                None => {
+                    out.all_readable = false;
+                    out.leading_readable &= !is_leading;
+                }
+            }
+        }
+        if is_reason {
+            out.reason_lines.push(line);
         }
     }
     out
 }
 
-/// Structured field first, otherwise the rule "highest level wins"
-/// ([`parse_escalating_verdict`]).
+/// Structured fields and the rule "highest level wins"
+/// ([`parse_escalating_verdict`]); `top` is the highest level there is.
 ///
-/// One field, or several that agree: that value decides (Spec 0074, §4.4).
-/// Readable fields that disagree: the highest field value and the word-based
-/// result both count, the higher wins (Spec 0074, A6). If some field is
-/// unreadable, a readable field may still raise the word-based result, but
-/// never lowers it; without a word-based result there is no verdict. No
-/// readable field at all stays on the word-based rule alone.
+/// - The fields at the start of a line decide alone if they agree (Spec 0074,
+///   §4.4). If they disagree, the highest of them and the word-based result
+///   count, the higher wins (A6). Without any, the word-based result counts.
+/// - A field inside a line may raise that result, never lower it. Without any
+///   other result it only counts if it is `top` (A7).
+/// - With an unreadable field anywhere the result is `top` or no verdict (A6):
+///   `top` if a word says so, or a readable field does and either a word-based
+///   result exists or no field at the start of a line is unreadable.
 fn parse_verdict<V: Ord + Copy>(
     text: &str,
+    top: V,
     classify: impl Fn(&str) -> Option<V> + Copy,
 ) -> Option<(V, String)> {
     let fields = scan_verdict_fields(text, classify);
-    let highest_field = fields.values.iter().copied().max();
-    let lowest_field = fields.values.iter().copied().min();
     let word = parse_escalating_verdict(text, classify);
+    let from_field = |v| (v, field_reason(text, &fields.reason_lines));
+    let highest_leading = fields.leading.iter().copied().max();
+    let highest_inner = fields.inner.iter().copied().max();
 
-    if fields.complete && highest_field.is_some() && highest_field == lowest_field {
-        return highest_field.map(|v| (v, field_reason(text, &fields.reason_lines)));
+    if !fields.all_readable {
+        let field_says_top = highest_leading.max(highest_inner) == Some(top);
+        return match word {
+            Some((w, reason)) if w == top => Some((w, reason)),
+            Some(_) if field_says_top => Some(from_field(top)),
+            None if field_says_top && fields.leading_readable => Some(from_field(top)),
+            _ => None,
+        };
     }
 
-    match (word, highest_field) {
-        (Some((w, _)), Some(f)) if f > w => Some((f, field_reason(text, &fields.reason_lines))),
+    let leading_agree = highest_leading == fields.leading.iter().copied().min();
+    let base = match (word, highest_leading) {
+        (_, Some(f)) if leading_agree => Some(from_field(f)),
+        (Some((w, _)), Some(f)) if f > w => Some(from_field(f)),
         (Some(word), _) => Some(word),
-        // Readable fields that merely disagree: the highest one. An unreadable
-        // field next to a readable one keeps "no verdict" (fail closed).
-        (None, Some(f)) if fields.complete => Some((f, field_reason(text, &fields.reason_lines))),
-        (None, _) => None,
+        (None, f) => f.map(from_field),
+    };
+
+    match (base, highest_inner) {
+        (Some((b, _)), Some(i)) if i > b => Some(from_field(i)),
+        (None, Some(i)) if i == top => Some(from_field(i)),
+        (base, _) => base,
     }
 }
 
@@ -380,7 +414,7 @@ fn field_reason(text: &str, reason_lines: &[&str]) -> String {
 /// mehrere davon vor, gewinnt die **höchste** Stufe (Spec 0074, A2) —
 /// Begründung und Wortbereinigung s. [`parse_escalating_verdict`].
 fn parse_second_opinion(text: &str) -> Option<(RiskLevel, String)> {
-    parse_verdict(text, |cleaned| match cleaned {
+    parse_verdict(text, RiskLevel::Red, |cleaned| match cleaned {
         "none" => Some(RiskLevel::None),
         "yellow" => Some(RiskLevel::Yellow),
         "red" => Some(RiskLevel::Red),
@@ -501,7 +535,7 @@ fn sealed_text(context: &RedactedContext) -> Option<&str> {
 /// verschlucken. `true > false` in Rusts `Ord` macht `true` hier zum
 /// eskalierenden Urteil, s. [`parse_escalating_verdict`].
 fn parse_injection_check(text: &str) -> Option<(bool, String)> {
-    parse_verdict(text, |cleaned| match cleaned {
+    parse_verdict(text, true, |cleaned| match cleaned {
         "ja" | "yes" => Some(true),
         "nein" | "no" => Some(false),
         _ => None,
