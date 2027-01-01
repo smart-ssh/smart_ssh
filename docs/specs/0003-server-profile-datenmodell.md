@@ -112,9 +112,11 @@ vom Nutzer editierbar und kann von der KI zur Änderung vorgeschlagen werden.
 - Jede Änderung einer Notiz (durch den Nutzer oder die KI nach Bestätigung)
   erzeugt eine Revision mit Inhalt, Zeitpunkt und Urheber (Nutzer, oder KI mit
   Anbieter und Modell). Der lokale Pseudo-Server (Spec 0032) hat keine Historie.
-  Hat die Sitzung keine KI (Spec 0007, Abschnitt 8.4), gilt eine über MCP
-  vorgeschlagene Änderung als KI mit Anbieter „MCP client" und Modell
-  „unknown", eine vom Nutzer aus dem Chat übernommene als Nutzer.
+  Eine über MCP vorgeschlagene Änderung gilt immer als KI mit Anbieter
+  „MCP client" und Modell „unknown", auch wenn die Sitzung eine KI hat. Ein
+  Vorschlag der Chat-KI und eine vom Nutzer aus dem Chat übernommene Änderung
+  nennen Anbieter und Modell der Chat-KI; hat die Sitzung keine KI (Spec 0007,
+  Abschnitt 8.4), gilt die Übernahme als Nutzer.
 - Das Notizfeld selbst hält nur den aktuellen Stand; die Historie ist davon
   getrennt, nur lesbar und chronologisch einsehbar.
 - Der Nutzer kann eine Notiz auf eine frühere Revision zurücksetzen; das ist

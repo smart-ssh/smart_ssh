@@ -319,9 +319,11 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   Verbindungsversuch.
 - **Kein KI-Anbieter nötig.** Ist in der App kein Anbieter aktiv, verbindet
   die MCP-Sitzung trotzdem, und alle Tools arbeiten mit denselben Prüfungen
-  und Bestätigungen (Spec 0007, Abschnitt 8.4). Die Notiz-Historie nennt bei
-  einer bestätigten Notiz-Änderung dann als Urheber „KI" mit Anbieter
-  „MCP client" und Modell „unknown".
+  und Bestätigungen (Spec 0007, Abschnitt 8.4).
+- **Urheber in der Notiz-Historie.** Eine bestätigte Notiz-Änderung, die ein
+  MCP-Client vorgeschlagen hat, nennt als Urheber „KI" mit Anbieter
+  „MCP client" und Modell „unknown", mit und ohne aktiven KI-Anbieter
+  (Spec 0003, Abschnitt 5.3).
 - **OS-Benachrichtigung.** Wartet die Aktion auf die Bestätigung und ist
   das App-Fenster nicht im Vordergrund, meldet die App das nach Spec 0119
   (Benachrichtigung und Aufmerksamkeitsanforderung, abschaltbar); der Text
