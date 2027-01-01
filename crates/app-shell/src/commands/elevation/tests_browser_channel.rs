@@ -884,3 +884,50 @@ async fn test_enable_is_refused_without_exec() {
         .await
         .is_err());
 }
+
+/// Issue #2275: a command that ends after a revocation still says where a
+/// temporary file was left. A failed rename keeps its own error, every other
+/// one becomes "inactive" and carries the path along.
+#[tokio::test]
+async fn test_2275_a_revocation_mid_command_keeps_the_leftover_path() {
+    use app_logic::sftp_ops::replace::REPLACE_ATTRIBUTES_FAILED;
+
+    async fn ended_by_revocation(error: CommandError) -> CommandError {
+        let session = std::sync::Arc::new(app_logic::test_support::session_with_transport(
+            Box::new(NoTransport),
+        ));
+        let session_id = SessionId::new_v4();
+        let registry = registry_with_channel(
+            session_id,
+            "root",
+            ssh_manager_core::ssh::mock::MockSftpSession::new().with_file("/x", "ROOT"),
+        );
+        let channel = held_channel(session_id, &registry, &session).await;
+        with_browser_channel(session, channel, |session, channel| async move {
+            assert!(registry.revoke_session(session_id));
+            let mut guard = lock_browser_sftp(&session, &channel).await;
+            guard.sftp().await.err().expect("revoked");
+            Err::<(), _>(error)
+        })
+        .await
+        .expect_err("revoked")
+    }
+
+    let leftover = Some("'/t/tmp'".to_string());
+
+    let renamed = ended_by_revocation(
+        CommandError::with_code("the new content is in '/t/tmp'", REPLACE_RENAME_FAILED)
+            .with_leftover_path(leftover.clone()),
+    )
+    .await;
+    assert_eq!(renamed.code, Some(REPLACE_RENAME_FAILED));
+    assert_eq!(renamed.message, "the new content is in '/t/tmp'");
+
+    let other = ended_by_revocation(
+        CommandError::with_code("could not", REPLACE_ATTRIBUTES_FAILED)
+            .with_leftover_path(leftover.clone()),
+    )
+    .await;
+    assert_eq!(other.code, Some(ELEVATED_CHANNEL_INACTIVE_CODE));
+    assert_eq!(other.leftover_path.map(|p| p.0), leftover);
+}

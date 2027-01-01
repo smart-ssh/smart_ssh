@@ -632,6 +632,85 @@ async fn test_2275_a_failed_file_of_a_folder_upload_keeps_the_old_one() {
     assert_eq!(temp_files(&remote), Vec::<String>::new());
 }
 
+/// AC 4 and 8: over a folder that takes no new files the folder upload says
+/// that a file is written in place, and does so; without that notice in the
+/// confirmation the file fails and stays.
+#[tokio::test]
+async fn test_2275_a_folder_upload_writes_in_place_only_after_the_notice() {
+    for noticed in [true, false] {
+        let s = setup().await;
+        let src = tempfile::tempdir().unwrap();
+        let folder = src.path().join("proj");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("a.txt"), b"new").unwrap();
+        s.grants.grant(s.session_id, vec![folder.clone()]);
+        let root = authorize_local_path(
+            &s.sessions,
+            &s.grants,
+            s.edit_root(),
+            s.session_id,
+            folder.to_str().unwrap(),
+        )
+        .unwrap();
+        let snapshot = s.grants.snapshot(s.session_id, None);
+        let remote = MockSftpSession::new()
+            .with_dir("/t/proj")
+            .with_file("/t/proj/a.txt", "old")
+            .with_posix_rename()
+            .with_unwritable_dir("/t/proj");
+        connect(&s, &remote).await;
+        let channel = normal(&s);
+
+        let preview = folder_upload::preview_impl(&s.session, &channel, &snapshot, &root, "/t")
+            .await
+            .unwrap();
+        assert_eq!(preview.overwrites.len(), 1);
+        assert!(preview.overwrites[0].shown.in_place);
+        let confirmed: HashMap<_, _> = preview
+            .overwrites
+            .into_iter()
+            .map(|mut o| {
+                o.shown.in_place = noticed;
+                (o.path, o.shown)
+            })
+            .collect();
+
+        let summary = folder_upload::upload_folder_impl(
+            &s.emitter,
+            &s.session,
+            &channel,
+            s.session_id,
+            &snapshot,
+            &root,
+            "/t",
+            &confirmed,
+        )
+        .await
+        .unwrap();
+
+        let calls = remote.calls();
+        let opened = calls.iter().any(|c| c == "open_file_writer /t/proj/a.txt");
+        assert_eq!(opened, noticed, "{calls:?}");
+        assert_eq!(temp_files(&remote), Vec::<String>::new());
+        let content = remote.file_content("/t/proj/a.txt").unwrap();
+        if noticed {
+            assert!(summary.failed.is_empty(), "{summary:?}");
+            assert_eq!(content, b"new");
+            assert!(
+                calls.iter().any(|c| c.starts_with("ftruncate")),
+                "{calls:?}"
+            );
+        } else {
+            assert_eq!(summary.failed.len(), 1, "{summary:?}");
+            assert_eq!(
+                summary.failed[0].error_code.as_deref(),
+                Some(REPLACE_IN_PLACE_UNCONFIRMED)
+            );
+            assert_eq!(content, b"old");
+        }
+    }
+}
+
 /// The local pseudo-server behaves the same, on a real file system: the link
 /// stays, permissions stay, the target is a new file.
 #[cfg(unix)]
