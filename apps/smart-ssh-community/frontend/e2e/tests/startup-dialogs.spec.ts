@@ -201,14 +201,18 @@ test("screenshots of the host key dialog", async ({ app }) => {
 test("screenshots of the host key dialog before Trust is enabled", async ({ app }) => {
   test.skip(!process.env.SCREENSHOT_LABEL, "only when SCREENSHOT_LABEL is set");
   if (process.env.SCREENSHOT_SCHEME === "dark") await app.page.emulateMedia({ colorScheme: "dark" });
-  await app.page.clock.install();
+  // Hold back the dialog's 500 ms timer, so it stays as it opens. Not
+  // `page.clock`: that also stops the animation frames `captureScreen` awaits.
+  await app.page.addInitScript(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, ms?: number, ...args: unknown[]) =>
+      ms === 500 ? 0 : real(handler, ms, ...args)) as typeof window.setTimeout;
+  });
   await app.launch({
     settings: { ...ACKNOWLEDGED },
     servers: [server({ id: "s-new", name: "fresh-host", host: "fresh.example.test" })],
     hostKeys: { "s-new": { kind: "unknown", fingerprint: "SHA256:abc", keyType: "ssh-ed25519" } },
   });
-  // Freeze the timers, so the dialog stays in the state it opens in.
-  await app.page.clock.pauseAt(new Date(Date.now() + 60_000));
   await app.page.getByRole("button", { name: /^fresh-host\b/ }).click();
   await expect(app.page.getByRole("dialog")).toBeVisible();
   await captureScreen(app.page, "host-key-unknown-just-opened");
