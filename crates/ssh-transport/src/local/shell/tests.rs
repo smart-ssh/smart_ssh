@@ -228,6 +228,32 @@ fn must_keep_yielding<F: std::future::Future<Output = ()>>(
         .expect("the terminal loop spins or the test failed");
 }
 
+/// The CPU time the calling thread has used so far.
+#[cfg(target_os = "linux")]
+#[expect(unsafe_code, reason = "read the thread's CPU clock")]
+fn thread_cpu_time() -> Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` is a valid `timespec` to write to.
+    let result = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+    assert_eq!(result, 0);
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+}
+
+/// Lets `pending` wait for a while and then drops it, as a close does. The
+/// wait must cost next to no CPU time: a loop that retries without a pause
+/// uses most of it, even if it yields in between.
+#[cfg(target_os = "linux")]
+async fn give_up_after_an_idle_wait(pending: impl std::future::Future) {
+    let before = thread_cpu_time();
+    let given_up = tokio::time::timeout(Duration::from_millis(500), pending).await;
+    let used = thread_cpu_time() - before;
+    assert!(given_up.is_err());
+    assert!(used < Duration::from_millis(100), "busy wait: {used:?}");
+}
+
 /// Issue #2241: the read waits without spinning, can be given up for a close,
 /// and still delivers what arrives later.
 #[cfg(target_os = "linux")]
@@ -238,9 +264,7 @@ fn a_read_on_a_closed_and_reopened_terminal_can_be_given_up() {
     must_keep_yielding(|| async {
         let (io, mut slave, _master) = reopened_terminal().await;
 
-        // What a close does: another branch wins and the read is dropped.
-        let given_up = tokio::time::timeout(Duration::from_millis(200), io.read()).await;
-        assert!(given_up.is_err());
+        give_up_after_an_idle_wait(Box::pin(io.read())).await;
 
         slave.write_all(b"late").unwrap();
         assert_eq!(io.read().await.unwrap(), b"late");
@@ -258,8 +282,7 @@ fn a_write_to_a_closed_and_reopened_terminal_can_be_given_up() {
         let data = vec![b'x'; 1 << 20];
 
         // Nobody reads, so the terminal fills up.
-        let given_up = tokio::time::timeout(Duration::from_millis(200), io.write(&data)).await;
-        assert!(given_up.is_err());
+        give_up_after_an_idle_wait(Box::pin(io.write(&data))).await;
 
         let reader = std::thread::spawn(move || {
             let mut buf = [0u8; 4096];
