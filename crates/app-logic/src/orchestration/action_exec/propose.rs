@@ -830,7 +830,6 @@ async fn run_approved(
             AutoScope::new(
                 action.clone(),
                 evaluated.preview.clone(),
-                matches!(ctx.origin, ActionOrigin::Internal),
                 tags,
                 scope_approval,
             ),

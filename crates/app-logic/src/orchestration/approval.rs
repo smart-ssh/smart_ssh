@@ -62,9 +62,6 @@ pub(super) struct AutoScope {
     action: AiAction,
     /// The outgoing transform's filter preview the decision also evaluated.
     preview: Option<String>,
-    /// Whether a Stop keeps the action from starting (own chat, not MCP;
-    /// Spec 0066 §1).
-    honours_stop: bool,
     /// The tags of the evaluation; `None` (no evaluation context) only
     /// checks that the server is readable.
     tags: Option<Vec<String>>,
@@ -110,22 +107,21 @@ impl AutoScope {
     pub(super) fn new(
         action: AiAction,
         preview: Option<String>,
-        honours_stop: bool,
         tags: Option<Vec<String>>,
         approval: Option<(LedgerSource, LedgerEntryContent, ActionId)>,
     ) -> Self {
         Self {
             action,
             preview,
-            honours_stop,
             tags,
             approval,
         }
     }
 
-    /// Whether a Stop keeps this run from starting now.
+    /// Whether a Stop keeps this run from starting now. An MCP action always
+    /// asks first and so never has a scope (Spec 0066 §1: own chat only).
     pub(super) fn stopped(&self, session: &Session) -> bool {
-        self.honours_stop && session.conn.auto_continue_stop.load(Ordering::SeqCst)
+        session.conn.auto_continue_stop.load(Ordering::SeqCst)
     }
 
     /// The re-check right before the send, for commands and file reads alike:

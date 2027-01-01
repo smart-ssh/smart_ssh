@@ -50,7 +50,8 @@ fn rule(id: &str, action: RuleAction) -> Rule {
 }
 
 /// Sends every text unchanged; registering it binds the send to the scope.
-struct Unchanged;
+/// With a suffix, its filter preview is the text plus that suffix.
+struct Unchanged(Option<&'static str>);
 
 #[async_trait]
 impl OutgoingTransform for Unchanged {
@@ -61,6 +62,10 @@ impl OutgoingTransform for Unchanged {
         text: &str,
     ) -> Result<Prepared, Rejection> {
         Ok(Prepared::new(text.to_string(), Vec::new()))
+    }
+
+    fn filter_preview(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<String> {
+        self.0.map(|suffix| format!("{text} {suffix}"))
     }
 }
 
@@ -94,10 +99,16 @@ enum Wait {
     /// The transport lock.
     Lock,
     SftpLock,
+    /// The SFTP lock again, between the size check and the read.
+    BetweenStatAndRead,
 }
 
 const COMMAND_WAITS: [Wait; 3] = [Wait::SecondOpinion, Wait::Slot, Wait::Lock];
-const READ_WAITS: [Wait; 2] = [Wait::SecondOpinion, Wait::SftpLock];
+const READ_WAITS: [Wait; 3] = [
+    Wait::SecondOpinion,
+    Wait::SftpLock,
+    Wait::BetweenStatAndRead,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Change {
@@ -107,6 +118,7 @@ enum Change {
     DeleteAllow,
     /// The server moves to another group: same tags, another transform scope.
     MoveGroup,
+    StopAndMoveGroup,
 }
 
 struct Env {
@@ -152,7 +164,7 @@ impl Env {
         session.set_server_id_for_tests(id);
         let rules = SharedRules(Arc::new(Mutex::new(vec![rule("allow", RuleAction::Allow)])));
         session.set_filter_engine_for_tests(Box::new(FilterEngine::new(rules.clone())));
-        session.set_outgoing_transform_for_tests(Some(Arc::new(Unchanged)));
+        session.set_outgoing_transform_for_tests(Some(Arc::new(Unchanged(None))));
         session.set_sftp_for_tests(Box::new(sftp.clone())).await;
         Self {
             session,
@@ -177,16 +189,22 @@ impl Env {
                 .unwrap()
                 .push(rule("deny", RuleAction::Deny)),
             Change::DeleteAllow => self.rules.0.lock().unwrap().clear(),
-            Change::MoveGroup => {
-                let mut server = self
-                    .store
-                    .get_server(&self.session.server_id)
-                    .await
-                    .unwrap();
-                server.group_id = Some(self.other_group);
-                self.store.update_server(&server).await.unwrap();
+            Change::MoveGroup => self.move_group().await,
+            Change::StopAndMoveGroup => {
+                self.session.request_auto_continue_stop();
+                self.move_group().await;
             }
         }
+    }
+
+    async fn move_group(&self) {
+        let mut server = self
+            .store
+            .get_server(&self.session.server_id)
+            .await
+            .unwrap();
+        server.group_id = Some(self.other_group);
+        self.store.update_server(&server).await.unwrap();
     }
 
     fn events(&self) -> Events {
@@ -262,7 +280,7 @@ impl Env {
             _ => None,
         };
         let sftp = match wait {
-            Wait::SftpLock => Some(env.session.lock_sftp().await),
+            Wait::SftpLock | Wait::BetweenStatAndRead => Some(env.session.lock_sftp().await),
             _ => None,
         };
         let done = std::sync::atomic::AtomicBool::new(false);
@@ -287,6 +305,21 @@ impl Env {
             } else {
                 env.until(|| env.payload("chat-action-proposed").is_some())
                     .await;
+                env.settle().await;
+            }
+            let mut sftp = sftp;
+            if wait == Wait::BetweenStatAndRead {
+                // The lock is fair: queued behind the run, it is ours again
+                // after each of the run's own turns. Hand it on until the size
+                // check has happened, so the run waits for the read.
+                while env.sftp.calls().is_empty() {
+                    env.settle().await;
+                    let mut next = Box::pin(env.session.lock_sftp());
+                    assert!(futures::poll!(&mut next).is_pending());
+                    drop(sftp.take());
+                    sftp = Some(next.await);
+                }
+                assert_eq!(env.sftp.calls(), [format!("stat {PATH}")]);
                 env.settle().await;
             }
             assert_eq!(env.sent(), 0, "{wait:?}: the run must still wait");
@@ -391,10 +424,11 @@ async fn run_every_wait(change: Change, click: ActionUserDecision) -> Vec<(Wait,
 /// Nothing of the action reached the server.
 fn assert_not_started(env: &Env, what: &str) {
     assert_eq!(env.sent(), 0, "{what}: {:?}", env.events());
+    let calls = env.sftp.calls();
+    // A read halted after its size check has only that behind it.
     assert!(
-        env.sftp.calls().is_empty(),
-        "{what}: {:?}",
-        env.sftp.calls()
+        calls.iter().all(|c| c.starts_with("stat ")),
+        "{what}: {calls:?}"
     );
 }
 
@@ -709,4 +743,69 @@ async fn test_scope_change_during_the_sudo_backup_sends_no_content() {
         env.payload("chat-error").expect("reported")["message"],
         crate::orchestration::outgoing::PREVIEW_CHANGED_MESSAGE
     );
+}
+
+/// The preview of the outgoing transform is judged again too.
+#[tokio::test]
+async fn test_deny_rule_for_the_preview_added_during_the_wait_blocks_the_command() {
+    let mut env = Env::new(file()).await;
+    env.session
+        .set_outgoing_transform_for_tests(Some(Arc::new(Unchanged(Some("--marker")))));
+    let rules = env.rules.clone();
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    env.session
+        .set_risk_second_opinion_provider_for_tests(Some(Box::new(GatedOpinion {
+            entered: entered.clone(),
+            release: release.clone(),
+        })));
+    env.session
+        .set_risk_second_opinion_budget_for_tests(Some(Arc::new(
+            ai_providers::ProviderBudgetGuard::new(),
+        )));
+    let handled = handle_action_proposed(
+        &env.session,
+        Uuid::new_v4(),
+        command(),
+        &env.emitter,
+        &NoApprovalObserver,
+        &env.store,
+        &env.confirmations,
+        ActionOrigin::Internal,
+        test_fresh_rejection_flag(),
+    );
+    let driver = async {
+        entered.notified().await;
+        let mut deny = rule("deny-preview", RuleAction::Deny);
+        deny.pattern = Pattern::Glob("*--marker".to_string());
+        rules.0.lock().unwrap().push(deny);
+        release.notify_one();
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(handled, driver)
+    })
+    .await
+    .unwrap_or_else(|_| panic!("must finish: {:?}", env.events()));
+    assert_eq!(env.sent(), 0, "{:?}", env.events());
+    let blocked = env.payload("action-decision-escalated").expect("card");
+    assert_eq!(blocked["denied"], true);
+}
+
+/// A stopped command is reported as stopped, whatever else changed.
+#[tokio::test]
+async fn test_stop_wins_over_a_scope_change() {
+    for wait in [Wait::Slot, Wait::Lock] {
+        let mut env = Env::new(file()).await;
+        Box::pin(env.run_auto(
+            command(),
+            wait,
+            Change::StopAndMoveGroup,
+            ActionUserDecision::Approve,
+        ))
+        .await;
+        assert_eq!(env.sent(), 0, "{wait:?}");
+        let result = env.payload("chat-action-result").expect("reported");
+        assert_eq!(result["result"]["cancelled"], true, "{wait:?}");
+        assert!(env.payload("chat-error").is_none(), "{wait:?}");
+    }
 }
