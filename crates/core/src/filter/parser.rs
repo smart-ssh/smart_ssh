@@ -683,8 +683,8 @@ pub(super) fn is_var_assignment(word: &str) -> bool {
 /// statt eine eigene, potenziell abweichende Liste zu pflegen (Spec 0011).
 /// Der Schnellvorschlag soll nicht unbesehen `sudo *` vorschlagen, was jedes
 /// sudo-Kommando AutoExec-fähig machte.
-/// `rule_suggestions` baut darauf auf und erkennt, nur für Vorschläge, mehr:
-/// Basisname, jede Schreibweise, `.exe` und `su`.
+/// `rule_suggestions` builds on this and recognises more, for suggestions
+/// only: base names, any letter case, `.exe` and further wrapper programs.
 pub fn is_elevation_or_passthrough_wrapper(token: &str) -> bool {
     token == "sudo" || token == "doas" || PASSTHROUGH_WRAPPERS.contains(&token)
 }

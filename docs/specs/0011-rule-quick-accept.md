@@ -70,11 +70,29 @@ exakt) und stehen zwischen „Exakt" und „Unterkommando".
 Wörter mit Anführungszeichen, Glob- oder Shell-Sonderzeichen fließen nicht in
 ein Glob-Muster ein. Programme hinter anderen Wrappern (`env`, `su`,
 Variablenzuweisung) und `sudo` mit Optionen erhalten nur den Exakt-Vorschlag.
-Ein Wrapper (etwa `sudo`, `su`, `env`, `nohup`, `timeout`, `xargs`) wird am
-Basisnamen erkannt, ohne Rücksicht auf Groß- und Kleinschreibung und eine
-Endung `.exe`: `/usr/bin/env …` oder `SUDO …` erhalten nur den
-Exakt-Vorschlag. Das Programm hinter `sudo`/`doas` gilt nur, wenn genau
-`sudo` oder `doas` geschrieben ist.
+Als Wrapper gelten:
+
+- die Wrapper, die die Filter-Engine durchschaut (etwa `sudo`, `env`,
+  `nohup`, `timeout`, `xargs`), sowie `su`;
+- andere Fassungen und Installationsnamen davon (etwa `sudo-rs`, `toybox`,
+  `genv`, `gnutimeout`);
+- weitere Programme, die das ihnen übergebene Kommando ausführen (etwa
+  `strace`, `fakeroot`, `sshpass`, `numactl`, `firejail`, `watch`, `parallel`,
+  `pwsh`, `setarch`, `valgrind`, `perf`);
+- Shell-Wörter, die das folgende Kommando ausführen (etwa `noglob`, `eval`,
+  `repeat`, `and`, `not`, `if`, `do`).
+
+Die Liste ist endlich und erfasst nicht jedes solche Programm. Programme mit
+eigenem Zweck wie `git`, `docker`, `kubectl`, `find` oder `ssh` gehören nicht
+dazu. Ein Wrapper wird am Basisnamen erkannt, ohne Rücksicht auf Groß- und
+Kleinschreibung und eine Endung `.exe`: `/usr/bin/env …` oder `SUDO …`
+erhalten nur den Exakt-Vorschlag. Das Programm hinter `sudo`/`doas` gilt nur,
+wenn genau `sudo` oder `doas` geschrieben ist.
+
+Auch hinter einem anderen Wort nennt kein Muster einen Wrapper wörtlich vor
+einem offenen `*`: Ein solcher Vorschlag entfällt ganz (etwa `ssh host env *`
+oder `docker exec *`). Vorschläge, in denen der Name nicht vor dem `*` steht,
+bleiben (`apt install sudo` → `apt install *`, `apt *`).
 
 Jeder Vorschlag trifft das bestätigte Kommando: Seine Muster decken jedes
 Teilkommando so ab, wie die Engine eine Allow-Regel abgleicht. Ein Vorschlag,

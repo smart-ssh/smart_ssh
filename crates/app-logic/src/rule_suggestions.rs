@@ -4,14 +4,16 @@
 
 use persistence_sqlite::SqlitePolicyStore;
 use ssh_manager_core::filter::{
-    allow_rule_matches_segment, is_elevation_or_passthrough_wrapper, split_top_level_segments,
-    RuleAction, RuleId, Scope,
+    allow_rule_matches_segment, split_top_level_segments, RuleAction, RuleId, Scope,
 };
 
 use crate::dto::{
     PatternSuggestionDto, PatternType, RuleInput, SuggestionKind, SuggestionPatternDto,
 };
 use crate::filter_rules::RuleWriteError;
+
+mod wrappers;
+use wrappers::{is_wrapper_program, opens_wrapper};
 
 /// Programme mit Optionen vor dem Unterkommando (Spec 0011, Abschnitt 2):
 /// `(Programm, Optionen mit Wert, Optionen ohne Wert)`.
@@ -78,18 +80,6 @@ struct SegmentPatterns {
     tool: Option<(String, SuggestionPatternDto)>,
 }
 
-/// Whether `program` is a wrapper that runs another command, so that a
-/// `<program> *` rule would open any command. Goes by the base name, ignoring
-/// letter case and a `.exe` suffix: this only withholds suggestions, so it can
-/// be wider than the engine's exact-word
-/// [`is_elevation_or_passthrough_wrapper`]. `su` is not in the engine's list.
-fn is_wrapper_program(program: &str) -> bool {
-    let base = program.rsplit('/').next().unwrap_or(program);
-    let lower = base.to_ascii_lowercase();
-    let name = lower.strip_suffix(".exe").unwrap_or(&lower);
-    name == "su" || is_elevation_or_passthrough_wrapper(name)
-}
-
 fn analyze_segment(segment: &str) -> SegmentPatterns {
     let tokens: Vec<&str> = segment.split_whitespace().collect();
     let exact_pattern = exact(tokens.join(" "));
@@ -102,9 +92,10 @@ fn analyze_segment(segment: &str) -> SegmentPatterns {
     };
 
     // `sudo`/`doas` fallen beim Abgleich weg (ADR 0002); die Muster
-    // beginnen deshalb beim eigentlichen Programm. Andere Wrapper (`env`,
-    // `su`, mit Pfad oder in anderer Schreibweise auch `sudo`/`doas`),
-    // Variablenzuweisungen und Elevation mit Optionen erhalten nur Exakt.
+    // beginnen deshalb beim eigentlichen Programm. Andere Wrapper
+    // ([`is_wrapper_program`], mit Pfad oder in anderer Schreibweise auch
+    // `sudo`/`doas`), Variablenzuweisungen und Elevation mit Optionen
+    // erhalten nur Exakt.
     let mut start = 0;
     if matches!(tokens.first().copied(), Some("sudo" | "doas")) {
         start = 1;
@@ -308,15 +299,16 @@ fn suggestion_covers(suggestion: &PatternSuggestionDto, segments: &[String]) -> 
 }
 
 /// The candidates (specific to broad) that cover every segment as the engine
-/// matches an allow rule ([`suggestion_covers`]), without a second one with the
-/// same set of patterns, at most [`MAX_SUGGESTIONS`].
+/// matches an allow rule ([`suggestion_covers`]) and do not open a wrapper
+/// ([`opens_wrapper`]), without a second one with the same set of patterns, at
+/// most [`MAX_SUGGESTIONS`].
 fn keep_covering_distinct(
     candidates: Vec<PatternSuggestionDto>,
     segments: &[String],
 ) -> Vec<PatternSuggestionDto> {
     let mut out: Vec<PatternSuggestionDto> = Vec::new();
     for candidate in candidates {
-        if !suggestion_covers(&candidate, segments) {
+        if opens_wrapper(&candidate) || !suggestion_covers(&candidate, segments) {
             continue;
         }
         let same_set = |other: &PatternSuggestionDto| {

@@ -1,3 +1,3 @@
 ### Security
-- Rule suggestions for `su`, `env` and similar programs, also written with a path or other
-  letter case (as `/usr/bin/sudo`), offer only the exact command.
+- Rule suggestions no longer offer a broad rule for `su`, `env`, `strace`, `watch` and other
+  programs that run a given command, also when written with a path or behind another word.
