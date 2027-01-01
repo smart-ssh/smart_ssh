@@ -298,8 +298,9 @@ Sudo-Kommando ausgeführt; die Meldung nennt den Pfad, und das Protokoll
 verzeichnet „Datei-Schreiben fehlgeschlagen“ (Fehlercode
 `SSH_SFTP_EXISTENCE_UNKNOWN`). Es gibt keine privilegierte Ersatzprüfung. Das
 gilt damit auch für Pfade in Verzeichnissen, die der Login-Nutzer nicht
-durchsuchen darf (etwa `/root`): Dort kann die App weder eine Datei anlegen noch
-überschreiben.
+durchsuchen darf (etwa `/root`): Dort kann die KI über diese Aktion weder eine
+Datei anlegen noch überschreiben. Der Dateibrowser mit erhöhten Rechten
+(Spec 0067) ist davon nicht betroffen.
 
 Die Sudo-Kommandos aus Punkt 3 und 4 (`cp`, `ln`, `rm`, `install`) laufen unter
 `/bin/sh -c`, unabhängig von der Login-Shell des Kontos (bash, zsh, csh/tcsh,
